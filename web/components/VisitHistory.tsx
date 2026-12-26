@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { extra } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot } from '@/lib/time';
 import { lengthWords } from '@/lib/visit-length';
@@ -27,7 +28,7 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
     const p = r.payload ?? {};
     switch (r.type) {
       case 'created': return tr('Request sent');
-      case 'status': if (p.missed) return tr('Closed: the visit did not take place'); if (p.stopped) return tr('Closed by NovaFides: the page was stopped'); if (p.declined) return tr('Request declined'); if (p.by_client) return tr('The client marked the job done');
+      case 'status': if (p.undone) return tr('Closed: the work was not done'); if (p.missed) return tr('Closed: the visit did not take place'); if (p.stopped) return tr('Closed by NovaFides: the page was stopped'); if (p.declined) return tr('Request declined'); if (p.by_client) return tr('The client marked the job done');
         return p.status === 'on_the_way' && p.eta_min ? `${tr('On the way')} · ${tr('arrives in about {n} min', { n: p.eta_min })}` : tr(STEP[p.status] ?? String(p.status ?? ''));
       case 'assigned': return tr('Assigned {name}', { name: nm(p.to) });
       case 'reassigned': return tr('Changed the technician: {a} → {b}', { a: nm(p.from), b: nm(p.to) });
@@ -58,7 +59,7 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
         {rows.map((r, i) => <li key={i}>
           <span className="mu xs num">{t(r.created_at)}</span>
           <span className="sm">{what(r)}</span>
-          <span className="mu xs">{r.actor_role === 'site' ? tr('NovaFides') : [r.actor, ROLE[r.actor_role] ? tr(ROLE[r.actor_role]) : ''].filter(Boolean).join(' · ')}</span>
+          <span className="mu xs">{r.actor_role === 'site' ? tr('NovaFides') : [r.actor && shownName(r.actor, tr), ROLE[r.actor_role] ? tr(ROLE[r.actor_role]) : ''].filter(Boolean).join(' · ')}</span>
         </li>)}
       </ol>
     </details>

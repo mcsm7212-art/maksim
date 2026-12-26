@@ -3,6 +3,7 @@ import { LOST_PRESS, refused } from './lost';
 import { parseMoney } from './money';
 import { JOB_NAME_COLS, jobName } from './job-name';
 import { jobStepError, orderSay } from './orders';
+import { PAGE_STOPPED } from './stopped';
 import type { supabaseServer } from './supabase/server';
 import { dealError } from './text-rules';
 import { blockedSay } from './things';
@@ -10,6 +11,7 @@ import { blockedSay } from './things';
 /** Why the database refused a quote, in words for the pro. */
 export function quoteError(m: string): string {
   const no = dealError(m) ?? blockedSay(m); if (no) return no;
+  if (m.includes('page stopped')) return PAGE_STOPPED;
   if (m.includes('not your client chat')) return 'This is a chat between two pros. A quote goes to a client, in the chat with that client.';
   if (m.includes('total below zero')) return 'The discount is bigger than the total.';
   if (m.includes('total is zero')) return 'This quote comes to $0. Write what the job costs.';

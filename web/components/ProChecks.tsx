@@ -40,7 +40,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
   // A profile that was not approved is hidden: the dashboard says so, and nothing here applies.
   const me = await getMe();
   if (!row || !me || row.status === 'suspended') return null;
-  const { jobs, insurance } = await proReady(me.id);
+  const { jobs, insurance, days } = await proReady(me.id);
   const pending = row.status === 'pending';
   const team = Boolean(row.company_id); // a technician works under the company's license
   const lic: string = row.license_status ?? 'none';
@@ -76,8 +76,12 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
       <b>{tr('Your checks')}</b> <span className="mu xs">{tr(BY_HAND)}</span>
       <ul className="chk-steps">
         <li className="y">{tr('Email: confirmed')}</li>
-        <li className={row.id_verified ? 'y' : 'w'}>{row.id_verified ? <>{tr('ID: checked')}{date(row.id_checked_at)}</> : tr(row.id_changed_at ? 'ID: not checked now, because you changed your name or your photo after the check. NovaFides writes to you by email and says how to show it again.'
-          : 'ID: not checked yet. NovaFides writes to you by email and says how to show it.')}</li>
+        <li className={row.id_verified ? 'y' : 'w'}>{row.id_verified ? <>{tr('ID: checked')}{date(row.id_checked_at)}</>
+          // the administrator compares the ID with the photo of the page: without one nothing can be marked, so it is the first step
+          : row.photo_url ? tr(row.id_changed_at ? 'ID: not checked now, because you changed your name or your photo after the check. NovaFides writes to you by email and says how to show it again.'
+            : 'ID: not checked yet. NovaFides writes to you by email and says how to show it.')
+            : <>{tr(row.id_changed_at ? 'ID: not checked now, because you changed your name or your photo after the check. First add your photo: the ID is compared with it. Then NovaFides writes to you by email and says how to show the ID again.'
+              : 'ID: not checked yet. First add your photo: the ID is compared with it. Then NovaFides writes to you by email and says how to show the ID.')} <Link href="/account/profile#photo">{tr('Add your photo')}</Link></>}</li>
         {showLicense && (lic === 'verified'
           ? <li className="y">{tr('CSLB license #{n}: checked', { n: row.license_no ?? '' })}{date(row.license_checked_at)}</li>
           : lic === 'pending'
@@ -87,7 +91,8 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
           : claims ? <li className="w">{tr('Insurance: you say you have it, clients do not see it yet. NovaFides writes to you by email and says how to show the paper.')}</li>
             : !team && <li className="n">{tr('Insurance: not stated. If you carry liability insurance, tick it in your profile.')} <Link href="/account/profile">{tr('Edit profile')}</Link></li>}
       </ul>
-      {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr(minBars({ trade: row.trade, minJob: row.min_job, license: licenseOf(row).license }) ? 'Already open to you: your page is in search with the label “New · not checked yet”.' : row.accepting === false
+      {/* (nobody can book a job that no license allows, nor a pro without a working day: then only what is open is said) */}
+      {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr(minBars({ trade: row.trade, minJob: row.min_job, license: licenseOf(row).license }) || (days === 0 && row.accepting !== false) ? 'Already open to you: your page is in search with the label “New · not checked yet”.' : row.accepting === false
         ? 'Already open to you: your page is in search with the label “New · not checked yet”. New jobs are paused: turn them on at the top when you are ready.'
         : 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
       {/* the one thing the pro can do while NovaFides checks: see the page clients see */}

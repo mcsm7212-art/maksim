@@ -33,6 +33,8 @@ export type PlanTech = {
   /** where the point comes from: the phone's live place now, the area they went online in, their base, or their typed area */
   pointKind: 'live' | 'online' | 'base' | 'area' | null;
   services: string[];
+  /** the phone they show on their page (null: they show none) */
+  phone: string | null;
   /** their working hours, their visits (any of the company's, not cancelled), the busy times of their own calendar and how far they were read */
 } & Taken;
 
@@ -80,7 +82,7 @@ export async function allRows<R>(page: (a: number, b: number) => PromiseLike<{ d
 export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extraIds: string[] = []): Promise<PlanTech[]> {
   const extra = [...new Set(extraIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
   const list = (read(await sb.from('pros')
-    .select('id, display_name, slug, status, company_id, accepting, paused_until, online_until, online_area, online_live, online_lat, online_lng, base_lat, base_lng, area, pro_services(service_id, active), availability_rules(weekday, start_time, end_time)')
+    .select('id, display_name, slug, status, company_id, accepting, paused_until, online_until, online_area, online_live, online_lat, online_lng, base_lat, base_lng, area, public_phone, pro_services(service_id, active), availability_rules(weekday, start_time, end_time)')
     .or(`company_id.eq.${coId}${extra.length ? `,id.in.(${extra.join(',')})` : ''}`).order('display_name')) ?? []) as any[];
   const ids = list.map((p) => p.id);
   if (!ids.length) return [];
@@ -111,7 +113,7 @@ export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extra
       point: spot ?? base ?? (typed ? { lat: typed.lat, lng: typed.lng } : null),
       pointKind: spot ? (p.online_live ? 'live' : 'online') : base ? 'base' : typed ? 'area' : null,
       // only the services they do now (one turned off keeps its row and job count)
-      services: ((p.pro_services ?? []) as any[]).filter((x) => x.active !== false).map((x) => x.service_id),
+      services: ((p.pro_services ?? []) as any[]).filter((x) => x.active !== false).map((x) => x.service_id), phone: p.public_phone || null,
       hours: ((p.availability_rules ?? []) as any[]).map((a) => ({ wd: a.weekday, s: toMin(a.start_time), e: toMin(a.end_time) })),
       visits: own.map((b) => ({ id: b.id, at: new Date(b.starts_at).getTime(), hours: b.hours ?? null, status: b.status, ...(b.done_at ? { done: new Date(b.done_at).getTime() } : {}) })),
       busy: [...cal, ...(otherOf.get(p.id) ?? []).filter(([a, b]) => !own.some((v) => new Date(v.starts_at).getTime() === a)
@@ -226,7 +228,7 @@ export const assignWords = (tr: T) => ({
   day: [tr('no other visits that day'), tr('1 other visit that day'), tr('{n} other visits that day')],
   warn: { later: tr('Busy times show here for the next 15 days. A later time is checked when you save: if {name} is busy then, nothing changes and you read why.'), visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'),
     offin: tr('{name} does not work on one of those days.'), hours: tr('That time is outside the hours of {name}.') } satisfies Record<Exclude<FreeState, 'free'>, string>,
-  paused: tr('{name} is not taking new jobs now. You can still give them this visit: call them first.'), pick: tr('Ready times'), team: tr('Open Team'),
+  paused: tr('{name} is not taking new jobs now. You can still give them this visit: ask them first.'), pick: tr('Ready times'), team: tr('Open Team'),
   long: tr('How long will it take?'), keeps: tr('The calendar keeps this time. Count the road too.') });
 /** The lengths the office can choose from, in words, with the one the visit has now. */
 export const lengthList = (hours: number | null | undefined, lang: Lang): [number, string][] => lengthChoices(hours).map((h) => [h, lengthWords(h, lang)]);
@@ -237,15 +239,18 @@ export const whyNobody = (techs: Pick<PlanTech, 'onTeam' | 'status' | 'paused'>[
   return !team.length ? 'Nobody can book you yet: invite a technician' : !checked.length ? 'Nobody can book you yet: NovaFides has not checked your technicians'
     : checked.some((t) => !t.paused) ? 'Nobody can book you now: your technicians’ smallest job is $1,000 or more, but they may take only jobs under $1,000' : 'Nobody can book you now: your technicians are not taking new jobs'; };
 
+type Wish = { day_pref?: string | null; created_at: string; starts_at?: string | null };
+/** When the day the client would like is over ("this week": the last of its seven days). */
+const wishEnds = (b: Wish): number => { const c = pacificParts(new Date(b.created_at)); return atPacific(c.y, c.m, c.d + (b.day_pref === 'today' ? 1 : b.day_pref === 'tomorrow' ? 2 : 7), 0).getTime(); };
 /** The day the client would like, counted from the day they asked (yesterday's "today" is a date by now), with the time they
  *  asked; a day that is over says so: the office agrees on another one. */
-export function wishedDay(b: { day_pref?: string | null; created_at: string }, tr: T, lang: Lang): string {
+export function wishedDay(b: Wish, tr: T, lang: Lang): string {
   const day = prefLabel(b.day_pref, b.created_at, tr);
   if (!b.day_pref) return day;
-  const c = pacificParts(new Date(b.created_at));
-  const over = Date.now() >= atPacific(c.y, c.m, c.d + (b.day_pref === 'today' ? 1 : b.day_pref === 'tomorrow' ? 2 : 7), 0).getTime();
-  return tr(over ? '{day} (asked at {t}): that day is over' : '{day} (asked at {t})', { day, t: inlineSlot(b.created_at, tr, lang) });
+  return tr(Date.now() >= wishEnds(b) ? '{day} (asked at {t}): that day is over' : '{day} (asked at {t})', { day, t: inlineSlot(b.created_at, tr, lang) });
 }
+/** The order of the requests nobody has yet: the nearest time or wished day first, then the days that are over, then any day. */
+export const soonFirst = (now: number) => { const at = (b: Wish) => { const t = b.starts_at ? new Date(b.starts_at).getTime() : b.day_pref ? wishEnds(b) : 9e15; return t > now ? t : t + 4e15; }; return (a: Wish, b: Wish) => at(a) - at(b); };
 
 /** Ready arrival times for the office's time field: the next round hours today (from an hour ahead) and tomorrow's
  *  usual starts, as datetime-local values in Bay Area time with their words ("Today 3:00 PM"). */
@@ -284,9 +289,11 @@ export function timing(b: any, now: number = Date.now(), asked = false) {
 }
 
 /** The client's phone for a visit: the one they gave with the booking (the booking form adds it as the last line of the
- *  notes, "📞 (650) 555-0123"), else the one on their profile. The notes come back without that line. */
-export function clientPhone(b: { notes?: string | null; client?: { phone?: string | null } | null }): { notes: string; tel: string; text: string } {
+ *  notes, "📞 (650) 555-0123"), else the one on their profile. The notes come back without that line. A visit that is not confirmed
+ *  yet has none: the client reads that the phone comes with the yes, also when an earlier job of theirs has shown it. */
+export function clientPhone(b: { status: string; notes?: string | null; client?: { phone?: string | null } | null }): { notes: string; tel: string; text: string } {
   const p = phoneOfNotes(b?.notes);
+  if (['assigning', 'needs_time', 'requested'].includes(b.status)) return { notes: p.text, tel: '', text: '' };
   if (p.tel) return { notes: p.text, tel: p.tel, text: p.telText };
   const raw = String(b?.client?.phone ?? '').trim();
   const d = raw.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');

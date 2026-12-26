@@ -68,7 +68,8 @@ function mapPro(p: Row, stats?: Row): Pro {
     const rp = (Array.isArray(r.review_replies) ? r.review_replies[0] : r.review_replies) ?? null;
     const reply = rp && (!rp.publish_at || new Date(rp.publish_at).getTime() <= Date.now()) ? rp : null;
     return {
-      id: r.id, who: r.author_name, date: r.created_at, service: r.review_job ?? serviceById(r.service_id)?.name ?? 'Service', tier: r.tier as Tier,
+      // `service`: the catalog's name or the pro's own words, in English; '' when the job was only agreed in a quote (its title is the two people's own): the page says so.
+      id: r.id, who: r.author_name, date: r.created_at, service: r.review_job ?? serviceById(r.service_id)?.name ?? '', tier: r.tier as Tier,
       scores: { punctuality: r.punctuality, workmanship: r.workmanship, cleanliness: r.cleanliness, communication: r.communication, pricing: r.pricing },
       stars: reviewStars(r), text: r.body ?? '', reply: reply?.body ?? null, replyDate: reply?.created_at ?? null, replyOffice: reply?.office_name ?? null, resolved: r.resolved,
       weight: r.weight != null ? Number(r.weight) : 1, why: r.weight_reason ?? null, helpful: Number(r.helpful_count ?? 0),

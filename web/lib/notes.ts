@@ -23,6 +23,18 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) changed the name or the photo after the ID check\. Compare it again\.$/, '{a} changed the name or the photo after the ID check. Compare it again.'],
   [/^(.+) has another name now: (.+)\. The license was checked for the old name\. Compare the new one with the CSLB list\.$/, '{a} has another name now: {b}. The license was checked for the old name. Compare the new one with the CSLB list.'],
   [/^(.+) says now that they are insured\. Ask for the paper, then mark it on the page\.$/, '{a} says now that they are insured. Ask for the paper, then mark it on the page.'],
+  // The last round of the big check (0109, 0111, 0112): a started job closed as not done, who answered a report, a block of the office, a word of the team.
+  [new RegExp(`^(.+) closed your job for ${S}: the work was not done\\. If that is not so, say it on the order\\. You can also pick another time or another pro\\.$`), '{a} closed your job for {b}: the work was not done. If that is not so, say it on the order. You can also pick another time or another pro.'],
+  [new RegExp(`^(.+) closed your job for ${S}: the work was not done\\. If that is not so, say it on the order\\. You can also write to the office for another time or technician\\.$`), '{a} closed your job for {b}: the work was not done. If that is not so, say it on the order. You can also write to the office for another time or technician.'],
+  [new RegExp(`^(.+) closed your job for ${S}: the work was not done\\.$`), '{a} closed your job for {b}: the work was not done.'],
+  [new RegExp(`^(.+) marked your job of ${S} done\\. Confirm it and leave a review: choose the stars and press “Post review”\\.$`), '{a} marked your job of {b} done. Confirm it and leave a review: choose the stars and press “Post review”.'],
+  [/^(.+) marked your job done\. Confirm it and leave a review: choose the stars and press “Post review”\.$/, '{a} marked your job done. Confirm it and leave a review: choose the stars and press “Post review”.'],
+  [/^Your job with (.+) now counts as complete: 5 days have passed since the NovaFides team answered the problem report\. You can rate the work\.$/, 'Your job with {a} now counts as complete: 5 days have passed since the NovaFides team answered the problem report. You can rate the work.'],
+  [new RegExp(`^(.+) answered your problem report about the visit for ${S}\\.$`), '{a} answered your problem report about the visit for {b}.'],
+  [/^(?!The NovaFides team|The other side)(.+) answered your problem report\.$/, '{a} answered your problem report.'],
+  [/^(.+) answered the problem report of (.+)\.$/, '{a} answered the problem report of {b}.'],
+  [/^(.+) took back your block of (.+): they can write to the office and to you again\.$/, '{a} took back your block of {b}: they can write to the office and to you again.'],
+  [/^NovaFides writes to you: ([^]+)$/, 'NovaFides writes to you: {a}'],
   // How long a visit takes (0104).
   [new RegExp(`^The job with (.+) takes ${L} by your quote, but your next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by your quote, but your next visit starts at {c}. Move one of the two visits.'],
   [new RegExp(`^The job with (.+) takes ${L} by the quote of (.+), but their next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by the quote of {c}, but their next visit starts at {d}. Move one of the two visits.'],
@@ -229,6 +241,8 @@ const PATTERNS: [RegExp, string][] = [
   // technician or a time, and not closed by anybody.
   [new RegExp(`^(.+) closed the visit for ${S}: it did not take place\\.$`), '{a} closed the visit for {b}: it did not take place.'],
   [new RegExp(`^(.+) closed your visit for ${S}: it did not take place\\.$`), '{a} closed your visit for {b}: it did not take place.'],
+  [new RegExp(`^(.+) closed your visit for ${S}: it did not take place\\. If that is not so, say it on the order\\. You can also pick another time or another pro\\.$`), '{a} closed your visit for {b}: it did not take place. If that is not so, say it on the order. You can also pick another time or another pro.'],
+  [new RegExp(`^(.+) closed your visit for ${S}: it did not take place\\. If that is not so, say it on the order\\. You can also write to the office for another time or technician\\.$`), '{a} closed your visit for {b}: it did not take place. If that is not so, say it on the order. You can also write to the office for another time or technician.'],
   [new RegExp(`^(.+) closed your visit for ${S}: it did not take place\\. You can pick another time or another pro\\.$`), '{a} closed your visit for {b}: it did not take place. You can pick another time or another pro.'],
   [new RegExp(`^(.+) closed your visit for ${S}: it did not take place\\. You can write to the office for another time or technician\\.$`), '{a} closed your visit for {b}: it did not take place. You can write to the office for another time or technician.'],
   [new RegExp(`^(.+) says the visit for ${S} did not take place\\. Set a new time or close it\\.$`), '{a} says the visit for {b} did not take place. Set a new time or close it.'],

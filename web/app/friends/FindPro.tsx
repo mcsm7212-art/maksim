@@ -14,12 +14,13 @@ export function InCommon({ h, tr, lang }: { h?: Hint; tr: T; lang: Lang }) {
 /** How far: from me, or from the town that was asked for. */
 const far = (mi: number | null, city: string | null, tr: T, lang: Lang) => (mi == null ? null : city ? (mi < 1 ? null : `📍 ${nForm(mi, lang, FORMS.miFrom).split('{city}').join(city)}`) : mi < 1 ? tr('📍 In your city') : nForm(mi, lang, FORMS.mi));
 
-/** Find a colleague by name, trade or town. Before anything is asked: the nearest pros who are in none of my lists. */
+/** Find a colleague by name, trade or town. Before anything is asked: the nearest pros who are in none of my lists. The answer opens
+ *  at the form (#find), not at the top of the page: on a phone the pros found stood two screens down. */
 export default function FindPro({ tab, q, s, act, bring, tr, lang }: { tab: 'friends' | 'helpers'; q: ProQuery; s: ProSearch; act: (f: Friend) => React.ReactNode; bring: boolean; tr: T; lang: Lang }) {
   const row = (x: FoundPro, city: string | null) => { const d = far(x.mi, city, tr, lang); return (
     <Person key={x.f.id} f={x.f} tr={tr} note={<>{d && <span className="mu xs">{d}</span>}<InCommon h={x} tr={tr} lang={lang} /></>}>{act(x.f)}</Person>); };
   return <>
-    <form className="fr-find" action="/friends" method="get" role="search">
+    <form className="fr-find" id="find" action="/friends#find" method="get" role="search">
       <input type="hidden" name="tab" value={tab} />
       <input key={`f-${q.text}`} className="inp" name="find" type="search" defaultValue={q.text} maxLength={60} placeholder={tr('Name, trade or city')} aria-label={tr('Name, trade or city')} />
       {/* (keys: without a reload of the page a list would keep its earlier choice after "Clear") */}
@@ -28,7 +29,7 @@ export default function FindPro({ tab, q, s, act, bring, tr, lang }: { tab: 'fri
         {s.own.map((o) => <option key={o} value={`${OWN}${o}`}>{tr(o)}</option>)}</select>
       <select key={`c-${q.city}`} className="inp" name="city" defaultValue={q.city} aria-label={tr('City')}><option value="">{tr('Any city')}</option>{CITIES.map((c) => <option key={c.name}>{c.name}</option>)}</select>
       <button className="btn sm">{tr('Find')}</button>
-      {s.found && <Link className="btn ghost sm" href={`/friends?tab=${tab}`}>{tr('Clear')}</Link>}
+      {s.found && <Link className="btn ghost sm" href={`/friends?tab=${tab}#find`}>{tr('Clear')}</Link>}
     </form>
     {s.closest && s.found && s.found.length > 0 && <b className="sm fr-near">{tr('Nobody like that works in {city} yet. The closest ones:', { city: s.city ?? '' })}</b>}
     {s.found?.map((x) => row(x, s.city))}

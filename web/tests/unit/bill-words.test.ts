@@ -95,6 +95,11 @@ void (async () => {
   clear(); one = a(); two2 = k.move(find()[0], own, { ...on, took: [m1] }); k.stay(one, A); is('dropped under the bill: with the ones they went on from', [k.drop(find()[0]), left(), k.stay(one, A).raw, k.stay(two2, A).raw], [true, '', null, null]);
   clear(); a(); { const [x] = find(); a({ note: 'typed on' }); is('typed on since they were read: not dropped', [k.drop(x), left()], [false, 'a']); }
   clear(); a(); put('b', { key: 'K', note: 'other words' }); is('other words stay', [k.drop(find().find((x) => x.m === m1)!), left()], [true, 'b']);
+  // the same words in two tabs, or after a reload: one name for them all (`from`), so what is over is over everywhere
+  { const at0 = { ...words, from: 'F1' }; clear(); one = k.write(own, at0)!; two2 = k.write({ place: 'nf_draft_bill_job_second', raw: null }, at0)!; const x = find();
+    is('dropped in one of two tabs: both copies go', [x.length, k.drop(x[0]), left()], [1, true, '']);
+    clear(); k.write(own, at0); const [f1] = find(); clear(); k.write({ place: 'nf_draft_bill_job_second', raw: null }, { ...words, from: 'F2' }); k.settle(A, [f1.m]);
+    is('the very same words begun anew ("Start over") are not over with the first ones', left(), 'second'); k.settle(A, [find()[0].m]); is('and go with their own', left(), ''); }
   // "Start over": every copy goes, and a form that is still open puts its own back
   clear(); one = a(); put('closed', { key: 'K' }); put('b', { key: 'K', note: 'other words' }); k.clear(A, [m1]); is('begun anew in one form: the copies of closed forms go too', left(), 'b');
   is('the form that is open keeps its own', [k.stay(one, A), left()], [one, 'a,b']);

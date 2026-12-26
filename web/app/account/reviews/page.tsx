@@ -12,6 +12,7 @@ import Stars from '@/components/Stars';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { read } from '@/lib/read';
 import { HIDDEN_WHY, ratedSkills, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
+import { shownName } from '@/lib/shown-name';
 import { ReplyForm, ReportForm, ToReview } from './ReviewTools';
 import { STARS_MIN } from '@/lib/levels';
 
@@ -46,8 +47,8 @@ export default async function MyReviews({ searchParams }: { searchParams: Promis
           const skills = ratedSkills(r); const rep = mine.get(r.id);
           return (
             <div key={r.id} id={`r-${r.id}`} className="card formcard" style={{ scrollMarginTop: 90 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{r.author_name}</b><Stars n={avg} label={tr('{n} of 5 stars', { n: starText(avg) })} /></div>
-              <div className="mu xs">{jobName(r.booking ?? r, lang, tr('Service'))} · {dateLabel(r.created_at, lang)}{skills.length > 0 && ` · ${skills.map(([k, v]) => `${tr(SKILL_NAMES[k])}\u00a0${v}`).join(', ')}`}{r.updated_once && ` · ${tr('updated after the problem was solved')}`}</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{shownName(r.author_name, tr)}</b><Stars n={avg} label={tr('{n} of 5 stars', { n: starText(avg) })} /></div>
+              <div className="mu xs">{jobName(r.booking ?? r, lang, tr('Job by agreement'))} · {dateLabel(r.created_at, lang)}{skills.length > 0 && ` · ${skills.map(([k, v]) => `${tr(SKILL_NAMES[k])}\u00a0${v}`).join(', ')}`}{r.updated_once && ` · ${tr('updated after the problem was solved')}`}</div>
               {r.hidden && <p className="note sm" style={{ margin: 0 }}>{r.hidden_reason ? tr('A moderator hid this review: {why}. Clients do not see it, and it does not count in your rating.', { why: tr(HIDDEN_WHY[r.hidden_reason] ?? HIDDEN_WHY.other) }) : tr('A moderator hid this review. Clients do not see it, and it does not count in your rating.')}{rep?.answer && <><br /><span className="rep-text">“{rep.answer}”</span></>}</p>}
               {!r.hidden && Number(r.weight ?? 1) < 1 && <div className="rv-why">{tr('Counts {p}% in your rating', { p: Math.round(Number(r.weight) * 100) })}{r.weight_reason === 'resolved' ? ` — ${tr('the problem was resolved with you')}` : ` — ${tr('this author rates very differently from other clients; a moderator checks it')}`}</div>}
               {Number(r.helpful_count ?? 0) > 0 && <div className="mu xs">👍 {tr('{n} found this helpful', { n: r.helpful_count })}</div>}

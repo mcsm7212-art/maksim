@@ -10,6 +10,7 @@ import Fold from '@/components/Fold';
 import MoreLink from '@/components/MoreLink';
 import OpenText from '@/components/OpenText';
 import ProFacts from '@/components/ProFacts';
+import Said from '@/app/friends/Said';
 import { blockPerson } from '@/app/report/actions';
 import { askNeighbors, messageNeighbor, saveNeighbor, takeBack } from './actions';
 import { getMe } from '@/lib/auth';
@@ -31,7 +32,7 @@ const SCOPES = [['street', 'My street', 'Only people on the same street in my ci
 
 /** Clients who chose to know their neighbors: they ask each other whom they recommend and write to each other. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Neighbors({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string; n?: string; p?: string; ask?: string; set?: string }> }) {
+export default async function Neighbors({ searchParams }: { searchParams: Promise<{ ok?: string; n?: string; p?: string; ask?: string; set?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Neighbors')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const sp = await searchParams; const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(sp.ask === '1' ? '/neighbors?ask=1' : '/neighbors')}`);
@@ -51,13 +52,15 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
   const named = Boolean(me.pro || me.name.trim());
   const noName = named ? null : <>{tr('Your account has no name yet, so they see “{name}”.', { name: shownName(null, tr) })} <Link className="tap" href="/account#my-name">{tr('Add my name')} →</Link></>;
   const settings = (
-    <ActionForm action={saveNeighbor} className="card formcard" okText at="/neighbors?set=1">
+    <ActionForm action={saveNeighbor} className="card formcard" okText keep at="/neighbors?set=1#save">
+      <input type="hidden" name="was" value={s.open ? '1' : '0'} />
       <label className="check"><input type="checkbox" name="open" value="1" defaultChecked={s.open} /> <span><b>{tr('I am open to chat with neighbors')}</b>{!seller && <><br /><span className="mu xs">{tr('You can then ask each other whom you recommend, too.')}</span></>}</span></label>
       <div className="chips">
         <select className="inp" name="city" defaultValue={s.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('My city')}…</option>
           {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
-        <input className="inp" name="street" defaultValue={s.street ?? ''} maxLength={80} placeholder={tr('Street, no house number')} style={{ flex: 1, minWidth: 200 }} aria-label={tr('Street')} />
+        <input key={s.street ?? ''} className="inp" name="street" defaultValue={s.street ?? ''} maxLength={80} placeholder={tr('Street, no house number')} style={{ flex: 1, minWidth: 200 }} aria-label={tr('Street')} aria-describedby="street-how" />
       </div>
+      <span className="mu xs" id="street-how">{tr('Write the street the way your neighbors do: with its kind (St, Ave), without the house number and the city. For example: Elm St.')}</span>
       <fieldset className="pickpro"><legend><b className="sm">{tr('Who can find me')}</b></legend>{SCOPES.map(([v, a, b]) => (
         <label key={v} className="check sm"><input type="radio" name="scope" value={v} defaultChecked={s.scope === v} /> <span><b>{tr(a)}</b> <span className="mu">· {tr(b)}</span></span></label>))}</fieldset>
       <b className="sm">{tr('Interests (optional)')}</b>
@@ -69,18 +72,16 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       {/* Who reads this and who may write then: said before it is turned on. */}
       <p className="mu xs" style={{ margin: 0 }}>👁 {tr(named ? 'Neighbors in your circle can write to you. They see your first name, the first letter of your last name, your city and what you fill in here; your street only if they live on it too.'
         : 'Neighbors in your circle can write to you. They see your city and what you fill in here; your street only if they live on it too.')} {me.pro?.status === 'verified' && tr('The mark “Pro” stands beside your name.')}{noName}</p>
-      <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
+      <button className="btn sm" id="save" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
     </ActionForm>);
   return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('Only if you want it')}</div>
       <h1 className="pt">{tr('Neighbors')}</h1>
       <p className="mu soc-why">{tr('Ask the people next door whom they trust with their home, and tell them whom you do. You turn it on yourself; your full name, address and house number are never shown.')}</p>
-      {sp.err === 'closed' && <p className="err" role="alert">{tr('This neighbor is no longer available for chat.')}</p>}
-      {sp.err === 'busy' && <p className="err" role="alert">{tr('You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.')}</p>}
-      {sp.err === 'again' && <p className="err" role="alert">{tr('Could not save. Check the connection and try again.')}</p>}
-      {sp.ok === 'on' && s.open && <p className="okmsg" role="status">{tr('Saved. Neighbors are on.')}</p>}
-      {sp.ok === 'off' && !s.open && <p className="okmsg" role="status">{tr(seller ? 'Saved. Neighbors are off: nobody finds you here.' : 'Saved. Neighbors are off: nobody finds you here, and your questions and recommendations are not shown either.')}</p>}
+      {/* (the page is another one after "on" and "off": the form has moved, so the answer stands above and brings itself into view) */}
+      {sp.ok === 'on' && s.open && <p id="said"><Said ok text={tr('Saved. Neighbors are on.')} drop="ok" /></p>}
+      {sp.ok === 'off' && !s.open && <p id="said"><Said ok text={tr(seller ? 'Saved. Neighbors are off: nobody finds you here.' : 'Saved. Neighbors are off: nobody finds you here, and your questions and recommendations are not shown either.')} drop="ok" /></p>}
 
       {seller && <p className="note">{tr('Pros and companies answer clients in Questions, so here you can only write to neighbors.')} <Link className="tap" href="/questions">{tr('Questions')} →</Link></p>}
       {!s.open && <>{!seller && <h2 className="h3">{tr('Turn neighbors on')}</h2>}{settings}</>}
@@ -130,7 +131,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
                 {(x.interests ?? []).length > 0 && <span className="chips" style={{ marginTop: 4 }}>{x.interests.map((t: string) => <span key={t} className="badge n">{tr(TRADES[t as Trade]?.name ?? t)}</span>)}</span>}
                 {x.about && <span className="sm" style={{ display: 'block', marginTop: 6 }}>{x.about}</span>}</span>
               <span className="chips">
-                <form action={messageNeighbor}><input type="hidden" name="id" value={x.user_id} /><button className="btn sm" aria-label={`${tr('Message')}: ${x.name}`}>{tr('Message')}</button></form>
+                <ActionForm action={messageNeighbor}><input type="hidden" name="id" value={x.user_id} /><button className="btn sm" aria-label={`${tr('Message')}: ${x.name}`}>{tr('Message')}</button></ActionForm>
                 <ConfirmStep action={blockPerson} fields={{ id: x.user_id, on: '1', back: '/neighbors' }} label={tr('Block')} who={x.name} ask={tr('Block {name}?', { name: x.name })} note={tr(BLOCK_STOPS)} yes={tr('Yes, block')} className="btn ghost sm" />
               </span>
             </div>))}

@@ -6,7 +6,7 @@ import { getMe } from '@/lib/auth';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import { getT } from '@/lib/i18n';
 import { keepYes, saidYes } from '@/lib/link-yes';
-import { friendKinds, proOfLink } from '@/lib/social';
+import { friendKinds, myWaitingLinks, proOfLink } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -42,7 +42,8 @@ export default async function JoinBy({ params, searchParams }: P) {
   const first = f.name.split(' ')[0], said = say && say !== 'waits' ? FRIEND_SAY[say] : undefined;
   const card = <div className="card fr-box" style={{ margin: '4px 0 14px' }}><Person f={f} tr={tr} /></div>;
   if (me?.pro) {
-    const checked = me.pro.status === 'verified', waits = me.pro.status === 'pending' && await saidYes(code, me.id);
+    // (the database knows every "yes" that waits for my check, on whatever device it was said; without its answer this browser's own mark counts)
+    const checked = me.pro.status === 'verified', waits = me.pro.status === 'pending' && ((await myWaitingLinks())?.some((x) => x.id === f.id) ?? await saidYes(code, me.id));
     if (me.pro.slug === f.slug) return wrap(tr('This is your own link'), <><p className="mu">{tr('Send it to a colleague who is not on NovaFides yet. You do not need to open it yourself.')}</p><p><Link className="btn" href="/friends?tab=friends#bring">{tr('Back to my friends')}</Link></p></>);
     const sent = say === 'sent' && (await friendKinds()).get(f.id) === 'outgoing';
     if (f.kind === 'friend') return wrap(tr('You and {name} are friends already', { name: first }), <>{card}<p><Link className="btn" href="/friends?tab=friends">{tr('My pro friends')}</Link></p></>);

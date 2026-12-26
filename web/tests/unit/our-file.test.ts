@@ -20,6 +20,7 @@ let n = 0; const is = (got: unknown, want: unknown, words: string) => { assert.d
   is(ourPhotos([ours[0], not[0]!, null, ours[4]]), [ours[0], ours[4]], 'a list keeps only ours, in order');
   is(ourPhotos(null), [], 'no list'); is(ourShots([{ id: 1, url: ours[0] }, { id: 2, url: not[0]! }]), [{ id: 1, url: ours[0] }], 'photo records'); is(ourShots(undefined), [], 'no records');
   is([ownPhotoUrl(ours[0], U), ownPhotoUrl(ours[0], U.replace('1', '2').replace('0e', '0f')), ownPhotoUrl(`${HERE}/../x/a.jpg`, U)], [true, false, false], 'an own photo');
+  is(['%2D', '%2e', '?x=1', '#a', ' ', '/a', '\\'].map((x) => ownPhotoUrl(ours[0].replace('.jpg', `${x}.jpg`), U)), Array(7).fill(false), 'an address written another way is not one of the site’s own: the same file has one address');
   is([ownChatPhoto(ours[3], U), ownChatPhoto(ours[4], U), ownChatPhoto(ours[3], U.replace('0e', '0f'))], [true, false, false], 'an own photo of a chat');
   is([ownClosedPhoto(ours[4], U), ownClosedPhoto(ours[3], U), ownClosedPhoto(ours[5], U.replace('0e', '0f'))], [true, false, false], 'an own closed photo');
   console.log(`our-file: ${n} passed`);

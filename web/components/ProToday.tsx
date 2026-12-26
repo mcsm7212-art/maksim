@@ -12,10 +12,13 @@ import { lateWords } from '@/lib/invoices';
 import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { jobWords } from '@/lib/job-name';
 import { noteHref } from '@/lib/notes-seen';
+import { ANSWER_HOURS } from '@/lib/orders';
 import { dayOfVisit, visitDays } from '@/lib/office-free';
 import { ownTitle, proReady, proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
 import { extra } from '@/lib/read';
 import { frameText, notesText } from '@/lib/request-frame';
+import AutoRefresh from './AutoRefresh';
+import { firstShown, nameForms, nameInText } from '@/lib/shown-name';
 import { friendAsks } from '@/lib/social';
 import { inlineDay, pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
 import { phoneOfNotes, type OfflineDay, type OfflineJob, type OfflineToday } from '@/lib/today-offline';
@@ -28,9 +31,8 @@ import { supabaseServer } from '@/lib/supabase/server';
 /** How many lines of one kind Today shows before "and n more" (a busy day stays short); of the people who wait, all kinds
  *  together, a few more. */
 const SHOW = 3, SHOW_WAIT = 5;
-const first = (name: string | null | undefined) => String(name ?? '').trim().split(/\s+/)[0] || '';
 /** The client as the pro sees them on the job's page: "Ken T." */
-const shortName = (name: string | null | undefined) => { const n = String(name ?? '').trim().split(/\s+/); return n[0] ? `${n[0]}${n[1] ? ` ${n[1][0]}.` : ''}` : ''; };
+const shortName = (name: string | null | undefined, tr: T) => { const whole = firstShown(name, tr), n = String(name ?? '').trim().split(/\s+/); return whole.includes(' ') ? whole : n[0] ? `${n[0]}${n[1] ? ` ${n[1][0]}.` : ''}` : ''; };
 /** A request that closes within this time (milliseconds) goes first and says when. */
 const CLOSES_SOON = 3 * 36e5;
 /** Notes kept on the phone stay short: the whole text is on the job's page. */
@@ -53,7 +55,7 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
     if (!under && !stands.length) continue;
     const { text: said, tel, telText } = phoneOfNotes(j.notes), text = notesText(said, tr, lang);
     const row = (t: string): OfflineJob => ({
-      id: j.id, t, job: job(j), who: shortName(j.client), addr: j.address ?? '',
+      id: j.id, t, job: job(j), who: shortName(j.client, tr), addr: j.address ?? '',
       notes: text.length > NOTES_MAX ? `${text.slice(0, NOTES_MAX).trimEnd()}…` : text, tel, telText, st: tr(ST[j.status] ?? ''),
     });
     if (under) going.push(row(j.starts_at ? `${shortDay(on, lang)} · ${slotLabel(j.starts_at, tr)[1]}` : tr('Time to be agreed')));
@@ -78,6 +80,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
   team?: { id: string; slug: string; name: string } | null }) {
   const [d, ready, invites, asks, office] = await Promise.all([proToday(uid), proReady(uid), myInvites().then((x) => x.open), friendAsks(),
     team ? supabaseServer().then((sb) => sb.from('company_private').select('office_phone').eq('company_id', team.id).maybeSingle()).then((r) => extra<any>(r)?.office_phone ?? null) : Promise.resolve(null)]);
+  const first = (name: string | null | undefined) => firstShown(name, tr);
   const officeTel = office ? String(office).replace(/[^\d+]/g, '') : '';
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
   const job = (j: { service_id: string | null; title?: string | null }) => jobWords(j.title ?? '', lang) || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
@@ -102,8 +105,15 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     ...d.requests.map((r): Wait => {
       const left = r.starts_at ? new Date(r.starts_at).getTime() - 36e5 - Date.now() : Infinity; // it closes an hour before the visit (requestClosing)
       return { key: r.id, href: `/orders/${r.id}`, kind: tr('Visit request'), since: r.asked_at ?? r.created_at, closes: left < CLOSES_SOON ? left : undefined,
-        text: <><b>{job(r)}</b>{` · ${[when(r.starts_at), first(r.client), r.address].filter(Boolean).join(' · ')}`.replace(/ · /g, '\u00a0· ')}</>, notes: [left < CLOSES_SOON && tr(r.quote_id ? 'confirm within {t}' : 'closes in {t}', { t: waitFor(new Date().toISOString(), tr, Date.now() + left) })],
+        text: <><b>{job(r)}</b>{` · ${[when(r.starts_at), first(r.client), r.address].filter(Boolean).join(' · ')}`.replace(/ · /g, '\u00a0· ')}</>, notes: [left < CLOSES_SOON && tr(r.quote_id ? 'confirm within {t}' : 'closes in {t}', { t: waitFor(new Date().toISOString(), tr, Date.now() + left) }), r.busy && `⚠ ${tr('Busy in your own calendar')}`],
         act: <WaitConfirm id={r.id} at={r.starts_at} pro={uid} what={`${job(r)} · ${when(r.starts_at)}`} /> };
+    }),
+    // a client reported a problem: my answer has 48 hours (/rules), whatever became of the job
+    ...d.reports.map((r): Wait => {
+      const left = new Date(r.created_at).getTime() + ANSWER_HOURS * 36e5 - Date.now(), href = `/orders/${r.booking_id}#problem-${r.id}`, name = job({ service_id: r.booking.service_id ?? null, title: ownTitle(r.booking) }), who = first(r.booking.client_name);
+      return { key: r.id, href, kind: tr('Problem on a job'), since: r.created_at, text: <><b>{name}</b>{who && ` · ${who}`}</>,
+        notes: [left > 0 ? tr('answer within {t}', { t: waitFor(new Date().toISOString(), tr, Date.now() + left) }) : tr('the 48 hours have passed')],
+        act: <Link className="btn sm" href={href} aria-label={`${tr('Answer')}: ${name}`}>{tr('Answer')}</Link> };
     }),
     ...d.waiting.map((w): Wait => {
       const who = first(w.client_name) || tr('A client'), a = w.ask, quiet = w.quiet && `🔕 ${tr('while paused')}`, href = `/messages/${w.conversation_id}`;
@@ -137,7 +147,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     { id: 'invoice', more: ['/orders', 'All requests'], lines: d.toInvoice.map((b: any) => ({ key: b.id, href: `/orders/${b.id}#invoice`, kind: tr('To invoice'),
       text: <><b>{job({ service_id: b.service_id, title: ownTitle(b) })}</b> · {tr('done')} {inlineDay(b.done_at, tr, lang)}</>, note: tr('Create invoice') })) },
     { id: 'reviews', more: ['/account/reviews', 'All reviews'], lines: d.reviews.map((r: any) => ({ key: r.id, href: `/account/reviews#r-${r.id}`, kind: tr('Review'),
-      text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply…') })) },
+      text: <>{nameForms(tr('Review from {name}', { name: firstShown(r.author_name, tr, lang) || tr('a client') }), lang)}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply…') })) },
     // a past client put a job of this pro on the site: it shows on the pro's page after a yes
     { id: 'projects', more: ['/account/projects', 'Client projects'], lines: d.projects.map((x) => ({ key: x.id, href: noteHref(`/account/projects#p-${x.id}`), kind: tr('Client project'),
       text: <>{tr('{a} shared a project with your work. Was it your job?', { a: first(x.author_name) || tr('A client') })}</>, note: tr('waiting {t}', { t: waitFor(x.created_at, tr) }) })) },
@@ -165,7 +175,6 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
         <form action={startChat}><input type="hidden" name="company" value={team.slug} /><button className="btn ghost sm">💬 {tr('Write to the office')}</button></form>
       </span>
     </div>}
-    {!stopped && ready.days === 0 && <p className="note sm" style={{ margin: '0 0 12px' }}>{tr('You have no working days, so clients see no open times and cannot book you.')} <Link href="/account/work#hours">{tr('Set your days and hours')} →</Link></p>}
     <WaitSaid />
     {waits.length > 0 && <section className="card do-now wait-now" aria-labelledby="wait-h">
       <h2 id="wait-h" className="do-h">{tr('Waiting for you')} <span className="do-n">{waits.length}</span></h2>
@@ -221,6 +230,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     <MoneyCard d={d} tr={tr} lang={lang} hide={hide} />
     </div>}
     </div>
+    <AutoRefresh seconds={0} calm />
   </>;
 }
 
@@ -235,7 +245,7 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
     on_the_way: ['in_progress', 'Start work', 'On the way'],
     in_progress: ['done', 'Job done', 'Work in progress'],
   };
-  const [to, label, head] = step[j.status] ?? ['', '', ''];
+  const [to, label, head] = step[j.status] ?? ['', '', '']; const first = (name: string | null | undefined) => firstShown(name, tr);
   // before "Start work" on a job without an accepted quote, and "Job done" while a quote has no answer, the pro is asked once, as on the job's page
   const own = askedPrice(j), unit = ownUnit(j);
   const ask = stepAsk(to, j, j.waits, own != null ? `${usdShort(own)}${unit ? ` ${tr(unit)}` : ''}` : null, tr);

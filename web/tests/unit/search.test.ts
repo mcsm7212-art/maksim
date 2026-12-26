@@ -47,8 +47,10 @@ const FIRST: [string, string][] = [
   ['новый пол', 'flooring-installation-per-room'], ['poner piso nuevo', 'flooring-installation-per-room'], ['Заменить окно', 'window-replacement'], ['Заделать дыру', 'drywall-patch-and-repair'], ['Fix a crack', 'drywall-patch-and-repair'],
 ];
 for (const [q, id] of FIRST) { const top = searchRanked(q, null, 3); if (top[0]?.s.id !== id) { fail++; console.log('NOT FIRST', JSON.stringify(q), '→', top.map((h) => h.s.id).join(', ') || '(nothing)', '| want', id); } }
-// "New", "replace", "house" and "water" alone name no job.
-const NONE = ['We just moved into a new house', 'Мы живём в новом доме', 'Nos mudamos a una casa nueva', 'I have a 2 bedroom house', 'новый', 'replace'];
+// "New", "replace", "house" and "water" alone name no job, nor do a noise, a smell, "something happens" or how soon it is needed.
+const NONE = ['We just moved into a new house', 'Мы живём в новом доме', 'Nos mudamos a una casa nueva', 'I have a 2 bedroom house', 'новый', 'replace',
+  'strange noise somewhere', 'mystery noise', "can't find what is broken", 'weird sound', 'weird smell', 'bad smell', 'emergency', 'emergency repair', 'непонятно кого звать', 'непонятный шум', 'странный запах', 'плохо пахнет',
+  'buscar quien arregle', 'ruido extraño en la casa', 'no sé qué pasa', 'que pasó', 'algo raro pasa', 'olor raro', 'emergencia en mi casa'];
 for (const q of NONE) { const top = searchRanked(q, null, 3); if (top.length) { fail++; console.log('NOT NOTHING', JSON.stringify(q), '→', top.map((h) => h.s.id).join(', ')); } }
 console.log(`${FIRST.length} words that name one job, ${NONE.length} that name none`);
 // A part of a thing is not the whole thing: "replace the toilet flapper" is no new toilet, "dryer vent cleaning" no ceiling
@@ -96,6 +98,14 @@ const PARTS: [string, string[]][] = [
   ['ask|flooring-installation-per-room', ['replace carpet']],
   ['ask|fence-and-gate-repair', ['fence board']],
   ['deck-board-replacement-small-area', ['deck board']],
+  // a smell, a noise or a leak with a thing beside it still names its job
+  ['sparking-outlet-or-burning-smell', ['burnt smell', 'something smells burnt', 'olor a quemado', 'пахнет гарью', 'outlet smells']],
+  ['shut-off-valve-replacement', ['llave del paso', 'cambiar la llave de paso', 'cerrar el paso del agua']],
+  ['leak-detection', ['find a leak', "can't find where the water is coming from", 'найти протечку', 'непонятно откуда течёт', 'buscar una fuga']],
+  ['burst-pipe-emergency|ask', ['emergency leak', 'water emergency', 'burst pipe emergency']],
+  ['gas-leak-detection-and-repair', ['i smell gaz', 'пахнет гасом', 'huele a gaz']],
+  ['water-heater-repair', ['gas boiler leaking', 'газовый котёл течёт']],
+  ['none', ['батарея холодная', 'батареи не греют', 'radiator not heating', 'cold radiator', 'el radiador no calienta']],
 ];
 let parts = 0;
 for (const [want, list] of PARTS) for (const q of list) {

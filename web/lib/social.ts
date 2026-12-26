@@ -134,6 +134,12 @@ export async function proHints(ids: string[]): Promise<Map<string, Hint>> {
   const data = read<any[] | null>(await (await supabaseServer()).rpc('pro_hints', { ids: ids.slice(0, 100) })); // (without an answer a search would say "nobody")
   return new Map(((data ?? []) as any[]).map((r) => [r.pro_id as string, { common: r.common, names: r.names ?? [] }]));
 }
+/** Colleagues to whose link I said yes while my profile waits for its check: friends on the day it is done (database: my_waiting_links).
+ *  null: no answer. */
+export async function myWaitingLinks(): Promise<{ id: string; slug: string; name: string }[] | null> {
+  if (!isLive()) return null;
+  return extra<any[] | null>(await (await supabaseServer()).rpc('my_waiting_links'))?.map((r) => ({ id: r.id, slug: r.slug, name: r.name })) ?? null;
+}
 /** My own link for a colleague who is not on the site yet, and how many came by it; null until my profile is checked. */
 export async function myProLink(): Promise<{ code: string; came: number } | null> {
   if (!isLive()) return null;

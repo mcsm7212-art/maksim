@@ -5,8 +5,9 @@ import { signedInUid } from './today-offline';
 export const DRAFT_KEY = /^nf_(draft|msg|quote|qsent)_/;
 /** The booking form's unsent request in this tab (sessionStorage nf_book_<pro|company>…: job, notes, address, phone, name, photos). */
 export const BOOK_KEY = /^nf_book_/;
-/** The draft of one booking form (`who`: the slug of the pro or the company), and beside it its photos (components/PhotoPicker). */
-export const bookKey = (who: string, estimate: boolean) => `nf_book_${who}${estimate ? '_e' : ''}`;
+/** The draft of one booking form (`who`: the slug of the pro or the company), and beside it its photos (components/PhotoPicker). `from`: the
+ *  order it follows ("Pick another time", "Book again"): the words, answers and photos of that one never come into the request after another. */
+export const bookKey = (who: string, estimate: boolean, from = '') => `nf_book_${who}${estimate ? '_e' : ''}${from ? `_${from}` : ''}`;
 export const picsKey = (draft: string) => `${draft}_pics`;
 /** Marks in this tab that "Sign out" was pressed here, until the next page (components/SignOut, components/DraftOwner). */
 export const LEFT = 'nf_left';
@@ -43,9 +44,21 @@ export const signedOut = (): boolean => { try { return Boolean(page) && !localSt
  *  (a slow one: somebody else signed in, in another tab, while it was on its way) neither reads nor changes them: they are the next
  *  person's by now. Named as in Storage; one that is switched off throws here as well. */
 const mine = () => !otherHere() && !signedOut();
+/** Said in a line at the foot of the page, once on each page: the browser took nothing, and what is typed there goes with the page. An older
+ *  part of it may still stand there and come back (components/Unseen.tsx shows the line). */
+export const UNSEEN = 'nf-unseen';
+const NOT_KEPT = 'This browser does not keep what you type: its storage is full or switched off. Save or send it before you leave this page.';
+let told = '';
+const put = (where: () => Storage, k: string, v: string) => {
+  try { where().setItem(k, v); } catch (e) { if (told !== location.pathname) { told = location.pathname; window.dispatchEvent(new CustomEvent(UNSEEN, { detail: NOT_KEPT })); } throw e; }
+};
+/** What a form keeps for this tab only (sessionStorage). */
+export const keepInTab = (k: string, v: string) => put(() => sessionStorage, k, v);
 export const unsent = {
   getItem: (k: string): string | null => (mine() ? localStorage.getItem(k) : null),
-  setItem: (k: string, v: string) => { if (mine()) localStorage.setItem(k, v); },
+  setItem: (k: string, v: string) => { if (mine()) put(() => localStorage, k, v); },
+  /** Not typed words (a press, lib/pressed.ts): nothing is said when the browser keeps nothing. */
+  setQuiet: (k: string, v: string): boolean => { try { if (!mine()) return false; localStorage.setItem(k, v); return true; } catch { return false; } },
   removeItem: (k: string) => { if (mine()) localStorage.removeItem(k); },
   keys: (start: string): string[] => { try { return mine() ? Object.keys(localStorage).filter((k) => k.startsWith(start)) : []; } catch { return []; } },
 };

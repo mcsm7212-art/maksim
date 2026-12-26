@@ -18,6 +18,7 @@ import { asFriend, closedToMe, FRIEND_COLS, myFriends, type Friend } from '@/lib
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, clockText, pacificDayPlus, pacificParts, pacificToday, slotLabel } from '@/lib/time';
+import { visitEndMs } from '@/lib/visit-length';
 import { sendInvite } from '../job/actions';
 import Person from '../Person';
 import WhoPicker, { LawNote, type WhoGroup } from './WhoPicker';
@@ -82,7 +83,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   // What the form starts with: my visit, my request in the Lounge, or an earlier invite.
   const today = pacificToday(); const old = prev && prev.fromId === me.id ? prev : null; const asked = uuid(sp.job) ?? old?.bookingId ?? null;
   // My own confirmed visits (a company's visits are its office's to staff).
-  const own = () => sb.from('bookings').select('id, starts_at, address, client_name, ' + JOB_NAME_COLS).eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']);
+  const own = () => sb.from('bookings').select('id, starts_at, hours, address, client_name, ' + JOB_NAME_COLS).eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']);
   const now = pacificParts(new Date());
   const [rows, one, post, prof] = await Promise.all([
     own().gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(30).then((r) => read<any[] | null>(r)),
@@ -91,7 +92,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     uuid(sp.post) ? sb.from('lounge_posts').select('body, city, need_on').eq('id', sp.post!).eq('pro_id', me.id).maybeSingle().then(read) : null,
     sb.from('profiles').select('phone').eq('id', me.id).maybeSingle().then(read),
   ]);
-  const asVisit = (b: any) => ({ id: b.id as string, at: b.starts_at as string, address: String(b.address ?? ''), name: jobName(b, lang, tr('Estimate visit')),
+  const asVisit = (b: any) => ({ id: b.id as string, at: b.starts_at as string, hours: b.hours as number | null, address: String(b.address ?? ''), name: jobName(b, lang, tr('Estimate visit')),
     client: b.client_name ? shownName(String(b.client_name), tr) : '' });
   const visits = (rows ?? []).map(asVisit), visit = one ? asVisit(one) : null;
   const place = old && !visit ? await invitePlace(old.id) : null;
@@ -104,7 +105,8 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   const time = at ? hhmm(at.h, at.min) : '08:00';
   const times = Array.from({ length: 34 }, (_, i) => hhmm(5 + Math.floor(i / 2), (i % 2) * 30)); if (!times.includes(time)) times.push(time);
-  const hours = old?.hours ?? 4;
+  // as long as the visit itself: what is left of it once it has begun, one working day of a job of several days
+  const hours = old?.hours ?? (!visit ? 4 : (visit.hours ?? 0) > 12 ? 8 : Math.max(1, Math.ceil((visitEndMs(visit.at, visit.hours) - start!.getTime()) / 36e5)));
   const phone = place?.phone || self?.public_phone || prof?.phone || '';
 
   // Whom I can ask: my friends and Pros I need, except those who take no messages from other pros.
@@ -118,7 +120,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
 
   if (to && closed.has(to.id)) return notThis(`🔕 ${tr('This pro does not take messages or invites from other pros right now.')}`);
   if (!to && !groups.some((g) => g.people.length)) return page(<div className="card empty">{tr('Add a pro to your friends or to Pros I need first. Then you can invite them to a job.')}
-    <div className="chips" style={{ marginTop: 10 }}><Link className="btn sm" href="/friends?tab=friends">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/lounge?kind=help&new=1">{tr('Ask all pros in the Lounge')}</Link></div></div>);
+    <div className="chips" style={{ marginTop: 10 }}><Link className="btn sm" href="/friends?tab=friends#find">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/lounge?kind=help&new=1">{tr('Ask all pros in the Lounge')}</Link></div></div>);
 
   return page(<>
     <p className="mu sm" style={{ marginTop: 0 }}>{tr('They answer “Yes” or “Can’t make it”. After a “Yes” the job stands in both calendars, and they see the address and your phone.')}</p>
@@ -135,11 +137,11 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
         : visits.length > 0 && <details className="notes-box"><summary className="sm">🗓 <u>{tr('Is it for one of your visits?')}</u></summary>
           <div className="chips" style={{ marginTop: 8 }}>{visits.slice(0, 6).map((v) => <Link key={v.id} className="chip" href={keep({ job: v.id, again: null })}>{when(v.at)} · {v.name}</Link>)}</div></details>}
 
-      <div className="inv-when">
+      <div className="inv-when">{/* (a visit picked here brings its own time and length: the visit is part of the keys) */}
         {visit ? <div className="f">{tr('Day')}<b className="inv-day">{slotLabel(visit.at, tr)[0]}</b><input type="hidden" name="day" value={day} /></div>
           : <label className="f">{tr('Day')}<input className="inp" type="date" name="day" required min={today} max={pacificDayPlus(180)} defaultValue={day} /></label>}
-        <label className="f">{tr('Start time')}<select key={time} className="inp" name="at" defaultValue={time}>{times.sort().map((x) => <option key={x} value={x}>{clockText(+x.slice(0, 2), +x.slice(3), lang)}</option>)}</select></label>
-        <label className="f">{tr('How long')}<select key={hours} className="inp" name="hours" defaultValue={String(hours)}>{[...new Set([...HOURS, hours])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{nForm(h, lang, FORMS.hours)}</option>)}</select></label>
+        <label className="f">{tr('Start time')}<select key={`${visit?.id}${time}`} className="inp" name="at" defaultValue={time}>{times.sort().map((x) => <option key={x} value={x}>{clockText(+x.slice(0, 2), +x.slice(3), lang)}</option>)}</select></label>
+        <label className="f">{tr('How long')}<select key={`${visit?.id} ${hours}`} className="inp" name="hours" defaultValue={String(hours)}>{[...new Set([...HOURS, hours])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{nForm(h, lang, FORMS.hours)}</option>)}</select></label>
       </div>
       <label className="f">{tr('What to do')}<textarea className="inp eg" name="task" required minLength={5} maxLength={600} defaultValue={old?.task ?? String(post?.body ?? '').slice(0, 600)} placeholder={tr('E.g. “Help carry a 75-gallon water heater up the stairs and connect it. Bring your own gloves.”')} /></label>
       <label className="f">{tr('Pay')}<input className="inp" name="pay" required minLength={2} maxLength={160} defaultValue={old?.pay ?? ''} placeholder={tr('E.g. “$200, paid that day”')} /></label>

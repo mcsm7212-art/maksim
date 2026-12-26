@@ -1,5 +1,6 @@
 'use client';
 import { useEffect } from 'react';
+import { dropWords } from '@/lib/clean-address';
 
 /** After a press on the alert button the list opens again with the answer in it (?alert=on). A form's redirect loses its
  *  "#alert", so the page would stand at its top: the answer is brought into view. The word leaves the address, as after a
@@ -7,8 +8,7 @@ import { useEffect } from 'react';
 export default function AlertAnswer({ say }: { say: string }) {
   useEffect(() => {
     document.getElementById('alert')?.scrollIntoView({ block: 'center' });
-    const u = new URL(location.href); if (!u.searchParams.has('alert')) return;
-    u.searchParams.delete('alert'); history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    return dropWords(['alert']);
   }, [say]);
   return null;
 }

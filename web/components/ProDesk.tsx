@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
-import ActionForm from './ActionForm';
+import Press from './Press';
 import AskCheck from './AskCheck';
 import { getMe } from '@/lib/auth';
 import { refusalOf } from '@/lib/refusal';
@@ -12,9 +12,11 @@ import { inlineSlot, pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
 import { getLang } from '@/lib/i18n';
 import { FORMS, nForm, nWord, type T } from '@/lib/i18n-core';
 import { showStars, STARS_MIN } from '@/lib/levels';
-import { usd } from '@/lib/catalog';
+import { tradeLabel, usd, type Trade } from '@/lib/catalog';
 import { licenseOf } from '@/lib/license-of';
 import { minBars, minOwn } from '@/lib/pro-price';
+import { proReady } from '@/lib/pro-today';
+import { extra } from '@/lib/read';
 
 /* eslint-disable @next/next/no-img-element */
 const Di = ({ n, size = 44 }: { n: string; size?: number }) => <img className="di" src={`/icons/desk/${n}.webp`} alt="" width={size} height={Math.round(size * 0.69)} loading="lazy" />;
@@ -24,8 +26,8 @@ const Di = ({ n, size = 44 }: { n: string; size?: number }) => <img className="d
  * A pro whose page NovaFides did not approve or stopped sees the reason and the way back instead: there is nothing to turn on.
  */
 export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 'es' | 'ru'; rep?: { rating: number | null; reviews: number; counted?: number; reply: number | null } }) {
-  const me = row?.status === 'suspended' ? await getMe() : null;
-  if (me) return await refusalOf('pro', me.id)
+  const me = await getMe();
+  if (me && row?.status === 'suspended') return await refusalOf('pro', me.id)
     ? <div style={{ marginBottom: 12 }}><AskCheck kind="pro" id={me.id} tr={tr} lang={lang} number={row.license_no} noNumber={Boolean(row.company_id) || row.trade === 'handyman'} /></div>
     : <section className="card formcard refusal" id="check" style={{ marginBottom: 12 }}><h2 className="h4">{tr('Clients do not see your page now')}</h2><p className="mu sm" style={{ margin: 0 }}>{tr('New visits are closed until your page is approved. Write to support@novafides.pro: we say what to correct.')}</p></section>;
   const today = pacificToday();
@@ -34,18 +36,25 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
   // "Online now" is not shown to clients then, as in a pause: it is not offered here, and one who is online can leave.
   const bars = minBars({ trade: row?.trade ?? '', minJob: row?.min_job != null ? Number(row.min_job) : null, license: licenseOf(row).license }), barred = accepting && bars;
   const online = row?.online_until && new Date(row.online_until) > new Date();
+  // Open, and no working day is set: clients see no open time (the same count as in the line of Today about it).
+  const noDays = accepting && !barred && me != null && (await proReady(me.id)).days === 0;
+  // A trade that is not in the site's list has the pro's own name. (An addition: without an answer the line is left out.)
+  const trade: string = row?.trade !== 'other' ? tradeLabel({ trade: row?.trade as Trade }) : me ? extra<{ custom_trade: string | null } | null>(await (await supabaseServer()).from('pros').select('custom_trade').eq('id', me.id).maybeSingle())?.custom_trade ?? '' : '';
   // What a pause does, said plainly: no new requests (a quote already sent can still be accepted), booked visits and the
   // pro's clients go on, new clients' first messages come without a notification.
   const PAUSE = 'New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.';
   return (
-      <div className={`card desk-top ${accepting && !barred ? 'on' : 'off'}`}>
+      <div className={`card desk-top ${accepting && !barred && !noDays ? 'on' : 'off'}`}>
         <div className="desk-acc"><Di n="accepting" size={48} />
-          <span className="desk-acc-t"><b className="desk-state">{barred ? `⚠ ${tr('Clients cannot book you now')}` : accepting ? `● ${tr('I take new jobs')}` : `⏸ ${tr('I do not take new jobs')}`}</b>
+          <span className="desk-acc-t"><b className="desk-state">{barred || noDays ? `⚠ ${tr('Clients cannot book you now')}` : accepting ? `● ${tr('I take new jobs')}` : `⏸ ${tr('I do not take new jobs')}`}</b>
           <span className="mu xs">{
             // A new profile is shown right away with a "New · not checked yet" label until the NovaFides check.
             barred ? <>{tr(minOwn(licenseOf(row)), { sum: usd(Number(row.min_job)) })} <Link href="/account/work#terms">{tr('Change the smallest job')} →</Link></>
+            : noDays ? <>{tr('Clients can write to you, but cannot pick a time until you set your working days.')} <Link href="/account/work#hours">{tr('Set your days and hours')} →</Link></>
             : accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
             : `${row?.paused_until ? tr('Back on {date}.', { date: shortDay(row.paused_until, lang).replace(/\.$/, '') }) : tr('Until you turn it back on.')} ${tr(PAUSE)}`}</span>
+          {/* the trade clients find the pro by; only the team changes it, and the link leads to the words about that */}
+          {trade && <span className="mu xs">{tr('Your trade')}: <Link href="/account/profile#trade">{tr(trade)}</Link></span>}
           {/* what clients see about the pro, in one line, with how it is counted one tap away */}
           {rep && (rep.reviews > 0 || rep.reply != null) && <span className="desk-rep xs">
             {/* the stars exactly as clients see them: only once enough reviews count */}
@@ -60,23 +69,23 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
           {accepting
             ? <details className="pause-pick">
                 <summary className="btn ghost sm">⏸ {tr('Stop taking jobs')}</summary>
-                <ActionForm action={setAccepting} className="pause-form"><input type="hidden" name="take" value="0" />
+                <Press action={setAccepting} className="pause-form"><input type="hidden" name="take" value="0" />
                   <span className="sm pause-q">{tr('How long?')}{online && <span className="mu xs"> · {tr('With a pause you also go offline.')}</span>}</span>
                   <button className="btn ghost sm" name="until" value={pacificDayPlus(1)}>{tr('until tomorrow')}</button>
                   <button className="btn ghost sm" name="until" value={pacificDayPlus(3)}>{tr('for 3 days')}</button>
                   <button className="btn ghost sm" name="until" value={pacificDayPlus(7)}>{tr('for a week')}</button>
                   <button className="btn ghost sm" name="until" value={pacificDayPlus(14)}>{tr('for 2 weeks')}</button>
                   <button className="btn ghost sm" name="until" value="">{tr('until I turn it back on')}</button>
-                </ActionForm>
+                </Press>
               </details>
-            : <ActionForm action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn sm">▶ {tr('Take jobs')}</button></ActionForm>}
+            : <Press action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn sm">▶ {tr('Take jobs')}</button></Press>}
           {/* "Online now": where and until when, then a plain button to go offline */}
           {online
             ? <div className="online-now"><span className="online-st">{!bars && <><i className="dot-live" aria-hidden /> </>}<b>{row?.online_area ? tr('Online in {city}', { city: row.online_area }) : tr('Online')}</b>
                 <span className="mu xs">{tr('until {time}', { time: inlineSlot(row.online_until, tr, lang) })}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''}</span></span>
                 {/* who sees the place: clients an approximate area (GoOnline rounds it), the office the miles to its visits */}
                 <span className="mu xs" style={{ display: 'block', flexBasis: '100%' }}>{tr(bars ? (row?.company_id ? 'Clients do not see that you are online. Your office sees about how far you are from your visits.' : 'Clients do not see that you are online.') : row?.company_id ? 'Clients see only your area, never your exact position. Your office sees about how far you are from your visits.' : 'Clients see only your area, never your exact position.')}</span>
-                <ActionForm action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm">{tr('Go offline')}</button></ActionForm></div>
+                <Press action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm">{tr('Go offline')}</button></Press></div>
             : !bars && <GoOnline city={row?.online_area ?? row?.area ?? ''} radius={Number(row?.service_radius_mi ?? 10)} paused={!accepting} />}
           {online && row?.online_live && <OnlineTracker />}
         </div>

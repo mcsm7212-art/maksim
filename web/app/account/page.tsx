@@ -114,7 +114,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         {!me.pro && <label className="f">{tr('Your phone (optional)')}<input className="inp" name="phone" type="tel" inputMode="tel" maxLength={30} autoComplete="tel" placeholder="(650) 555-0123" defaultValue={prof?.phone ?? ''} /></label>}
         <span className="mu xs">{me.pro ? tr('The pro you hire sees the name of your page until the visit is confirmed, and this name after that.')
           : firstWord ? tr('A pro sees only “{name}” until a visit is confirmed. After that, your full name and phone.', { name: nextWord ? `${firstWord} ${nextWord[0]}.` : firstWord })
-          : tr('A pro sees only your first name with one letter of the last name until a visit is confirmed. After that, your full name and phone.')}</span>
+          : tr('A pro sees only your first name with one letter of the last name until a visit is confirmed. After that, your full name and phone.')} {firstWord && tr('Reviews, questions and comments you have already posted keep the name they were signed with.')}</span>
         <SubmitButton className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</SubmitButton>
       </ActionForm>
     </details>);

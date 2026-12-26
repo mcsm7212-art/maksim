@@ -6,17 +6,24 @@ import { useT } from './I18n';
 type Answers = Record<string, string>;
 const lines = (qs: [string, string[]][], ans: Answers) => qs.filter(([q]) => ans[q]).map(([q]) => `${q} ${ans[q]}`).join('\n');
 
+/** The answers in these lines that belong to these questions. */
+const picked = (list: [string, string[]][], text: string): Answers => {
+  const got: Answers = {};
+  for (const l of text.split('\n')) for (const [q, opts] of list) { const o = l.startsWith(`${q} `) ? l.slice(q.length + 1) : ''; if (opts.includes(o)) got[q] = o; }
+  return got;
+};
+
 /** Quick questions for the chosen service. The answers travel with the request, so the pro does not ask them again.
  *  One question is open at a time: an answer folds it into a line and opens the next one, so three questions take the room of
  *  one; every line opens again with a press. The answers are part of the form's draft: the form sends them back with the event
  *  "nf-answers" after a reload or a sign-in.
- *  `priced`: the jobs the list above shows with the pro's own price. */
-export default function SvcQuestions({ initial, priced }: { initial?: string; priced?: string[] }) {
+ *  `priced`: the jobs the list above shows with the pro's own price. `given`: the answers of the request before ("Pick another time"). */
+export default function SvcQuestions({ initial, priced, given }: { initial?: string; priced?: string[]; given?: string }) {
   const t = useT(); const box = useRef<HTMLSpanElement>(null); const field = useRef<HTMLInputElement>(null);
-  const [svc, setSvc] = useState(initial ?? ''); const [ans, setAns] = useState<Answers>({}); const [open, setOpen] = useState(0);
-  const byKey = useRef(false), told = useRef('');
-  const qs = SVC_QUESTIONS[svc] ?? [];
   const next = (list: [string, string[]][], a: Answers, from: number) => { const order = [...list.keys()]; return [...order.slice(from), ...order.slice(0, from)].find((i) => !a[list[i][0]]) ?? -1; };
+  const [svc, setSvc] = useState(initial ?? ''); const qs = SVC_QUESTIONS[svc] ?? [];
+  const [ans, setAns] = useState<Answers>(() => picked(qs, given ?? '')); const [open, setOpen] = useState(() => next(qs, ans, 0));
+  const byKey = useRef(false), told = useRef(lines(qs, ans));
   useEffect(() => {
     const f = box.current?.closest('form'); if (!f) return;
     const now = () => (f.elements.namedItem('svc') as HTMLSelectElement | null)?.value ?? '';
@@ -24,8 +31,7 @@ export default function SvcQuestions({ initial, priced }: { initial?: string; pr
     // The draft's answers: only those of this very job's questions. Without any (null): they went with a request, all are asked again.
     const back = (e: Event) => {
       if ((e as CustomEvent).detail === null) { setAns({}); setOpen(0); return; }
-      const list = SVC_QUESTIONS[now()] ?? []; const got: Answers = {};
-      for (const l of String((e as CustomEvent).detail ?? '').split('\n')) for (const [q, opts] of list) { const o = l.startsWith(`${q} `) ? l.slice(q.length + 1) : ''; if (opts.includes(o)) got[q] = o; }
+      const list = SVC_QUESTIONS[now()] ?? [], got = picked(list, String((e as CustomEvent).detail ?? ''));
       if (!Object.keys(got).length) return;
       setSvc(now()); setAns(got); setOpen(next(list, got, 0));
     };

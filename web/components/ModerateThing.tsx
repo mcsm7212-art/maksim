@@ -1,5 +1,6 @@
 import { keepThing, removeThing } from '@/app/admin/actions';
 import type { Lang, T } from '@/lib/i18n-base';
+import { shownName } from '@/lib/shown-name';
 import { REASONS, REASON_SAY, isReason, reasonSay, type Reason, type Thing } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
 import ActionForm from './ActionForm';
@@ -20,7 +21,7 @@ export default function ModerateThing({ what, id, reports, back, gone, tr, lang 
   return (
     <div className="mod">
       {reports.length > 0 && <ul className="mod-why sm">{reports.map((r) => (
-        <li key={r.id}><b>{tr(reasonSay(r.kind))}</b> <span className="mu xs">· {r.name} · {dateLabel(r.at, lang)}</span>{r.words && <><br /><span className="rep-text">{r.words}</span></>}</li>))}</ul>}
+        <li key={r.id}><b>{tr(reasonSay(r.kind))}</b> <span className="mu xs">· {shownName(r.name, tr, '—')} · {dateLabel(r.at, lang)}</span>{r.words && <><br /><span className="rep-text">{r.words}</span></>}</li>))}</ul>}
       {gone && <p className="note sm" style={{ margin: 0 }}>{tr('The writer deleted it already. Close the report: the people who sent it get a note about that.')}</p>}
       {!gone && <ActionForm action={removeThing} className="list" keep>
         <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}{seen}

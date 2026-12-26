@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { SITE_PERSON_ERROR } from './claim-errors';
 
 export const NO_NAME = 'Please write your name: the pro sees it.';
 /** A name as it is kept: single spaces, up to 60 signs. Without two letters it is not a name (null). */
@@ -14,5 +15,5 @@ export async function saveFirstName(sb: SupabaseClient, me: { id: string; name: 
   if (me.name.trim() || !(f.has('my_name') || f.has('g_name'))) return null;
   const n = cleanName(f.get(f.has('my_name') ? 'my_name' : 'g_name')); if (!n) return NO_NAME;
   const { error } = await sb.from('profiles').update({ full_name: n }).eq('id', me.id);
-  return error ? 'Your name was not saved. Please try again.' : null;
+  return !error ? null : /site name/.test(error.message) ? SITE_PERSON_ERROR : 'Your name was not saved. Please try again.';
 }

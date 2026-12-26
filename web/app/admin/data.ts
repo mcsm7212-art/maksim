@@ -5,6 +5,7 @@ import { cut, howMany } from '@/lib/more';
 import { dayStart } from '@/lib/order-count';
 import { read } from '@/lib/read';
 import { whySay } from '@/lib/refusal';
+import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { journalSay } from '@/lib/things';
@@ -100,6 +101,25 @@ export async function coveredBy(ids: string[]): Promise<Map<string, string>> {
   return new Map(((read(await (await supabaseServer()).from('pros').select('id, company:companies(name, status)').in('id', ids)) ?? []) as any[]).filter((p) => p.company?.status === 'verified').map((p) => [p.id as string, p.company.name as string]));
 }
 
+/** Another checked page with the same license number: a pro whose number was confirmed, or a company. One license belongs to one business,
+ *  so a second page gets the number only with the administrator's eyes open. A technician with the number of their own company is no second
+ *  page: that license covers them. By the id of the pro or the company of the card. */
+export type Twin = { kind: 'pro' | 'company'; id: string; name: string; slug: string };
+export async function twinsOf(cards: { kind: 'pro' | 'company'; id: string; no?: string | null; /** the company the pro works for */ company?: string | null }[]): Promise<Map<string, Twin[]>> {
+  // (01045872 and 1045872 are one license: cslb_check in the database reads them so too)
+  const bare = (x?: string | null) => (x ?? '').replace(/^0+/, ''), same = (a?: string | null, b?: string | null) => bare(a) === bare(b);
+  const nums = [...new Set(cards.map((c) => bare(c.no)).filter(Boolean).flatMap((x) => Array.from({ length: Math.max(1, 9 - x.length) }, (_, i) => '0'.repeat(i) + x)))]; if (!nums.length) return new Map();
+  const sb = await supabaseServer();
+  const [pros, cos] = (await Promise.all([
+    sb.from('pros').select('id, slug, name:display_name, license_no, company_id').in('license_no', nums).eq('status', 'verified').eq('license_status', 'verified').eq('is_demo', false).limit(500),
+    sb.from('companies').select('id, slug, name, license_no').in('license_no', nums).eq('status', 'verified').limit(500)])).map((r) => (read(r) ?? []) as any[]);
+  return new Map(cards.filter((c) => c.no).map((c) => {
+    const home = c.kind === 'company' ? c.id : c.company, covers = c.kind === 'company' || cos.some((x) => x.id === home && same(x.license_no, c.no));
+    return [c.id, [...pros.filter((x) => same(x.license_no, c.no) && x.id !== c.id && !(covers && x.company_id === home)).map((x) => ({ kind: 'pro' as const, id: x.id as string, name: x.name as string, slug: x.slug as string })),
+      ...cos.filter((x) => same(x.license_no, c.no) && x.id !== home).map((x) => ({ kind: 'company' as const, id: x.id as string, name: x.name as string, slug: x.slug as string }))]] as const;
+  }));
+}
+
 /** The journal, newest first, in the reader's words. Older lines name a review or a chat report by its number: here it is said
  *  between whom it was. */
 export type JournalLine = { id: number; at: string; action: string; target: string; note: string };
@@ -107,7 +127,7 @@ export async function journalLines(tr: T, ask?: string): Promise<{ list: Journal
   const sb = await supabaseServer(); const n = howMany(ask);
   const { list, more } = cut((read(await sb.from('admin_log').select('id, action, target, note, created_at').order('id', { ascending: false }).limit(n + 1)) ?? []) as any[], n);
   const ids = (re: RegExp) => [...new Set(list.map((j) => re.exec(j.target)?.[1]).filter((x): x is string => Boolean(x)))];
-  const rv = ids(/^review ([0-9a-f-]{36})$/), ch = ids(/^report (\d+)$/); const pair = (a?: string | null, b?: string | null) => [a, b].filter(Boolean).join(' → ');
+  const rv = ids(/^review ([0-9a-f-]{36})$/), ch = ids(/^report (\d+)$/); const pair = (...n: (string | null | undefined)[]) => n.filter(Boolean).map((x) => shownName(x, tr)).join(' → ');
   const [reviews, chats] = await Promise.all([
     rv.length ? sb.from('reviews').select('id, author_name, pro:pros(display_name)').in('id', rv) : null,
     ch.length ? sb.from('user_reports').select('id, reporter_id, reporter:profiles!user_reports_reporter_id_fkey(full_name), target:profiles!user_reports_target_id_fkey(full_name), chat:conversations(client_id, pro_id, company:companies(name))').in('id', ch) : null]);
@@ -116,8 +136,9 @@ export async function journalLines(tr: T, ask?: string): Promise<{ list: Journal
     ...((chats?.data ?? []) as any[]).map((r) => [`report ${r.id}`, pair(r.reporter?.full_name, officeOf(r) ?? r.target?.full_name)] as [string, string])]);
   return { more, n, list: list.map((j) => {
     const say = journalSay(j.action, j.note ?? '', tr) ?? { action: tr(j.action), note: j.note ?? '' };
-    // "Pro did not come · Anna C. · Max Solo": the first words are the site's own
-    const target = names.get(j.target) ?? (/^(review [0-9a-f-]{36}|report \d+)$/.test(j.target) ? '' : j.action === 'Problem answered' ? String(j.target).split(' · ').map((x, i) => (i ? x : tr(x))).join(' · ') : j.target);
+    // "Pro did not come · Anna C. · Max Solo": the first words are the site's own, and so is "Former client" in the place of a name
+    const target = names.get(j.target) ?? (!j.target || /^(review [0-9a-f-]{36}|report \d+)$/.test(j.target) ? ''
+      : j.target.split(' → ').map((a: string) => a.split(' · ').map((x, i) => (i || j.action !== 'Problem answered' ? shownName(x, tr) : tr(x))).join(' · ')).join(' → '));
     return { id: j.id, at: j.created_at, action: say.action, target, note: /^\d{5,8}$/.test(say.note) ? `#${say.note}` : whySay(say.note, tr) };
   }) };
 }

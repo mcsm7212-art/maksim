@@ -37,13 +37,14 @@ async function logoColor(file: File): Promise<string | null> {
 const kept = (k: string) => { try { return unsent.getItem(k); } catch { return null; } };
 const keep = (k: string, v: string | null) => { try { if (v) unsent.setItem(k, v); else unsent.removeItem(k); } catch { /* storage off */ } };
 
-export default function CompanyForm({ uid, initial: I }: { /** whose page this is */ uid?: string; initial?: CompanyInitial }) {
+export default function CompanyForm({ uid, initial: I, named }: { /** whose page this is */ uid?: string; initial?: CompanyInitial; /** the trade the address names */ named?: Trade }) {
   const edit = Boolean(I); const tt = useT();
   const [state, action, pending] = useActionState(careful(edit ? updateCompany : registerCompany), undefined);
   const [accent, setAccent] = useState(I?.accent ?? '#2F7FE0');
   const [base, setBase] = useState(I?.base ?? 'graphite');
   const [name, setName] = useState(I?.name ?? '');
-  const [trade, setTrade] = useState(I?.trade ?? 'plumbing');
+  // Empty until the owner chooses it: only the team can change the trade later.
+  const [trade, setTrade] = useState(I?.trade ?? named ?? '');
   // the logo: null as it was saved, '' taken away, else the new picture
   const [logo, setLogo] = useState<string | null>(null);
   const [logoErr, setLogoErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -75,7 +76,7 @@ export default function CompanyForm({ uid, initial: I }: { /** whose page this i
         <h3 style={{ margin: 0 }}>{tt("Company")}</h3>
         <div className="row2">
           <label className="f">{tt("Company name")}<input className="inp" name="name" required minLength={3} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label className="f">{tt("Main trade")}<select className="inp" name="trade" value={trade} onChange={(e) => { setTrade(e.target.value); keep(`${KEY}_trade`, e.target.value); }} disabled={edit}>{TRADE_KEYS.map((t) => <option key={t} value={t}>{tt(TRADES[t].name)}</option>)}</select></label>
+          <label className="f">{tt("Main trade")}<select className="inp" name="trade" required={!edit} value={trade} onChange={(e) => { setTrade(e.target.value); keep(`${KEY}_trade`, e.target.value); }} disabled={edit}>{!edit && <option value="" disabled>{tt('Choose the main trade')}</option>}{TRADE_KEYS.map((t) => <option key={t} value={t}>{tt(TRADES[t].name)}</option>)}</select></label>
           <label className="f">{tt("CSLB license #")}<input className="inp" name="license" inputMode="numeric" required={!edit} disabled={edit} defaultValue={I?.license} placeholder="1045872" /></label>
           <label className="f">{tt("City")}<input className="inp" name="city" maxLength={60} defaultValue={I?.city} placeholder="San Mateo" /></label>
           {/* the limits of the database (0103): not before 1850, not later than this year; 0 to 120 months */}

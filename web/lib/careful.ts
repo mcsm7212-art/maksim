@@ -11,7 +11,8 @@ const NEWER = 'The site was updated while this page was open. Copy what you type
  * whole page used to give way to "This page did not load" together with everything the person had typed. Now the failure
  * comes back as an ordinary error under the form, which stays as it is.
  * `gone` runs when the action answered with another page (the form did its work; `to`: its address, `f`: what was sent): the place
- * to forget a draft; `came`, with every other answer, also the one said here. Nothing is sent for an account that is not here any more.
+ * to forget a draft. Not when that page is the sign-in: it had run out, nothing was done with the form, and its words are for the way back.
+ * `came` runs with every other answer, also the one said here. Nothing is sent for an account that is not here any more.
  * On the server the action itself is returned, so a form sent before the page's script has loaded still works.
  */
 export function careful<S>(action: (p: S, f: FormData) => Promise<S>, gone?: (to: string, f: FormData) => void, came?: (r: S) => void): (p: S, f: FormData) => Promise<S> {
@@ -24,8 +25,10 @@ export function careful<S>(action: (p: S, f: FormData) => Promise<S>, gone?: (to
       // link: Next.js would leave it scrolled down as far as the form was.
       try { unstable_rethrow(e); } catch (go) {
         const to = String((go as { digest?: string } | null)?.digest ?? '').split(';')[2] ?? '';
-        if (to && new URL(to, location.href).pathname !== location.pathname) scrollTo(0, 0);
-        gone?.(to, f); throw go;
+        const page = to ? new URL(to, location.href).pathname : '';
+        if (page && page !== location.pathname) scrollTo(0, 0);
+        if (page !== '/login') gone?.(to, f);
+        throw go;
       }
       return say(unstable_isUnrecognizedActionError(e) ? NEWER : LOST);
     }

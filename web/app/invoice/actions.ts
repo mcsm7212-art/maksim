@@ -1,10 +1,12 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { startChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
+import { getT } from '@/lib/i18n';
 import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, nextKey, sameBill, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
-import { LOST, refused } from '@/lib/lost';
+import { LOST, LOST_PRESS, refused } from '@/lib/lost';
 import { usd } from '@/lib/money';
 import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
@@ -21,8 +23,8 @@ const SENT = 'This invoice was already sent, so it cannot be changed. Void it an
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ABOVE = 'This bill is above the agreed price of the job. Say why in “Notes for the client”, then send it again.';
 
-/** What the database said, in words the pro understands (never its raw message). */
-function invError(m: string): string {
+/** What the database said, in words the pro understands (never its raw message). `other`: when it is none of these. */
+function invError(m: string, other = 'Could not save the invoice. Please try again.'): string {
   const deal = dealError(m); if (deal) return deal;
   if (m.includes('agreed price changed')) return AGREED;
   if (m.includes('above the agreed price')) return ABOVE;
@@ -33,7 +35,7 @@ function invError(m: string): string {
   if (m.includes('invalid invoice line')) return 'Check the lines: each needs a description, a quantity above 0 and a price in dollars and cents.';
   if (m.includes('total cannot be negative')) return 'The total cannot be below zero. Check the discount.';
   if (m.includes('row-level security') || m.includes('permission denied')) return 'You cannot bill this job.';
-  return 'Could not save the invoice. Please try again.';
+  return other;
 }
 
 /** The job's agreed price as the page showed it (dollars, or none): an invoice is sent only against the price it was
@@ -154,9 +156,14 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
   redirect(`/invoice/${res.data.id}`);
 }
 
+/** The answer to a button of the bill's page. What went wrong stands beside the button (components/Press.tsx); what was done, where the
+ *  button was (?ok=). Without an answer of the database the page is left as it is: its own questions would get none either. */
+type Pressed = { error?: string; ok?: string } | undefined;
+const STALE = 'This invoice changed in the meantime. The page shows it as it is now.', SAME = 'The invoice was not changed. Please try again.';
+
 /** Send, mark paid or void: only from the state the button was shown in, so a second tab or a late tap changes nothing. */
-async function setInvoiceStatus(f: FormData, status: 'sent' | 'paid' | 'void') {
-  const me = await getMe(); if (!me) redirect('/login');
+async function setInvoiceStatus(f: FormData, status: 'sent' | 'paid' | 'void'): Promise<Pressed> {
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const sb = await supabaseServer();
   const id = String(f.get('id'));
   // Void: from the state the page showed (a stale tab of a draft must not void the invoice sent meanwhile); a form
@@ -172,47 +179,65 @@ async function setInvoiceStatus(f: FormData, status: 'sent' | 'paid' | 'void') {
   // first, and the client is not told "no payment is due" right after paying unseen (Codex Part 6 review 46).
   if (status === 'void' && was === 'sent' && f.get('told') === '0') upd = upd.is('client_paid_at', null);
   const { data, error } = await upd.select('id');
+  // The bill as it is now, for the words of a refusal, or when nothing changed.
+  const { data: now, error: silent } = data?.length ? { data: null, error: null } : await sb.from('invoices').select('status, rev, booking:bookings(status, bills:invoices(status, total, tax))').eq('id', id).maybeSingle();
+  if ([error, silent].some((e) => e && !refused(e.code))) return { error: LOST_PRESS };
   revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/business/board');
-  // A draft whose job has not begun is not sent yet: its own form says so, with the way to the job.
-  if (error?.message.includes('work has not started')) redirect(`/invoice/new?edit=${id}`);
-  // The database checks the license again when an invoice is sent; the pro sees why it was not.
-  if (error) redirect(`/invoice/${id}?err=${error.message.includes('agreed price changed') ? 'agreed' : error.message.includes('above the agreed price') ? 'above' : error.message.includes('license needed') ? 'license' : error.message.includes('permission denied') ? 'denied' : 'failed'}`);
-  if (!data?.length) redirect(`/invoice/${id}?err=stale`);
-  redirect(`/invoice/${id}`);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const job: any = now?.booking;
+  // A draft whose job has not begun is not sent yet: the words of its own form.
+  if (error?.message.includes('work has not started')) return { error: billWait(job?.status) ?? SAME };
+  // The database checks the license again when an invoice is sent: the words name the sum it counts.
+  if (error?.message.includes('license needed') && job) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const live = (job.bills as any[]).filter((x) => x.status !== 'void'), cents = live.reduce((n, x) => n + Math.round(Number(x.total) * 100), 0);
+    return { error: (await getT())(licenseWords(cents, live.some((x) => Number(x.tax) > 0)), { sum: usd(cents / 100) }) };
+  }
+  if (error) return { error: invError(error.message, SAME) };
+  // Nothing changed, and the bill is where this press wanted it, as its page showed it (a send makes the next version): the press before
+  // this one did the work and its answer was lost.
+  const there = now && (status === 'sent' ? ['sent', 'paid'].includes(now.status) && now.rev === Number(rev) + 1 : now.status === status);
+  if (!data?.length && !there) return { error: STALE };
+  redirect(`/invoice/${id}?ok=${status}`);
 }
-export async function sendInvoice(f: FormData) { await setInvoiceStatus(f, 'sent'); }
-export async function markPaid(f: FormData) { await setInvoiceStatus(f, 'paid'); }
-export async function voidInvoice(f: FormData) { await setInvoiceStatus(f, 'void'); }
+export async function sendInvoice(_p: Pressed, f: FormData): Promise<Pressed> { return setInvoiceStatus(f, 'sent'); }
+export async function markPaid(_p: Pressed, f: FormData): Promise<Pressed> { return setInvoiceStatus(f, 'paid'); }
+export async function voidInvoice(_p: Pressed, f: FormData): Promise<Pressed> { return setInvoiceStatus(f, 'void'); }
 
-/** "I've paid": the client records that they paid (and how). No money moves; the pro is told and marks it paid. */
-export async function clientPaid(f: FormData) {
+/** "I've paid": the client records that they paid (and how). No money moves; the pro is told and marks it paid. Said twice, it is the first
+ *  one that counts. */
+export async function clientPaid(_p: Pressed, f: FormData): Promise<Pressed> {
   const id = String(f.get('id') ?? '');
-  const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(`/invoice/${id}`)}`);
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const how = String(f.get('how') ?? '').trim() || null;
-  const sb = await supabaseServer();
-  const { error } = await sb.rpc('client_paid', { inv: id, how });
+  const { error } = await (await supabaseServer()).rpc('client_paid', { inv: id, how });
+  if (error && !refused(error.code)) return { error: LOST_PRESS };
   revalidatePath(`/invoice/${id}`);
-  if (error) redirect(`/invoice/${id}?err=${error.message.includes('not waiting') ? 'stale' : 'failed'}`);
+  if (error) return { error: error.message.includes('not waiting') ? STALE : SAME };
   redirect(`/invoice/${id}?ok=told`);
 }
 
+/** "Ask the pro" on a bill whose job has no chat yet: the chat opens with the bill named in it (startChat, which goes to another page in any
+ *  case). Behind a button of this page, so the bill stays when there is no signal. */
+export async function askPro(_p: Pressed, f: FormData): Promise<Pressed> { await startChat(f); return undefined; }
+
 /** "Remind now": the client gets a short note about the unpaid invoice now (database remind_invoice, 0083: one a day,
  *  five in all, only while the invoice waits for payment). */
-export async function remindNow(f: FormData) {
-  const me = await getMe(); const id = String(f.get('id') ?? '');
-  if (!me) redirect(`/login?next=${encodeURIComponent(`/invoice/${id}`)}`);
-  const { error } = await (await supabaseServer()).rpc('remind_invoice', { inv: id });
-  revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/account/invoices');
-  if (error) redirect(`/invoice/${id}?err=${remindError(error.message)}`);
-  redirect(`/invoice/${id}?ok=reminded`);
+export async function remindNow(_p: Pressed, f: FormData): Promise<Pressed> {
+  // (pressed again after an answer that was lost: the reminder of a moment ago is the one meant, and no second one goes out)
+  return reminders(f, 'remind_invoice', {}, 'reminded', f.get('again') ? 'too soon' : undefined);
 }
 /** Automatic reminders off (a payment plan, a client who is a friend) or on again, for one invoice. */
-export async function setAutoRemind(f: FormData) {
-  const me = await getMe(); const id = String(f.get('id') ?? ''); const on = f.get('on') === '1';
-  if (!me) redirect(`/login?next=${encodeURIComponent(`/invoice/${id}`)}`);
-  const { error } = await (await supabaseServer()).rpc('set_invoice_reminders', { inv: id, auto: on });
-  revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/account/invoices');
-  if (error) redirect(`/invoice/${id}?err=${remindError(error.message)}`);
-  redirect(`/invoice/${id}?ok=${on ? 'auto-on' : 'auto-off'}`);
+export async function setAutoRemind(_p: Pressed, f: FormData): Promise<Pressed> {
+  const on = f.get('on') === '1'; return reminders(f, 'set_invoice_reminders', { auto: on }, on ? 'auto-on' : 'auto-off');
 }
-const remindError = (m: string) => (m.includes('too soon') ? 'soon' : m.includes('too many') ? 'many' : m.includes('not waiting') ? 'stale' : m.includes('permission denied') ? 'denied' : 'failed');
+async function reminders(f: FormData, fn: string, args: Record<string, unknown>, ok: string, done?: string): Promise<Pressed> {
+  const id = String(f.get('id') ?? ''); const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const { error } = await (await supabaseServer()).rpc(fn, { inv: id, ...args });
+  if (error && !refused(error.code)) return { error: LOST_PRESS };
+  revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/account/invoices');
+  const m = error && !(done && error.message.includes(done)) ? error.message : null;
+  if (m) return { error: m.includes('too soon') ? 'A reminder went out less than a day ago. One reminder a day at most.' : m.includes('too many') ? 'Five reminders went out already. Write to the client in the job’s chat instead.'
+    : m.includes('not waiting') ? STALE : invError(m, SAME) };
+  redirect(`/invoice/${id}?ok=${ok}`);
+}

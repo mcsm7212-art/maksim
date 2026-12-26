@@ -18,6 +18,12 @@ export const DISCLAIMER_SHORT: Record<Lang, string> = {
   es: 'El trabajo se acuerda directamente con el profesional; NovaFides no es parte del acuerdo.',
   ru: 'Работу вы согласуете напрямую с мастером; NovaFides не является стороной договора.',
 };
+/** …and for the other side, the pro, the technician and the office: they agree on it with the client. */
+export const DISCLAIMER_SHORT_PRO: Record<Lang, string> = {
+  en: 'You agree on the job directly with the client; NovaFides is not a party to it.',
+  es: 'El trabajo se acuerda directamente con el cliente; NovaFides no es parte del acuerdo.',
+  ru: 'Работу вы согласуете напрямую с клиентом; NovaFides не является стороной договора.',
+};
 
 /** California home-improvement rules, shown to pros when a quote is over $500. */
 export const CA_PRO_NOTE: Record<Lang, string> = {

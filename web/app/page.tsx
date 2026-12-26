@@ -91,7 +91,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <li className="card"><b>{t('Choose who to ask')}</b><span className="mu sm">{t('Up to three companies and pros at once. Only they get your request.')}</span></li>
           <li className="card"><b>{t('Talk in the chat')}</b><span className="mu sm">{t('The pro asks questions or makes an offer. Nothing is booked until you agree.')}</span></li>
         </ol>
-        <Link href="/questions?ask=1" className="card hask"><span><b>{t('Not sure what broke?')}</b> <span className="mu">{t('Ask here: verified pros answer for free. Anyone can read the question.')}</span></span><span className="btn ghost sm">{t('Ask a question')}</span></Link>
+        <Link href="/questions?ask=1" className="card hask"><span><b>{t('Not sure what broke?')}</b> <span className="mu">{t('Ask here: local pros answer for free. Anyone can read the question.')}</span></span><span className="btn ghost sm">{t('Ask a question')}</span></Link>
       </div></section>
 
       <section className="sec pad"><div className="in">

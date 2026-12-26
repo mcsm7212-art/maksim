@@ -84,7 +84,7 @@ export default async function Work() {
       {p.status === 'suspended' ? <div className="card bk" style={{ marginBottom: 18 }}><span><b>{tr('Clients do not see your page now')}</b><br /><Link className="sm" href="/account#check">{tr('Why, and what to do')} →</Link></span></div>
       : <div className="card bk" style={{ marginBottom: 18 }}>
         <span><b>{accepting ? `● ${tr('Taking new jobs')}` : `⏸ ${tr('Not taking new jobs')}`}</b><br />
-          <span className="mu sm">{accepting ? tr('Clients can book you and see your open times.')
+          <span className="mu sm">{accepting ? tr((rules ?? []).length ? 'Clients can book you and see your open times.' : 'Clients can write to you, but cannot pick a time until you set your working days.')
             : `${p.paused_until ? tr('Back on {date}.', { date: shortDay(p.paused_until, lang).replace(/\.$/, '') }) : tr('Until you turn it back on.')} ${tr('New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.')}`}</span></span>
         {accepting
           ? <ActionForm action={setAccepting} className="chips"><input type="hidden" name="take" value="0" />

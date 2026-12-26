@@ -34,7 +34,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     if (inv.status !== 'draft') redirect(`/invoice/${inv.id}`);
   }
   const bookingId = inv?.booking_id ?? sp.booking;
-  const b = found(await sb.from('bookings').select('id, status, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, price_whole, price_by, quote_id, ref_photo_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle()) as any;
+  const b = found(await sb.from('bookings').select('id, status, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, price_whole, price_by, trip_fee, quote_id, ref_photo_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle()) as any;
   // The bill is written by the pro on the job or the company's office. The client of the job (and anybody else who may read it)
   // goes to the order, where the bills stand.
   if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
@@ -112,7 +112,8 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       <InvoiceForm key={inv?.id ?? (others.length ? 'more' : 'new')} uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={made} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
-        agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }} />
+        agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }}
+        unpriced={!b.quote_id && !acc} fee={Number(b.trip_fee) > 0} />
     </div></section>
   );
 }

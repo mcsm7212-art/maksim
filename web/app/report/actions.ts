@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
+import { LOST_PRESS, refused } from '@/lib/lost';
 import { safePath } from '@/lib/safe-path';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -13,6 +14,7 @@ import { isReason, isThing } from '@/lib/things';
 type S = { error?: string; ok?: string } | undefined;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
+const NOT_SAVED = 'Could not save. Reload the page and try again.';
 
 /** "Report this comment": one report per person and record; the owner of the site sees it on /admin with the words as they
  *  were (the database copies them). With "Also block" the writer is blocked everywhere at once. */
@@ -40,18 +42,29 @@ export async function reportThing(_p: S, f: FormData): Promise<S> {
 }
 
 /** One block for everything (0094): chats, comments, likes, answers, friend requests, projects, new job requests and
- *  neighbors. The other person is not told; visits already booked stay. */
+ *  neighbors. The other person is not told; visits already booked stay. A second press changes nothing. */
+async function setBlock(meId: string, f: FormData, back: string): Promise<string | null> {
+  const id = String(f.get('id') ?? ''); if (!UUID.test(id) || id === meId) return NOT_SAVED;
+  const sb = await supabaseServer();
+  const { error } = f.get('on') === '1' ? await sb.from('user_blocks').upsert({ user_id: meId, blocked_id: id }, { onConflict: 'user_id,blocked_id', ignoreDuplicates: true })
+    : await sb.from('user_blocks').delete().eq('user_id', meId).eq('blocked_id', id);
+  for (const p of [back.split(/[?#]/)[0], '/account/contact', '/friends', '/messages']) revalidatePath(p);
+  for (const p of ['/neighbors', '/feed', '/questions', '/lounge']) revalidatePath(p, 'layout'); // the lists and the pages of single records
+  return error ? refused(error.code) ? NOT_SAVED : LOST_PRESS : null;
+}
+/** The same with an answer in place (components/BlockPerson). */
+export async function blockStep(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const back = safePath(String(f.get('back') ?? ''), '/account/contact');
+  const error = await setBlock(me.id, f, back); if (error) return { error };
+  if (f.get('go') === '1') redirect(back);
+  return { ok: 'ok' };
+}
 export async function blockPerson(f: FormData) {
   const back = safePath(String(f.get('back') ?? ''), '/account/contact');
   if (!isLive()) redirect(back);
   const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
-  const id = String(f.get('id') ?? '');
-  if (UUID.test(id) && id !== me.id) {
-    const sb = await supabaseServer();
-    if (f.get('on') === '1') await sb.from('user_blocks').upsert({ user_id: me.id, blocked_id: id }, { onConflict: 'user_id,blocked_id', ignoreDuplicates: true });
-    else await sb.from('user_blocks').delete().eq('user_id', me.id).eq('blocked_id', id);
-  }
-  for (const p of [back.split(/[?#]/)[0], '/account/contact', '/friends', '/messages']) revalidatePath(p);
-  for (const p of ['/neighbors', '/feed', '/questions', '/lounge']) revalidatePath(p, 'layout'); // the lists and the pages of single records
+  await setBlock(me.id, f, back);
   if (f.get('go') === '1') redirect(back);
 }

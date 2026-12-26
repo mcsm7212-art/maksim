@@ -13,7 +13,7 @@ import { blockedSay } from '@/lib/things';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
-const NOT_SAVED = 'Could not save. Please try again.';
+const NOT_SAVED = 'Could not save. Please try again.', AGAIN = 'Could not save. Check the connection and try again.';
 const TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
 async function who(next = '/neighbors') { const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return { me, sb: await supabaseServer() }; }
 
@@ -35,18 +35,21 @@ export async function saveNeighbor(_p: S, f: FormData): Promise<S> {
   if (error) return { error: openRefusal(error.message) ?? (/no such city/.test(error.message) ? 'Choose your city.'
     : /3 cities per week/.test(error.message) ? 'You changed your city several times this week already. Try again in a few days.' : 'Could not save. Try again.') };
   revalidatePath('/neighbors', 'layout');
-  redirect(`/neighbors?ok=${open ? 'on' : 'off'}`);
+  if (open && f.get('was') === '1') return { ok: 'Saved.' }; // on already: the form stays where it is, and the answer stands under "Save"
+  redirect(`/neighbors?ok=${open ? 'on' : 'off'}#said`);
 }
 
-export async function messageNeighbor(f: FormData) {
-  if (!isLive()) redirect('/neighbors');
+/** "Message": the chat with this neighbor opens. When it does not, the reason stands in their row, under the button. */
+export async function messageNeighbor(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
   const { me, sb } = await who();
   const peer = String(f.get('id'));
   const { data: found, error: unread } = await sb.from('conversations').select('id').or(`and(client_id.eq.${me.id},peer_id.eq.${peer}),and(client_id.eq.${peer},peer_id.eq.${me.id})`).maybeSingle();
-  if (unread) redirect('/neighbors?err=again');
+  if (unread) return { error: AGAIN };
   if (found) redirect(`/messages/${found.id}`);
   const { data, error } = await sb.from('conversations').insert({ client_id: me.id, peer_id: peer }).select('id').single();
-  if (error) redirect(`/neighbors?err=${error.message.includes('too many new chats') ? 'busy' : error.code === '42501' || error.code === 'P0001' ? 'closed' : 'again'}`); // refused, or nobody answered
+  if (error) return { error: error.message.includes('too many new chats') ? 'You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.'
+    : error.code === '42501' || error.code === 'P0001' ? 'This neighbor is no longer available for chat.' : AGAIN }; // refused, or nobody answered
   redirect(`/messages/${data.id}`);
 }
 

@@ -17,7 +17,7 @@ import { apart, clear, drop as dropWords, emptyRow, forForm, forget, marksAt, mo
 import TypedBefore from './TypedBefore';
 import { CHANGED, THERE } from './words';
 
-export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest }: {
+export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest, unpriced, fee }: {
   /** whose page this is */ uid: string; booking: string; id?: string; formKey?: string; /** the bills this job has already */ made: Made[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
   /** The draft's edit number when the form was opened: a save after a change made elsewhere is refused. */
   rev?: number;
@@ -27,11 +27,14 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   written?: number | null;
   /** Whether a CSLB license covers this job, and what the job's other bills that are not void come to with their tax (cents). */
   licensed: boolean; rest: { cents: number; tax: boolean };
+  /** No price was ever agreed for this job on the site (the client reads that on the bill), and whether the client saw a visit fee when asking. */
+  unpriced: boolean; fee: boolean;
 }) {
   const t = useT();
   // What is typed here and not on the site yet is kept in this browser, in a place of this form's own (kept.ts). A save takes away only that.
-  // `took`: the words of other forms that this one went on from (they are over with its own once it is saved).
-  const [form] = useState(newKey); const own = useRef<Place>({ place: placeOf(booking, form), raw: null }); const took = useRef<string[]>([]);
+  // `took`: the words of other forms that this one went on from (they are over with its own once it is saved). `from`: where the words of
+  // this form began.
+  const [form] = useState(newKey); const own = useRef<Place>({ place: placeOf(booking, form), raw: null }); const took = useRef<string[]>([]); const from = useRef(form);
   const done = () => { forget(own.current); own.current = { ...own.current, raw: null }; };
   const mine = () => [...took.current, ...marksAt(own.current, uid)];
   const saved = () => { settle(uid, mine()); done(); };
@@ -69,12 +72,12 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   useEffect(() => { const w = went.current; went.current = null; if (w && state?.error === LOST) setWas((x) => [...x, w].slice(-6)); }, [state]);
   /** The words of a form as this one keeps them: for the bill of this page. */
   const as = ({ rows, rate, note, pay, due, seen }: Pick<Kept, 'rows' | 'rate' | 'note' | 'pay' | 'due' | 'seen'>, key: string | undefined, was: BillWords[]) =>
-    ({ uid, rows, rate, note, pay, due, seen, ...(id ? { bill: id, rev: rev0 } : { key }), ...(was.length ? { was } : {}), ...(took.current.length ? { took: took.current } : {}) });
+    ({ uid, rows, rate, note, pay, due, seen, from: from.current, ...(id ? { bill: id, rev: rev0 } : { key }), ...(was.length ? { was } : {}), ...(took.current.length ? { took: took.current } : {}) });
   /** Puts kept words into the form. Into a new bill they come with their save key and their presses without an answer: one of those may
    *  have made the bill. */
   const take = (k: Held) => {
     const key = id ? undefined : k.key ?? key0, lost = (id ? [...was, ...(k.was ?? [])] : k.was ?? []).slice(-6);
-    took.current = [...new Set([...took.current, ...(k.took ?? []), k.m])].slice(-12);
+    took.current = [...new Set([...took.current, ...(k.took ?? []), k.m])].slice(-12); from.current = k.from ?? from.current;
     own.current = move(k, own.current, as(k, key, lost));
     setRows(k.rows); setRate(k.rate); setNote(k.note); setPay(k.pay); setDueIn(k.due); setSeen(k.seen); setFromDraft(false); if (key) setKey0(key); setWas(lost); setBack(true);
   };
@@ -112,7 +115,10 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   };
   const startOver = () => {
     const [r, x, n, p, d] = JSON.parse(opened.current) as [Row[], string, string, string, string];
-    anew.current = true; clear(uid, mine()); took.current = []; done(); // (copies of closed forms too: they would come back with the next one)
+    anew.current = true; clear(uid, mine()); took.current = []; from.current = newKey(); done(); // (copies of closed forms too: they would come back with the next one)
+    // Another invoice of this job, begun anew: another one than the tab makes that still has the first words (one save key is one bill). Not
+    // after a press without an answer: that one may have made this form's bill, and what is typed now corrects it.
+    if (another && !was.length) setKey0(newKey());
     setRows(r); setRate(x); setNote(n); setPay(p); setDueIn(d); setSeen(seen0); setFromDraft(fromDraft0); setBack(false); undo.clear(); toLines();
   };
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -194,6 +200,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
         <button type="button" className="btn ghost sm" onClick={() => { setSeen(latest); setFromDraft(false); }}>{t('I checked the lines against the new price')}</button></div>}
       <div className="card formcard">
         <h2 ref={top} tabIndex={-1} style={{ margin: 0, fontSize: 18 }}>{t('Lines')}</h2>
+        {unpriced && latest == null && <span className="mu sm">{t('No price was agreed on NovaFides for this job. The client will read that beside the sum to pay, so describe the lines clearly.')}</span>}
         {rows.map((l, i) => (
           <Fragment key={i}>
           {/* "Line removed ↶ Undo" stands where the line was */}
@@ -222,6 +229,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
           <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('fee')}>+ {t('Fee')}</button>
           <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('discount', 'Trip fee credit')}>+ {t('Discount / credit')}</button>
         </div>
+        {fee && latest != null && rest.cents === 0 && <span className="mu xs">{t('The agreed price is the whole price. A visit fee the client has paid already goes off the bill: use “+ Discount / credit”.')}</span>}
         {rows.length >= MAX_LINES && <span className="mu xs">{t('An invoice can have at most 40 lines.')}</span>}
         <label className="f" style={{ maxWidth: 260 }}>{t('Sales tax on materials, %')}<input className="inp" name="tax_rate" inputMode="decimal" autoComplete="off" value={rate} onChange={(e) => setRate(e.target.value)} aria-invalid={badRate || undefined} aria-describedby="tax-help" /></label>
         {/* The rate depends on the city and district of the job: the state tax office (CDTFA) finds it by address. */}

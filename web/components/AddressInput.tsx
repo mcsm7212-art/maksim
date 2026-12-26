@@ -29,21 +29,25 @@ export default function AddressInput({ name = 'address', placeholder, required, 
     const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', out); return () => document.removeEventListener('mousedown', out);
   }, []);
+  // Left with Tab or the keyboard's "Next", the field takes its list along: it stood open over the fields after it. A moment later only,
+  // so that a press on a proposal counts also where the browser leaves the field first.
+  const left = useRef(0); useEffect(() => () => clearTimeout(left.current), []);
   const pick = (s: string) => { skip.current = true; told.current = s; setV(s); setOpen(false); setList([]); };
   const shown = open && list.length > 0;
   return (
     <div className="addr" ref={box}>
       <input ref={inp} className="inp" name={name} id={`${name}-in`} required={required} value={v} data-prefill={initial ? '1' : undefined} placeholder={placeholder} aria-label={t('Job address')} autoComplete="street-address" role="combobox" aria-expanded={shown} aria-controls="addr-list" aria-autocomplete="list" aria-activedescendant={shown && at >= 0 ? `addr-opt-${at}` : undefined}
-        onChange={(e) => setV(e.target.value)} onFocus={() => list.length && setOpen(true)}
+        onChange={(e) => setV(e.target.value)} onFocus={() => { clearTimeout(left.current); if (list.length) setOpen(true); }} onBlur={() => { clearTimeout(left.current); left.current = window.setTimeout(() => setOpen(false), 200); }}
         onKeyDown={(e) => {
           if (!open || !list.length) return;
           if (e.key === 'ArrowDown') { e.preventDefault(); setAt((at + 1) % list.length); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((at - 1 + list.length) % list.length); }
           else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); pick(list[at]); }
-          else if (e.key === 'Escape') setOpen(false);
+          else if (e.key === 'Escape' || e.key === 'Enter') setOpen(false);
         }} />
-      {shown && <ul id="addr-list" className="addr-list" role="listbox" aria-label={t('Address suggestions')}>
-        {list.map((s, i) => <li key={s} id={`addr-opt-${i}`} role="option" aria-selected={i === at} onMouseDown={(e) => { e.preventDefault(); pick(s); }}>📍 {s}</li>)}
+      {/* (a press keeps the field in use; a screen reader sends a click and no press) */}
+      {shown && <ul id="addr-list" className="addr-list" role="listbox" aria-label={t('Address suggestions')} onMouseDown={(e) => e.preventDefault()}>
+        {list.map((s, i) => <li key={s} id={`addr-opt-${i}`} role="option" aria-selected={i === at} onMouseDown={() => pick(s)} onClick={() => pick(s)}>📍 {s}</li>)}
       </ul>}
       {filled && v === initial && <span className="mu xs">{filled}</span>}
     </div>

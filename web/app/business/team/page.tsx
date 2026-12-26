@@ -11,9 +11,11 @@ import { TRADE_KEYS, TRADES, usd, type Trade } from '@/lib/catalog';
 import { TEAM_WAITS } from '@/lib/invites';
 import { BARS_COLS, dayNo, pauseOf, pauseWords, standsFrom, techBars } from '@/lib/office';
 import { read } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, pacificParts } from '@/lib/time';
+import TechWays from '../TechWays';
 import { addTechnician, answerManager, cancelInvite, inviteManager, inviteTechnician, joinOwnTeam, leaveOffice, removeMember, saveOfficePhone } from '../actions';
 
 export const generateMetadata = titled('Team');
@@ -29,7 +31,7 @@ const prefillOf = (v: unknown) => {
 // The company's team, the bottom bar's Team tab (the office page keeps the jobs, so it stays short on a phone): who works
 // here (online, visits today, role), managers waiting for the owner, an owner or manager who takes visits too, the office
 // phone for the technicians, invite links with their steps, adding a technician or a manager.
-export default async function Team({ searchParams }: { searchParams: Promise<{ error?: string; removed?: string; manager?: string; own?: string; me?: string }> }) {
+export default async function Team({ searchParams }: { searchParams: Promise<{ removed?: string; manager?: string; own?: string; me?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Team')}</h1><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
@@ -47,7 +49,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
   const dayA = atPacific(np.y, np.m, np.d, 0), dayB = atPacific(np.y, np.m, np.d + 1, 0);
   // (read strictly, lib/read.ts: a team never looks empty because the database did not answer)
   const [team, invites, staff, waiting, dayRows, priv] = await Promise.all([
-    sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area, ' + BARS_COLS).eq('company_id', co.id).order('display_name').then((r) => read<any[] | null>(r)),
+    sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area, public_phone, ' + BARS_COLS).eq('company_id', co.id).order('display_name').then((r) => read<any[] | null>(r)),
     // unused links, the expired ones of the last 30 days too (marked, with a new link a tap away)
     sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at, created_by').eq('company_id', co.id).is('used_by', null)
       .gt('expires_at', new Date(now - 30 * 864e5).toISOString()).order('created_at', { ascending: false }).then(read),
@@ -59,7 +61,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
   ]);
   const day = ((dayRows ?? []) as any[]).filter((b) => dayNo(b, np.y, np.m, np.d) > 0);
   const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
-  const nameOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.name]));
+  const nameOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, shownName(m.name, tr, 'Team member')]));
   // Owner removes anyone but themself; a manager removes technicians.
   const canRemove = (id: string) => id !== me.id && roleOf.has(id) && roleOf.get(id) !== 'owner' && (co.role === 'owner' || roleOf.get(id) === 'technician');
   // `visits`: they do visits of the company (a manager without a pro page here has none, so nothing is said about them)
@@ -86,15 +88,13 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
       <h1 id="team" className="pt" style={{ marginBottom: 4 }}>{tr('Team')}</h1>
       <p className="mu sm" style={{ marginTop: 0 }}>{co.name} · <Link href="/business">{tr('Back to the office')}</Link></p>
       <div className="list">
-        {/* the team's own buttons come back to this page: their error shows here */}
-        {sp.error && <div className="err" role="alert">{tr(sp.error)}</div>}
         {sp.removed && <div className="okmsg" role="status">{tr(sp.removed === 'tech' ? 'Removed from the team. Any visit of theirs that is not under way is back in Open jobs.' : 'Removed from the team. Their office access is closed.')}</div>}
         {sp.manager && <div className="okmsg" role="status">{tr(sp.manager === 'yes' ? 'Approved: the new manager has office access now.' : 'Declined: the person gets no office access.')}</div>}
         {sp.own && onTeam === (sp.own === 'in') && <div className="okmsg" role="status">{tr(onTeam ? 'You are on the team now: the office can give you visits.' : 'You take no visits of the company now. Your office access stays.')}</div>}
         {teamOk && !techCount && <div className="note">{tr('Nobody can book the company yet: no technician is on the team. Make an invite link below and send it, or press “I also take visits” if you do the work yourself.')}</div>}
         {((waiting ?? []) as { code: string; name: string; email: string | null }[]).map((w) => (
           <div key={w.code} className="card formcard wait-mgr">
-            <span className="sm"><b>{w.name}</b> {w.email && <span className="mu">· {w.email}</span>}<br />
+            <span className="sm"><b>{shownName(w.name, tr, 'New manager')}</b> {w.email && <span className="mu">· {w.email}</span>}<br />
               {tr('Accepted your manager invite and waits for your answer. A manager sees all jobs, the day board and the office chats, and assigns technicians.')}</span>
             <ActionForm action={answerManager} className="chips">
               <input type="hidden" name="code" value={w.code} />
@@ -102,7 +102,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
               <button className="btn ghost sm" name="answer" value="no">{tr('Decline')}</button>
             </ActionForm>
           </div>))}
-        {officeOnly.map((m: any) => <div key={m.profile_id} className="card bk"><span><b>{m.name}</b> <span className="badge">{tr(m.role === 'owner' ? 'Owner' : 'Manager')}</span><br /><span className="mu xs">{tr('Office access: jobs, day board and office chats')}</span>{removeBox(m.profile_id, false)}</span></div>)}
+        {officeOnly.map((m: any) => <div key={m.profile_id} className="card bk"><span><b>{nameOf.get(m.profile_id)}</b> <span className="badge">{tr(m.role === 'owner' ? 'Owner' : 'Manager')}</span><br /><span className="mu xs">{tr('Office access: jobs, day board and office chats')}</span>{removeBox(m.profile_id, false)}</span></div>)}
         {(team ?? []).map((t) => { const today = day.filter((b) => b.pro_id === t.id); return (
           <div key={t.id} className="card bk team-card"><span>
             <b><Link href={`/pro/${t.slug}`}>{t.display_name}</Link></b> {roleOf.get(t.id) && roleOf.get(t.id) !== 'technician' && <span className="badge">{tr(roleOf.get(t.id) === 'owner' ? 'Owner' : 'Manager')}</span>}
@@ -117,6 +117,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
               : techBars(t) ? <><br /><span className="xs">⚠ {tr('Clients cannot book them now: their smallest job is {sum}, but they may take only jobs under $1,000. They change it in their account, in “My terms for clients”.', { sum: usd(Number(t.min_job)) })}</span></>
               : pauseOf(t).paused && <><br /><span className="xs">{tr('Clients cannot book them now. The office can still give them a visit.')}</span></>}
             {(roleOf.get(t.id) ?? 'technician') === 'technician' && <><br /><span className="mu xs">{tr('Technician: their own visits and Today; the office decides about cancels')}</span></>}
+            {t.id !== me.id && <TechWays id={t.id} name={t.display_name} phone={t.public_phone || null} chat={(roleOf.get(t.id) ?? 'technician') === 'technician'} tr={tr} />}
             {removeBox(t.id, true)}
             {t.id === me.id && <details className="rm-member">
               <summary className="linkbtn xs">{tr('I no longer take visits…')}</summary>

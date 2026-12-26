@@ -19,6 +19,9 @@ export default function OtherAccount({ uid }: { uid: string }) {
   const see = useCallback(() => { asked.current ||= signedInUid(); setOther(otherHere()); setOut(signedOut()); }, []);
   useEffect(() => {
     const was = made.current, same = was.path === path; // (another page: the forms of the one before are gone)
+    // "Your account is deleted" is nobody's page: the account it is about has just left here, and this is what its person has to read.
+    // (That account's pages in other tabs are covered as after any sign-out: app/account/deleted/Forget takes its mark away.)
+    if (path === '/account/deleted') { asked.current = ''; made.current = { path, at, uid: '' }; pageFor(''); see(); return; }
     if (uid) { if (same && was.uid && was.uid !== uid) setMixed(true); made.current = { path, at, uid }; see(); return; }
     // The header around the page was made for a guest. What stands on the page is an account's all the same when it is drawn again
     // after a sign-in ran out (the words in it are still that person's), or opened after somebody signed in, in another tab maybe

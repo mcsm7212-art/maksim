@@ -29,7 +29,7 @@ export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: '
   for (const u of picked) {
     if (closed ? ownClosedPhoto(u, uid) : ownPhotoUrl(u, uid)) { photos.push(u); continue; }
     if (!(closed ? ownPhotoUrl(u, uid) : ownClosedPhoto(u, uid))) continue; // not a photo of this person
-    const old = closed ? decodeURIComponent(u.slice(PUBLIC.length)) : u.slice(CLOSED.length);
+    const old = u.slice((closed ? PUBLIC : CLOSED).length); // (the very name that was asked about above)
     // into the closed storage under a new name: from the closed address nobody can guess where the open copy was
     const path = closed ? `${uid}/${kind}-${Date.now()}-${name5()}.jpg` : old;
     const { error } = await sb.storage.from(from).copy(old, path, { destinationBucket: to });

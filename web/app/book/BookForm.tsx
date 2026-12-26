@@ -5,6 +5,7 @@ import GuestCode from '@/components/GuestCode';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createBooking } from './actions';
+import { addressArea, NO_TOWN, withState } from '@/lib/address-area';
 import { askPlace, askSite } from '@/lib/ask-site';
 import type { Made, Piece } from '@/lib/book-made';
 import { useLang, useT } from '@/components/I18n';
@@ -17,7 +18,7 @@ import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode 
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
 import { keepLater, madePage } from '@/lib/book-later';
-import { bookKey, cameIn, dropForeign, newKey, onCameIn, picsKey, writer } from '@/lib/drafts';
+import { bookKey, cameIn, dropForeign, keepInTab, newKey, onCameIn, picsKey, writer } from '@/lib/drafts';
 import PageOf from '@/components/PageOf';
 import Phrase from '@/components/Phrase';
 
@@ -42,12 +43,12 @@ const held = (f: HTMLFormElement, fd: FormData, k: string): string => {
  * Missing answers are listed above the send button (in the page's language, not the browser's), each one a link to
  * its field, and the list shrinks as they are filled in.
  */
-export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off = false, guest, askName, lastPhone, lastAddress, keepsPhone, live }: {
+export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off = false, guest, askName, lastPhone, lastAddress, lastWords, keepsPhone, live }: {
   hidden: Record<string, string>; children: React.ReactNode; when?: React.ReactNode; where: React.ReactNode; whereOther?: React.ReactNode;
-  cta: string; ctaOther?: string; summary: Summary; off?: boolean; guest?: boolean; askName?: boolean; /** the phone the signed-in client gave with their last visit, or the one of their account */ lastPhone?: string; /** the address filled in for "Book again" */ lastAddress?: string; /** the account has a phone */ keepsPhone?: boolean; live?: boolean;
+  cta: string; ctaOther?: string; summary: Summary; off?: boolean; guest?: boolean; askName?: boolean; /** the phone the signed-in client gave with their last visit, or the one of their account */ lastPhone?: string; /** the address filled in for "Book again" */ lastAddress?: string; /** the client's own words of the request before ("Pick another time") */ lastWords?: string; /** the account has a phone */ keepsPhone?: boolean; live?: boolean;
 }) {
   // What was typed stays in this tab (below) until the request has really gone: only then is the draft forgotten.
-  const draftKey = bookKey(hidden.pro ?? hidden.company ?? '', Boolean(hidden.estimate));
+  const draftKey = bookKey(hidden.pro ?? hidden.company ?? '', Boolean(hidden.estimate), hidden.from);
   // The database keeps one booking per key, so the key stays with the draft: a press after a lost answer and a reload does not
   // send the request twice. A form without a draft takes a new one (not the page's: Back shows the page of a request that has gone).
   const key = useRef(hidden.key); const tried = useRef(false), done = useRef(false); const router = useRouter();
@@ -113,10 +114,10 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // does not change the job a new link (a photo, a service) chose; under the same link, what the client picked comes back.
   const linkSvc = () => ref.current?.querySelector<HTMLSelectElement>('select[name="svc"]')?.dataset.link ?? '';
   // What the page filled in by itself: the city and ZIP of its link (from the search: data-base holds them), the address of
-  // "Book again" and the last phone. A draft made over the same words brings back what the client wrote there, also a corrected
+  // "Book again", the last phone, the words of the request before. A draft made over the same words brings back what the client wrote there, also a corrected
   // or emptied field; a new link's city and ZIP win.
-  const PREFILL = ['city', 'zip', 'address', 'phone'];
-  const prefilled = (k: string) => (k === 'address' ? lastAddress : k === 'phone' ? lastPhone : ref.current?.querySelector<HTMLElement>(`[name="${k}"][data-base]`)?.dataset.base) ?? '';
+  const PREFILL = ['city', 'zip', 'address', 'phone', ...(lastWords ? ['notes'] : [])];
+  const prefilled = (k: string) => (k === 'address' ? lastAddress : k === 'phone' ? lastPhone : k === 'notes' ? lastWords : ref.current?.querySelector<HTMLElement>(`[name="${k}"][data-base]`)?.dataset.base) ?? '';
   // The time the page link chose (the calendar's data-base): the same rule for the time the client ticked instead.
   const linkTime = () => ref.current?.querySelector<HTMLElement>('.daypick[data-base]')?.dataset.base;
   // An empty job choice is kept too (a client who cleared the link's job on purpose does not get it back on reload),
@@ -126,7 +127,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const typedNow = (f: HTMLFormElement): Record<string, string> => { const fd = new FormData(f); return Object.fromEntries(KEEP.map((k) => [k, held(f, fd, k) || (k === 't' ? late.current : '')])); };
   const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const there = (k: string) => Boolean(f.querySelector(`[name="${k}"]`));
     const kept = Object.fromEntries(Object.entries(typedNow(f)).filter(([k, x]) => x || ((k === 'svc' || PREFILL.includes(k)) && there(k))));
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ ...kept, _uid: owner.current,
+    try { keepInTab(draftKey, JSON.stringify({ ...kept, _uid: owner.current,
       _link: linkSvc(), _key: key.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
       ...(linkTime() !== undefined ? { _base_t: linkTime() } : {}) })); } catch { /* storage off */ } };
   useEffect(() => onCameIn((uid) => { owner.current = uid; saveDraft(); }), []); // eslint-disable-line react-hooks/exhaustive-deps -- a guest who confirmed a code here
@@ -300,6 +301,14 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     f?.querySelectorAll('[aria-invalid="true"]').forEach((x) => x.removeAttribute('aria-invalid'));
     for (const m of list) { const el = f?.querySelector(m.sel); if (el && el.tagName !== 'BUTTON') el.setAttribute('aria-invalid', 'true'); }
   };
+  // Until the yes the pro sees only the town and the ZIP of the address. One that names neither is said before a guest gets a code for it,
+  // with the way to the field (the site asks the same at the end: app/book/actions.ts). No answer in 4 seconds: then the site says it.
+  const noTown = async (f: HTMLFormElement) => {
+    const a = withState(String(new FormData(f).get('address') ?? '').trim()); if (!live || mode === 'estimate' || !a) return false;
+    lock.current = true; setBusy(true);
+    const area = await Promise.race([addressArea(supabaseBrowser(), a), new Promise<string>((ok) => { setTimeout(() => ok(a), 4000); })]).catch(() => a);
+    lock.current = false; setBusy(false); return area === null;
+  };
   const goTo = (sel: string) => { const el = ref.current?.querySelector<HTMLElement>(sel); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus({ preventScroll: true }); };
 
   const sendCode = async (again: boolean) => {
@@ -321,6 +330,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (unsure.current && await findSent(form, { ...typedNow(form), _key: key.current ?? '' }, true, () => false, true)) return;
     const missing = check(); mark(missing);
     if (missing.length) { setMsg(null); setTries((n) => n + 1); return; }
+    if (await noTown(form)) { setMsg(null); mark([{ msg: NO_TOWN, sel: 'input[name="address"]' }]); setTries((n) => n + 1); return; }
     if (signed || !live) { await send(form); return; }
     await sendCode(false);
   };

@@ -36,8 +36,8 @@ export function MateButtons({ f, shut, may, tr }: { f: Friend; shut: Shut; may: 
 
 /** Friends: on the left the people I have (requests to me, job invites, friends), on the right the ones to add (a search, my link,
  *  requests I sent) and who may write to me. A phone shows the two one after the other. */
-export default function FriendsTab({ all, invites, may, shut, q, search, hints, checked, chatMode, say, who, saved, tr, lang }: {
-  all: Friend[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; /** the pro the last button was about */ who?: string; saved?: string; tr: T; lang: Lang;
+export default function FriendsTab({ all, waiting, invites, may, shut, q, search, hints, checked, chatMode, say, who, saved, tr, lang }: {
+  all: Friend[]; /** I said yes to their link, and my profile is still being checked */ waiting: { id: string; slug: string; name: string }[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; /** the pro the last button was about */ who?: string; saved?: string; tr: T; lang: Lang;
 }) {
   const of = (k: Friend['kind']) => all.filter((f) => f.kind === k);
   const friends = of('friend'), incoming = of('incoming'), outgoing = of('outgoing'), declined = of('declined');
@@ -72,12 +72,13 @@ export default function FriendsTab({ all, invites, may, shut, q, search, hints, 
               note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: callName(f.name) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
             {line('row', f.id)}
           </Person>))}
-        {!friends.length && <span className="mu sm">{tr(checked ? 'No friends yet. Find a pro and add them: when they accept, you are friends.' : 'No friends yet.')}</span>}
+        {waiting.length > 0 && <span className="sm">⏳ {tr('Waiting until your profile is checked:')} {waiting.map((w, i) => <span key={w.id}>{i > 0 && ', '}<Link href={`/${w.slug}`}>{w.name}</Link></span>)}</span>}
+        {!friends.length && !waiting.length && <span className="mu sm">{tr(checked ? 'No friends yet. Find a pro and add them: when they accept, you are friends.' : 'No friends yet.')}</span>}
       </div>
 
       </div>
       <div className="fr-side">
-      <div className="card fr-box" id="find">
+      <div className="card fr-box">
         <h2 className="fr-h">{tr('Find a pro')}</h2>
         {!checked && !incoming.length && <span className="mu sm">{tr('Friend requests open once your profile is checked.')}</span>}
         {line('find')}

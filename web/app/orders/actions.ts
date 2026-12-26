@@ -6,7 +6,7 @@ import { formText } from '@/lib/form-words';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
-import { ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, officeAskError, orderSay, photoError, PROBLEM_KINDS, problemKinds, type ProblemKind, type QuoteLine } from '@/lib/orders';
+import { ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, officeAskError, orderSay, OTHER_ANSWER, photoError, PROBLEM_KINDS, problemKinds, type ProblemKind, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
 import { pacificToday } from '@/lib/time';
@@ -17,12 +17,15 @@ import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { stampText } from '@/lib/notes';
 import { chatError, quoteError } from '@/lib/quote-say';
 import { getLang, getT } from '@/lib/i18n';
+import { LOST_PRESS, refused } from '@/lib/lost';
+import { SIGNED_OUT } from '@/lib/signed-out';
+import { PRO_STOPPED } from '@/lib/stopped';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
 const str = (f: FormData, k: string, max = 1000) => formText(f.get(k), max);
 async function who(next: string) { const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return { me, sb: await supabaseServer() }; }
-const nice = orderSay;
+const nice = (m: string) => (m.includes('pro stopped') ? PRO_STOPPED : orderSay(m));
 
 /** The page a quote button came from (the order or the chat), on this site only. */
 const backTo = (f: FormData, conv: string) => safePath(str(f, 'back', 300), `/messages/${conv}`);
@@ -103,55 +106,63 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   return { ok: 'Quote sent.' };
 }
 
-export async function acceptQuote(f: FormData) {
-  const conv = str(f, 'conv'); const back = backTo(f, conv);
-  const { sb } = await who(back);
-  const { data, error } = await sb.rpc('accept_quote', { q_id: str(f, 'id') });
-  if (error) redirect(`${back.split('?')[0]}?q=${encodeURIComponent(nice(error.message))}`);
-  revalidatePath('/orders'); revalidatePath('/account'); revalidatePath(`/messages/${conv}`);
-  redirect(`/orders/${data}`);
+/** A button of a quote's card (components/QuoteCard.tsx): its answer stands under it, and without a signal the page stays (components/Press.tsx).
+ *  `to`: where the button brings the quote. Found there already, the press before this one did the work and only its answer was lost, so it is
+ *  no error. Gives back the quote's job. Without an answer of the database the page is left as it is: its own questions would get none either. */
+async function quoteStep(f: FormData, fn: 'accept_quote' | 'decline_quote' | 'withdraw_quote', to: string, args: { reason?: string | null } = {}): Promise<{ error?: string; job?: string }> {
+  if (!isLive()) return { error: DEMO };
+  if (!(await getMe())) return { error: SIGNED_OUT };
+  const conv = str(f, 'conv'), q_id = str(f, 'id'), sb = await supabaseServer();
+  const { data, error } = await sb.rpc(fn, { q_id, ...args });
+  const { data: now, error: silent } = error?.message.includes('no longer open') ? await sb.from('quotes').select('status, booking_id').eq('id', q_id).maybeSingle() : { data: null, error: null };
+  if ([error, silent].some((e) => e && !refused(e.code))) return { error: LOST_PRESS };
+  revalidatePath(`/messages/${conv}`); revalidatePath(backTo(f, conv).split('?')[0]);
+  // (the stop of a pro's page closes the quotes for new jobs at once: whoever accepts one from an older page hears the reason)
+  if (error && now?.status !== to) return { error: fn === 'accept_quote' && now?.status === 'closed' && !now.booking_id ? PRO_STOPPED : nice(error.message) };
+  return { job: fn === 'accept_quote' ? data ?? now?.booking_id : undefined };
 }
-export async function declineQuote(f: FormData) {
-  const conv = str(f, 'conv'); const back = backTo(f, conv);
-  const { sb } = await who(back);
-  const r = str(f, 'reason');
-  const { error } = await sb.rpc('decline_quote', { q_id: str(f, 'id'), reason: ['price', 'timing', 'found', 'other'].includes(r) ? r : null });
-  revalidatePath(`/messages/${conv}`); revalidatePath(back.split('?')[0]);
-  if (error) redirect(`${back.split('?')[0]}?q=${encodeURIComponent(nice(error.message))}`);
+/** The agreed price of a job, or a new job: its order opens. */
+export async function acceptQuote(_p: S, f: FormData): Promise<S> {
+  const { error, job } = await quoteStep(f, 'accept_quote', 'accepted'); if (error) return { error };
+  revalidatePath('/orders'); revalidatePath('/account');
+  redirect(job ? `/orders/${job}` : `/orders`);
 }
-export async function withdrawQuote(f: FormData) {
-  const conv = str(f, 'conv'); const back = backTo(f, conv);
-  const { sb } = await who(back);
-  const { error } = await sb.rpc('withdraw_quote', { q_id: str(f, 'id') });
-  revalidatePath(`/messages/${conv}`); revalidatePath(back.split('?')[0]);
-  if (error) redirect(`${back.split('?')[0]}?q=${encodeURIComponent(nice(error.message))}`);
+export async function declineQuote(_p: S, f: FormData): Promise<S> {
+  const r = str(f, 'reason'), { error } = await quoteStep(f, 'decline_quote', 'declined', { reason: ['price', 'timing', 'found', 'other'].includes(r) ? r : null });
+  return error ? { error } : undefined;
+}
+export async function withdrawQuote(_p: S, f: FormData): Promise<S> {
+  const { error } = await quoteStep(f, 'withdraw_quote', 'withdrawn'); return error ? { error } : undefined;
 }
 /** The client asks for a new quote (the old one expired, was withdrawn, or the client declined it): one message in the chat. */
-export async function askNewQuote(f: FormData) {
-  const conv = str(f, 'conv');
-  const { me, sb } = await who(`/messages/${conv}`);
-  const not = (to: string): never => redirect(`/messages/${to}?q=${encodeURIComponent('Could not send. Please try again.')}`);
+export async function askNewQuote(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const sb = await supabaseServer(), no = (e: { code?: string } | null): S => ({ error: e && !refused(e.code) ? LOST_PRESS : 'Could not send. Please try again.' });
   const { data: q, error: silent } = await sb.from('quotes').select('title, client_id, conversation_id').eq('id', str(f, 'id')).maybeSingle();
-  if (silent) return not(conv);
-  if (!q || q.client_id !== me.id) redirect(`/messages/${conv}`);
+  if (silent || !q || q.client_id !== me.id) return no(silent);
   const body = str(f, 'why') === 'declined' ? `Could you send me a new version of the quote for “${q.title}”?`
     : str(f, 'why') === 'expired' ? `Could you send me a new quote for “${q.title}”? The one I have has expired.`
     : `Could you send me a new quote for “${q.title}”?`;
   // The same words do not go out twice while the pro has not answered them: with a message, or with a quote (M20). After three
   // days without a word the client may ask again.
-  const { data: asked, error: none } = await sb.from('messages').select('created_at').eq('conversation_id', q.conversation_id).eq('sender_id', me.id).eq('body', body)
+  let { data: asked, error: none } = await sb.from('messages').select('created_at').eq('conversation_id', q.conversation_id).eq('sender_id', me.id).eq('body', body)
     .gt('created_at', new Date(Date.now() - 3 * 864e5).toISOString()).order('id', { ascending: false }).limit(1).maybeSingle();
-  if (none) return not(q.conversation_id);
+  if (none) return no(none);
+  const chat = `/messages/${q.conversation_id}`, back = backTo(f, q.conversation_id).split('?')[0];
   if (asked) {
     const [{ data: words, error: e1 }, { data: quotes, error: e2 }] = await Promise.all([
       sb.from('messages').select('id').eq('conversation_id', q.conversation_id).neq('sender_id', me.id).eq('auto', false).gt('created_at', asked.created_at).limit(1),
       sb.from('quotes').select('id').eq('conversation_id', q.conversation_id).gt('created_at', asked.created_at).limit(1)]);
-    if (e1 || e2) return not(q.conversation_id);
-    if (!words?.length && !quotes?.length) redirect(`/messages/${q.conversation_id}?q=${encodeURIComponent(ASKED_ALREADY)}`);
+    if (e1 || e2) return no(e1 ?? e2);
+    // minutes ago: the same press again, whose answer was lost on the way
+    if (!words?.length && !quotes?.length && Date.now() - Date.parse(asked.created_at) > 10 * 60e3) { revalidatePath(back); return { error: ASKED_ALREADY }; }
+    if (words?.length || quotes?.length) asked = null;
   }
-  const { error } = await sb.from('messages').insert({ conversation_id: q.conversation_id, sender_id: me.id, body });
-  revalidatePath(`/messages/${q.conversation_id}`);
-  redirect(`/messages/${q.conversation_id}${error ? `?q=${encodeURIComponent('Could not send. Please try again.')}` : ''}`);
+  const { error } = asked ? { error: null } : await sb.from('messages').insert({ conversation_id: q.conversation_id, sender_id: me.id, body });
+  if (error) return refused(error.code) ? { error: blockedSay(error.message) ?? 'Could not send. Please try again.' } : no(error);
+  // in the chat the words stand there now, and the card says that they were sent; from the order the chat opens
+  revalidatePath(chat); if (back !== chat) redirect(chat);
 }
 
 export async function pickTime(_p: S, f: FormData): Promise<S> {
@@ -190,7 +201,7 @@ export async function orderStatus(_p: S, f: FormData): Promise<S> {
       ...(/^[0-9a-f-]{36}$/i.test(str(f, 'seen_pro', 40)) ? { seen_pro: str(f, 'seen_pro', 40) } : {}) });
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   if (reply && typeof chat === 'string') revalidatePath(`/messages/${chat}`);
-  if (error && /not accepting messages/i.test(error.message)) return { error: 'The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.' };
+  if (error && /not accepting messages/i.test(error.message)) return { error: 'The client does not take messages from you now, so your words cannot be sent. Clear the box and press the button again.' };
   if (error && status === 'cancelled' && /(step|time|technician) changed/i.test(error.message)) return { error: MOVED_ON };
   // The pro sees why the job did not move (no valid license for it now, or the job is already closed).
   return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
@@ -297,7 +308,7 @@ export async function answerProblem(_p: S, f: FormData): Promise<S> {
   const { error } = await sb.rpc('answer_problem', { p_id: str(f, 'problem', 40), words, seen: f.has('seen') ? str(f, 'seen', 40) : null });
   revalidatePath(`/orders/${id}`);
   return error ? { error: /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Its answer stands here now.'
-      : /answer changed/i.test(error.message) ? 'Another answer was sent meanwhile: it stands above. Read it, then send yours if it is still needed.' : 'Could not save. Check the connection and try again.' }
+      : /answer changed/i.test(error.message) ? OTHER_ANSWER : 'Could not save. Check the connection and try again.' }
     : { ok: 'Sent. The other side and the NovaFides team see your answer.' };
 }
 

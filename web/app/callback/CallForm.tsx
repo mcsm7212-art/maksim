@@ -3,7 +3,7 @@ import { useActionState, useEffect, useRef } from 'react';
 import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
 import { careful } from '@/lib/careful';
-import { dropForeign, onCameIn, writer } from '@/lib/drafts';
+import { dropForeign, keepInTab, onCameIn, writer } from '@/lib/drafts';
 import { sendKeeping } from '@/lib/keep-form';
 import { ASK_LETTERS } from '../ask/limits';
 
@@ -25,7 +25,7 @@ export default function CallForm({ id, action, children }: { id: string; action:
       if (el.name === 'phone') el.setCustomValidity(el.value.replace(/\D/g, '').length < 10 ? t('Enter a phone number with area code.') : '');
       if (el.name === 'problem') el.setCustomValidity(el.required && el.value.trim().length < 3 ? t('Write a few words.') : el.value.trim().length > ASK_LETTERS ? t('Please make the text shorter: up to 3,500 letters.') : '');
     }
-    try { sessionStorage.setItem(key, JSON.stringify({ ...kept, _uid: owner.current })); } catch { /* storage off */ }
+    try { keepInTab(key, JSON.stringify({ ...kept, _uid: owner.current })); } catch { /* storage off */ }
   };
   useEffect(() => {
     const f = ref.current; if (!f) return; let kept: Record<string, unknown> = {}; owner.current = writer(); dropForeign(key);

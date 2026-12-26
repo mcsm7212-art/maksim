@@ -20,7 +20,7 @@ import { FORMS, nWord } from '@/lib/i18n-base';
 import { findHref, findPros } from '@/lib/find-pros';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import { cut, howMany, moreHref } from '@/lib/more';
-import { asFriend, askedAfter, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
+import { asFriend, askedAfter, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, myWaitingLinks, proHints } from '@/lib/social';
 import { mayInvite, myInvites } from '@/lib/job-invites';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { read } from '@/lib/read';
@@ -67,10 +67,11 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   // Pros to add: the ones asked for, or the closest who are not in my list yet; and friends in common with the ones who ask me.
   const q = { text: String(sp.find ?? '').trim().slice(0, 60), trade: String(sp.trade ?? '').slice(0, 60), city: String(sp.city ?? '').slice(0, 60) };
   const mates = tab === 'friends' || tab === 'helpers';
-  const [search, hints, may] = await Promise.all([
+  const [search, hints, may, waiting] = await Promise.all([
     mates ? findPros({ uid: me.id, q, skip: tab === 'helpers' ? helperSet : new Set(all.map((f) => f.id)), others: tab === 'helpers', tr }) : null,
     tab === 'friends' ? proHints(incoming.map((f) => f.id)) : new Map(),
     mates && me.pro.status === 'verified' ? mayInvite(me.id) : 'check' as const,
+    tab === 'friends' && me.pro.status === 'pending' ? myWaitingLinks() : null,
   ]);
   // Pros who take no messages from other pros: say that instead of a button that leads nowhere.
   const shut = await closedToMe([...friends.map((f) => f.id), ...hIds]);
@@ -132,7 +133,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             : <>
                 <div className="list" id="records">
                   {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} admin={me.role === 'admin'} path="/friends" tools={view === 'mine'} asked={asked.get(p.id)} />)}
-                  {!shown.length && <div className="card empty">{verified ? <>{tr('Nothing here yet. Write the first post: your friends will see it.')} {!friends.length && <Link href="/friends?tab=friends">{tr('Find and add friends')}</Link>}</> : tr('Nothing here yet. Friends open once your profile is checked.')}</div>}
+                  {!shown.length && <div className="card empty">{verified ? <>{tr('Nothing here yet. Write the first post: your friends will see it.')} {!friends.length && <Link href="/friends?tab=friends#find">{tr('Find and add friends')}</Link>}</> : tr('Nothing here yet. Friends open once your profile is checked.')}</div>}
                 </div>
                 <MoreLink href={moreHref('/friends', { v: view === 'mine' ? 'mine' : null }, n)} more={more} n={shown.length} />
               </>}
@@ -143,12 +144,12 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             <b><Link href="/friends?tab=friends">{tr('Friends')}</Link> <span className="mu sm">({friends.length})</span></b>
             {friends.slice(0, 8).map((f) => <Person key={f.id} f={f} tr={tr}><ChatButton f={f} closed={shut.chat.has(f.id)} tr={tr} /></Person>)}
             {!friends.length && <span className="mu sm">{tr('No friends yet.')}</span>}
-            <Link className="xs" href="/friends?tab=friends">{tr(friends.length > 8 ? 'All friends' : 'Find and add friends')} →</Link>
+            <Link className="xs" href={`/friends?tab=friends${friends.length > 8 ? '' : '#find'}`}>{tr(friends.length > 8 ? 'All friends' : 'Find and add friends')} →</Link>
           </div>
         </section>
       </div>}
 
-      {tab === 'friends' && <FriendsTab all={all} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} who={sp.who} saved={sp.ok} tr={tr} lang={lang} />}
+      {tab === 'friends' && <FriendsTab all={all} waiting={waiting ?? []} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} who={sp.who} saved={sp.ok} tr={tr} lang={lang} />}
 
       {tab === 'helpers' && <div className="fr-main">
         <div className="card fr-box">

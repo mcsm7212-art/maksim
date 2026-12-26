@@ -1,4 +1,4 @@
-import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR } from './claim-errors';
+import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, SITE_NAME_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR } from './claim-errors';
 
 // Same rule as public.bad_text() in the database (migrations 0033, 0094 and 0103): rude words in English, Spanish and
 // Russian, also with tricks like sh1t or f*ck. Used to warn in the form; the database refuses them anyway.
@@ -47,6 +47,7 @@ export const ENGLISH_ONLY = 'Write in English (Latin letters): clients in Califo
 export function cleanWordsError(msg: string): string | null {
   if (/inappropriate words/.test(msg)) return 'Please remove rude or offensive words. Clients see this text.';
   if (/english only/.test(msg)) return ENGLISH_ONLY;
+  if (/site name/.test(msg)) return SITE_NAME_ERROR;
   if (/odd letters/.test(msg)) return LETTERS_ERROR;
   if (/look-alike letters/.test(msg)) return TEXT_LETTERS_ERROR;
   if (/license claim: name/.test(msg)) return NAME_CLAIM_ERROR;

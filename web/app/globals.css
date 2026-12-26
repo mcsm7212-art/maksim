@@ -2921,6 +2921,50 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 .team-box{margin-top:18px;scroll-margin-top:84px}
 .team-box h2.h3{margin:0 0 2px}
 /* <<< admin */
+/* >>> company2 */
+/* the office: what a form did stands in the card of its visit */
+.card-said{margin:0}
+.card-said:focus{outline:none}
+.card-said:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:6px}
+:is(.job-card,.bjob,.wait-job):has(>.card-said){border-color:var(--ok);box-shadow:0 0 0 1px var(--ok)}
+.assign-form>.assign-said{flex:1 1 100%}
+.assign-said:empty{display:none}
+.bjob,.wait-job{scroll-margin-top:80px}
+.bjob>*{min-width:0}
+/* how the office reaches a technician: the chat and the phone */
+.tech-ways{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:4px;font-size:13px}
+.tech-ways .linkbtn{min-height:24px;padding-block:3px;text-align:left;display:inline-flex;align-items:center;gap:4px}
+.office-ask .tech-ways{margin-top:0}
+.bcol>.tech-ways{margin:0 0 6px}
+/* the day board: a request nobody has yet is a short card, so that the day begins on the first screen */
+.wait-box{border-color:#F0A04B;margin-bottom:16px;padding:14px;gap:10px}
+.wait-box>h2.h3{margin:0;font-size:16px}
+.wait-jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:8px;align-items:start}
+.more-box>.wait-jobs{margin-top:10px}
+.wait-job{border:1px solid var(--line);border-radius:12px;padding:10px;gap:3px;min-width:0}
+.wait-job>*{min-width:0;max-width:100%}
+.wait-job>a{min-height:24px;padding-block:2px;font-weight:700}
+.wait-words{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.wait-job .assign-form{margin-top:8px}
+@media (min-width:621px){:is(.bjob,.wait-job) .assign-slots{gap:6px}:is(.bjob,.wait-job) .assign-slots .chip{padding:5px 8px;font-size:12px}}
+@media (max-width:620px){.tech-ways .linkbtn{min-height:36px}}
+/* <<< company2 */
+/* >>> SEARCH2 */
+/* the guest's name and email: what is missing stands under its own field */
+.guest-f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.guest-step .err{line-height:1.4}
+/* "Ask up to 3 at once": once on the search list and under the comparison */
+.ask-many{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 16px}
+.ask-many>span{flex:1 1 260px;min-width:0;line-height:1.45}
+.ask-many>.btn{flex:none}
+.cmp-scroll+.ask-many{margin-top:14px}
+/* <<< SEARCH2 */
+/* >>> social2 */
+/* the search of the friends page is the place its answer opens at (#find): the heading of its box stays in sight above it */
+.fr-find{scroll-margin-top:46px}
+/* (buttons in an empty card are no small text links: without this they lost their gap and lay on each other) */
+.card.empty .chips a.btn{display:inline-flex;padding:8px 12px;margin:0}
+/* <<< social2 */
 /* >>> lead */
 /* a part of a form that is only a group: it takes no room of its own (app/book/BookForm Part) */
 fieldset.bare{border:0;margin:0;padding:0;min-width:0;display:contents}
@@ -2944,4 +2988,22 @@ fieldset.bare{border:0;margin:0;padding:0;min-width:0;display:contents}
 .again.wait{animation:pagein .2s .7s both}
 /* the answer of a form that is only a button stands under it, not against its edge */
 form[data-flush]:not([class])>:is(.err,.okmsg){display:block;margin-top:6px}
+/* small phones (360 px): a date of the calendar ("12/26") and a long word of the steps ("подтверждён") stay in one piece */
+.day b{white-space:nowrap}
+@media (max-width:400px){.formcard .days,.notes-box .days{gap:2px}.formcard .day b,.notes-box .day b{font-size:11.5px;letter-spacing:-.04em}ol.steps li{padding:6px 4px}}
+/* "Parts installed": the fields stand inside the form's fieldset; the part and its photo take the whole width */
+.partform fieldset>input[name=name],.partform fieldset>.list,.partform fieldset>button,.partform fieldset>span{grid-column:1/-1}
+.partform fieldset>button{justify-self:start}
+/* the line of a step that did not go through leads to its visit */
+.again a{flex:none;color:#E2B48C;text-decoration:underline}
+.again-one{display:flex;align-items:center;gap:6px 14px;min-width:0}
+/* with a way to the visit the words take the whole line, the link and "Close" stand under them; several visits: one under the other */
+.again-one:has(a){flex-wrap:wrap}.again-one:has(a)>[role=alert]{flex:1 1 100%}
+.again.many{flex-direction:column;align-items:stretch;gap:0;max-height:60vh;overflow:auto}
+.again.many .again-one+.again-one{border-top:1px solid rgba(255,255,255,.18);margin-top:10px;padding-top:10px}
+/* the stars of a review: an empty one is an outline that is seen in both themes (it had the colour of a hairline), a chosen one is full and gold */
+.star-pick label{color:color-mix(in srgb,var(--mu) 72%,var(--card))}
+[data-theme="light"] .star-pick label.on{color:#B5780F}
+/* what is still missing in a form: the dot stands at the first line of a long entry, not at its last */
+.err.miss a{vertical-align:top}
 /* <<< lead */

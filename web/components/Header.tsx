@@ -82,7 +82,7 @@ export default async function Header() {
               {site.show.companies && <Link2 href="/companies" className="mm"><Ic3d name="company" size={38} /><span><b>{t('Companies')}</b><small>{t('Companies and their teams')}</small></span></Link2>}
               {site.show.online && <Link2 href="/online" className="mm in-nav nh-online"><Ic3d name="location" size={38} /><span><b>{t('Online now')} <i className="dot-live" /></b><small>{t('Pros on the site right now, by city')}</small></span></Link2>}
               {site.show.feed && <Link2 href="/feed" className="mm"><Ic3d name="handyman" size={38} /><span><b>{t('Work & tips')}</b><small>{t('Real jobs and advice from pros')}</small></span></Link2>}
-              {site.show.questions && <Link2 href="/questions" className="mm in-nav nh-questions"><Ic3d name="chat" size={38} /><span><b>{t('Questions')}</b><small>{t('Ask, verified pros answer')}</small></span></Link2>}
+              {site.show.questions && <Link2 href="/questions" className="mm in-nav nh-questions"><Ic3d name="chat" size={38} /><span><b>{t('Questions')}</b><small>{t('Ask, local pros answer')}</small></span></Link2>}
               {visionEnabled()
                 ? <Link2 href="/photo" className="mm"><Ic3d name="photo-search" size={38} /><span><b>{t('Search by photo')}</b><small>{t('Snap the problem, find the job')}</small></span></Link2>
                 : <Link2 href="/ask?photo=1" className="mm"><Ic3d name="photo-search" size={38} /><span><b>{t('Add a photo to your request')}</b><small>{t('Pros look and tell you what it is and what it costs')}</small></span></Link2>}

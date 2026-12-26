@@ -7,10 +7,13 @@ import LicenseTag from '@/components/LicenseTag';
 import { startChat } from '@/app/messages/actions';
 import { atLeast, jobPrice, lowestOffer, proPrice } from '@/components/ProCard';
 import { minBars } from '@/lib/pro-price';
+import { canAsk } from '@/lib/ask-who';
+import { getMe } from '@/lib/auth';
 import { canTakeJob, priceUnit, serviceById, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, openSlots, resolveHandle } from '@/lib/data';
 import { showDemo } from '@/lib/demo-view';
 import { getLang } from '@/lib/i18n';
+import { listSaves } from '@/lib/list-saves';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { amPm, monthLabel, slotLabel, TZ } from '@/lib/time';
 import type { Pro } from '@/lib/types';
@@ -116,6 +119,9 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   // Jobs every compared pro does: comparing one job's price is fairer than "from" prices.
   // Only jobs each of them may take too (a permit job or one of $1,000 or more needs a license).
   const common = pros.length > 1 ? pros[0].services.map((x) => x.id).filter((id) => { const s = serviceById(id); return Boolean(s) && pros.every((p) => p.services.some((x) => x.id === id) && canTakeJob(p, s!, jobPrice(p, id))); }).slice(0, 10) : [];
+  // All of them at once (/ask): with those ticked who would get the request there, when there are two or three of them.
+  const [me, saves] = await Promise.all([getMe(), listSaves()]), several = pros.filter((p) => canAsk(p, svc ?? null) && offers(p) && p.id !== me?.id && saves.get(p.id) !== 'hidden');
+  const oneTrade = svc?.trade ?? (several.every((p) => p.trade === several[0].trade && p.trade !== 'other') ? several[0]?.trade : null) ?? 'all';
   const rows: [string, (p: Pro) => React.ReactNode][] = [
     [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : p.inCompany ? tr('Technician at a company') : p.businessName ?? tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span>{p.unchecked && <><br /><span className="badge p">{tr('New · not checked yet')}</span></>}</>],
     [tr('Rating'), (p) => (showStars(p) ? <>★ {p.rating!.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span>{star(win.rating === p.id)}</> : <span className="mu">{p.reviewCount > 0 ? tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount }) : tr('No reviews yet')}</span>)],
@@ -168,7 +174,9 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
           {/* A pro who cannot take the chosen job gets their profile, not a request without the job. */}
           <tr><th scope="row"><span className="sr-only">{tr('Request a time')}</span></th>{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting && offers(p) ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc ? `&svc=${svc.id}` : ''}`}>{tr('Request a time')}</Link> : <Link className="btn ghost sm" href={`/pro/${p.slug}`}>{tr('Open profile')}</Link>}</td>)}</tr>
         </tbody>
-      </table></div></>}
+      </table></div>
+      {several.length > 1 && <div className="card ask-many"><span className="sm">{several.length < pros.length ? <>{tr('Only these pros get it')}: <b>{several.map((p) => p.name).join(', ')}</b></> : tr('One request to all of them: each answers in a chat of their own.')}</span>
+        <Link className="btn sm wrapbtn" href={`/ask?${new URLSearchParams({ trade: oneTrade, ...(svc ? { svc: svc.id, q: svcName(svc, lang) } : {}), pros: several.map((p) => p.slug).join(',') })}`}>{tr('Ask up to 3 at once')}</Link></div>}</>}
       <p className="mu xs" style={{ marginTop: 12 }}>{tr('Checks show what NovaFides looked at on the date shown; they are not a guarantee.')}</p>
     </div></section>
   );

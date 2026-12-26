@@ -10,9 +10,10 @@ import { inTurn } from '@/components/LineCard';
 import ProCard, { atLeast, mayTake, proPrice } from '@/components/ProCard';
 import { takesVisits } from '@/lib/pro-price';
 import Stars from '@/components/Stars';
-import { canTakeJob, priceUnit, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
+import { canTakeJob, priceUnit, serviceById, TRADES, usd } from '@/lib/catalog';
 import { getMe } from '@/lib/auth';
 import { getCompany, listPros, movedTo, openSlots, withBusy } from '@/lib/data';
+import { jobWords } from '@/lib/job-name';
 import { startChat } from '@/app/messages/actions';
 import TeamBox from '@/app/admin/TeamBox';
 import { getLang } from '@/lib/i18n';
@@ -25,6 +26,7 @@ import { thumbOf } from '@/lib/photo-info';
 import { read } from '@/lib/read';
 import { refusalOf } from '@/lib/refusal';
 import { SITE } from '@/lib/seo';
+import { shownName } from '@/lib/shown-name';
 import { dateLabel, monthLabel } from '@/lib/time';
 import { callName } from '@/lib/display-name';
 import { isLive } from '@/lib/supabase/config';
@@ -50,15 +52,17 @@ function cheapest(team: Pro[], id: string): { pro: Pro; price: number; min: numb
 }
 
 export async function generateMetadata({ params }: Props) {
-  const c = await getCompany((await params).slug);
-  if (!c) return { title: makeT(await getLang())('Company not found'), robots: { index: false } };
+  const c = await getCompany((await params).slug), lang = await getLang(), tr = makeT(lang);
+  if (!c) return { title: tr('Company not found'), robots: { index: false } };
   const trade = TRADES[c.trade].name;
   const rating = showStars(c) ? ` ★ ${c.rating!.toFixed(1)} (${c.reviewCount} reviews).` : c.reviewCount > 0 ? ` ${c.reviewCount} review${c.reviewCount > 1 ? 's' : ''}.` : '';
   const description = `${c.name}: ${trade.toLowerCase()} company${c.city ? ` in ${c.city}` : ''}, Bay Area. ${licText(c)}${rating} ${c.about}`.trim().slice(0, 300);
   const url = `${SITE}/company/${c.slug}`;
   const image = c.logoUrl ?? '/og.png'; // the picture of a link: the logo, else the site's own (a link never goes out bare)
+  // The tab in the reader's language; what search engines and chats show of a link stays in English.
+  const what = tr('{trade} company', { trade: lang === 'en' ? trade : tr(trade).toLocaleLowerCase(lang) });
   return {
-    title: `${c.name} · ${trade} company${c.city ? ` in ${c.city}` : ''}`, description, alternates: { canonical: url },
+    title: `${c.name} · ${c.city ? tr('{trade} in {area}', { trade: what, area: c.city }) : what}`, description, alternates: { canonical: url },
     openGraph: { type: 'website', title: c.name, description, url, images: [{ url: image }] },
     twitter: { card: c.logoUrl ? 'summary' : 'summary_large_image', title: c.name, description, images: [image] },
   };
@@ -322,8 +326,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             <p className="mu xs" style={{ marginTop: -6 }}>{tr('The latest reviews of the team’s work. Every review is on the technician’s page.')}</p>
             <div className="list">{reviews.map((r) => (
               <div key={r.id} className="card rv">
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{r.who}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: r.stars.toFixed(1) })} /></div>
-                <span className="mu xs">{svcName(SERVICES.find((x) => x.name === r.service), lang) || tr(r.service)} · {dateLabel(r.date, lang)}{shown.has(r.pro.id) && <> · <Link href={`/pro/${r.pro.slug}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></>}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{shownName(r.who, tr)}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: r.stars.toFixed(1) })} /></div>
+                <span className="mu xs">{jobWords(r.service, lang) || tr('Job by agreement')} · {dateLabel(r.date, lang)}{shown.has(r.pro.id) && <> · <Link href={`/pro/${r.pro.slug}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></>}</span>
                 {r.text && <p lang="en" style={{ margin: 0 }}>{r.text}</p>}
                 {r.reply && <div className="reply" lang="en"><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{fromOffice.get(r.id) ? tr('Reply from the office of {company}', { company: fromOffice.get(r.id)! }) : shown.has(r.pro.id) ? tr('Reply from {name}', { name: callName(r.pro.name) }) : tr('Reply')}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
               </div>

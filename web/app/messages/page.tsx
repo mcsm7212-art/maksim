@@ -39,31 +39,33 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   // A chat somebody only opened, without a word, is no chat yet for the other side: it stands in the list of the one who
   // opened it (the client's; "clients always write first") and is counted nowhere else (has_words, 0103).
   const seen = `client_id.eq.${me.id},has_words.is.true`;
-  const offices = me.companies.filter((c) => c.role !== 'technician');
+  const offices = me.companies.filter((c) => c.role !== 'technician'), cos = offices.map((c) => c.id);
+  // The people of my own office and team: a chat of the office with one of them is no client's chat.
+  const staff = cos.length ? extra<any[] | null>(await sb.from('company_members').select('profile_id, company_id, role').in('company_id', cos)) ?? [] : [];
+  const teamRole = (c: any): string | null => (c.company_id && c.client_id !== me.id ? staff.find((m) => m.company_id === c.company_id && m.profile_id === c.client_id)?.role ?? null : null);
   // A pro's inbox by shelves: what needs an answer first, what waits for the client, what is booked and what is finished.
   // Every chat is sorted, not only the newest 50, so the numbers are true; "waits" is the same list as on Today and on the
-  // Messages tab (0082). Read light: who wrote last, whether anybody of us answered, whether there was a quote.
+  // Messages tab (0082), for a company's chats the one of its office page. Read light: whether anybody of us answered, whether
+  // there was a quote.
   const shelfOf = new Map<string, Shelf>(); let all: any[] = [];
   if (me.pro) {
-    const cos = offices.map((c) => c.id); const last = { referencedTable: 'last' }, ours = { referencedTable: 'ours' };
-    const { data: staff } = cos.length ? await sb.from('company_members').select('profile_id').in('company_id', cos) : { data: [] as any[] };
-    const us = [...new Set([me.id, ...(staff ?? []).map((x: any) => x.profile_id as string)])];
+    const ours = { referencedTable: 'ours' };
+    const us = [...new Set([me.id, ...staff.map((x) => x.profile_id as string)])];
     const [chats, jobs, waits] = await Promise.all([
-      allRows<any>((from, to) => sb.from('conversations').select('id, client_id, company_id, peer_id, between_pros, client_gone, last_message_at, last:messages(sender_id), ours:messages(id), quotes(id)').or(ownChats(me)).or(seen)
-        .not('last.auto', 'is', true).order('created_at', { ...last, ascending: false }).order('id', { ...last, ascending: false }).limit(1, last)
+      allRows<any>((from, to) => sb.from('conversations').select('id, client_id, company_id, peer_id, between_pros, client_gone, last_message_at, ours:messages(id), quotes(id)').or(ownChats(me)).or(seen)
         .not('ours.auto', 'is', true).in('ours.sender_id', us).limit(1, ours).limit(1, { referencedTable: 'quotes' })
         .order('last_message_at', { ascending: false }).order('id', { ascending: false }).range(from, to)),
       allRows<any>((from, to) => sb.from('bookings').select('client_id, pro_id, company_id, status').or([`pro_id.eq.${me.id}`, ...(cos.length ? [`company_id.in.(${cos.join(',')})`] : [])].join(','))
         .in('status', ['confirmed', 'on_the_way', 'in_progress', 'done']).order('created_at').order('id').range(from, to)),
-      waitingChats(),
+      Promise.all([waitingChats(), ...cos.map((cid) => sb.rpc('office_waiting_chats', { cid }).then(read<{ conversation_id: string }[] | null>))]),
     ]);
-    all = chats; const waiting = new Set(waits.map((w) => w.conversation_id));
+    all = chats; const waiting = new Set(waits.flatMap((w) => (w ?? []).map((x) => x.conversation_id)));
     const jobsOf = new Map<string, any[]>(); for (const b of jobs) jobsOf.set(b.client_id, [...(jobsOf.get(b.client_id) ?? []), b]);
     for (const c of all) {
-      if (c.peer_id || c.between_pros || c.client_id === me.id) { shelfOf.set(c.id, 'other'); continue; }
+      if (c.peer_id || c.between_pros || c.client_id === me.id || teamRole(c)) { shelfOf.set(c.id, 'other'); continue; }
       if (c.client_gone) { shelfOf.set(c.id, 'done'); continue; } // nobody is there to be answered
       const theirs = (jobsOf.get(c.client_id) ?? []).filter((b) => (c.company_id ? b.company_id === c.company_id : b.pro_id === me.id));
-      const myTurn = c.company_id ? c.last?.[0]?.sender_id === c.client_id : waiting.has(c.id);
+      const myTurn = waiting.has(c.id);
       // A quote is an answer too, and so is a visit: the pro replied even when no text message was written.
       shelfOf.set(c.id, myTurn ? (c.ours?.length || c.quotes?.length || theirs.length ? 'mine' : 'new') : theirs.some((b) => b.status !== 'done') ? 'booked' : theirs.length ? 'done' : 'wait');
     }
@@ -98,11 +100,11 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const waiting = new Map<string, any>(); for (const q of qs ?? []) if (q.client_id === me.id && q.status === 'sent' && (!q.valid_until || q.valid_until >= today) && !waiting.has(q.conversation_id)) waiting.set(q.conversation_id, q);
   const fresh = new Map<string, number>(); for (const n of unreadNotes ?? []) { const k = String(n.link).slice('/messages/'.length); fresh.set(k, (fresh.get(k) ?? 0) + 1); }
   // Chats of two pros with no work between them (between_pros, 0093: the database says which): the other pro's name and
-  // photo, whoever opened the chat. A pro who asked me for work is a client here, like any other.
-  const openers = [...new Set((data ?? []).filter((c: any) => c.between_pros && c.client_id !== me.id).map((c: any) => c.client_id as string))];
+  // photo, whoever opened the chat. A pro who asked me for work is a client here, like any other; one of my own team is not.
+  const openers = [...new Set((data ?? []).filter((c: any) => (c.between_pros && c.client_id !== me.id) || teamRole(c)).map((c: any) => c.client_id as string))];
   const { data: proOpeners } = openers.length ? await sb.from('pros').select('id, display_name, photo_url, accent').in('id', openers) : { data: [] as any[] };
   const mates = new Map<string, any>((proOpeners ?? []).map((p: any) => [p.id as string, p]));
-  const mateOf = (c: any) => (!c.between_pros ? null : c.client_id === me.id ? c.pro : mates.get(c.client_id) ?? null);
+  const mateOf = (c: any) => (!c.between_pros && !teamRole(c) ? null : c.client_id === me.id ? c.pro : mates.get(c.client_id) ?? null);
   // Neighbor chats: the other person's first name as the neighbors read it; a colleague whose page is closed now: the short
   // public name. In the chats of the company I run a colleague may have written last: their name stands before the words.
   const peerNames = new Map<string, string>(), staffNames = new Map<string, string>();
@@ -145,8 +147,8 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       <div className="list">
         {rows.map((c: any) => {
           const iAmClient = c.client_id === me.id;
-          const mate = mateOf(c);
-          const title = mate ? mate.display_name : c.peer_id || c.between_pros ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.pro_name ?? c.company?.name ?? c.company_name ?? tr('Pro')) : `${shownName(c.client?.full_name || c.client_name, tr, 'Client')}${c.company ? ` · ${c.company.name}` : ''}`;
+          const mate = mateOf(c), role = teamRole(c), myOffice = iAmClient && me.companies.some((x) => x.id === c.company_id);
+          const title = mate ? mate.display_name : c.peer_id || c.between_pros ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.pro_name ?? c.company?.name ?? c.company_name ?? tr('Pro')) : `${shownName(c.client?.full_name || c.client_name, tr, role ? 'Team member' : 'Client')}${c.company ? ` · ${c.company.name}` : ''}`;
           const last = c.messages?.[0]; const staffer = byStaff(c);
           const q = lastQuote.get(c.id); const quoteLast = q && (!last || q.created_at > last.created_at);
           const news = fresh.get(c.id) ?? 0;
@@ -156,7 +158,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           return (
             <Link key={c.id} href={`/messages/${c.id}`} className={`card bk${face ? ' chat-row' : ''}`} style={{ textDecoration: 'none', ...(face ? {} : { gridTemplateColumns: 'minmax(0, 1fr) auto' }) }}>
               {face && <span className="chat-ava" aria-hidden><Figure name={face.name || '?'} accent={face.accent ?? '#B57A50'} photo={face.photo ?? null} /></span>}
-              <span style={{ minWidth: 0 }}><b style={{ marginRight: 4 }}>{title}</b>{c.between_pros && <> <span className="badge cu">{tr('Colleague')}</span></>}{c.quiet && !iAmClient && <> <span className="badge n" title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span></>}{c.peer_id && <> <span className="badge n">{tr('Neighbor')}</span></>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : staffer ? `${staffNames.get(staffer)}: ` : ''}${messageText(last.body, tr, lang) || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : qs ? tr('No messages yet') : ''}</span>
+              <span style={{ minWidth: 0 }}><b style={{ marginRight: 4 }}>{title}</b>{(c.between_pros || role || myOffice) && <> <span className="badge cu">{tr(role === 'technician' ? 'Your technician' : myOffice ? 'Your office' : 'Colleague')}</span></>}{c.quiet && !iAmClient && <> <span className="badge n" title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span></>}{c.peer_id && <> <span className="badge n">{tr('Neighbor')}</span></>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : staffer ? `${staffNames.get(staffer)}: ` : ''}${messageText(last.body, tr, lang) || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : qs ? tr('No messages yet') : ''}</span>
                 {wq && <span className="qwait xs">🧾 {tr('Quote {total} waits for your answer', { total: usd(Number(wq.total)) })}</span>}</span>
               <span className="mu xs" style={{ textAlign: 'right', flex: 'none' }}>{news > 0 && <><span className="badge cu">{nForm(news, lang, FORMS.fresh)}</span><br /></>}<time dateTime={c.last_message_at}>{chatWhen(c.last_message_at, lang)}</time></span>
             </Link>

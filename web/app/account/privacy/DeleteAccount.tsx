@@ -1,14 +1,16 @@
 'use client';
 import { startTransition, useActionState, useState } from 'react';
 import { useT } from '@/components/I18n';
+import { careful } from '@/lib/careful';
 import { deleteAccount, sendDeleteCode } from './actions';
 
 type S = { error?: string; ok?: string } | undefined;
-/** Closing the account in two steps: a code to the email, then the code and a tick. Nothing is removed before step 2. */
+/** Closing the account in two steps: a code to the email, then the code and a tick. Nothing is removed before step 2. `careful`: without
+ *  a connection the page and the code stay, and the page after step 2 opens from its top ("Your account is deleted"). */
 export default function DeleteAccount({ email }: { email: string }) {
   const t = useT();
-  const [sent, send, sending] = useActionState<S, FormData>(sendDeleteCode, undefined);
-  const [done, del, deleting] = useActionState<S, FormData>(deleteAccount, undefined);
+  const [sent, send, sending] = useActionState<S, FormData>(careful(sendDeleteCode), undefined);
+  const [done, del, deleting] = useActionState<S, FormData>(careful(deleteAccount), undefined);
   const [code, setCode] = useState('');
   // Sent by hand, not as the form's action: a form action clears the form afterwards, and after a wrong code the person
   // should only fix the code, not tick the box again.

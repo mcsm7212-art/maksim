@@ -10,6 +10,7 @@ import { nothingToPay, overdueDays } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
 import { read } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { pacificToday } from '@/lib/time';
 import MoneyToggle from '@/components/MoneyToggle';
 import InvList from '@/components/InvList';
@@ -48,7 +49,7 @@ export default async function InvoicesPage() {
   const hide = await moneyHidden();
   const today = pacificToday();
   const all = ((data ?? []) as any[]).map((v) => ({ ...v, total: Number(v.total), late: overdueDays(v, today),
-    who: (v.sent_as && typeof v.sent_as === 'object' ? v.sent_as.bill : null) ?? (v.client?.full_name || v.client_name || null) }));
+    who: (v.sent_as && typeof v.sent_as === 'object' ? v.sent_as.bill : null) ?? (v.client?.full_name || v.client_name ? shownName(v.client?.full_name || v.client_name, tr) : null) }));
   const at = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
   // what clients owe: overdue first (the longest overdue first), then the oldest first. A bill of $0 sent before 0103 (the
   // database marks them paid since) is no debt: it stands with the paid ones.

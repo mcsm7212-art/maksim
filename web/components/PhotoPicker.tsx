@@ -16,7 +16,7 @@ const asText = (b: Blob) => new Promise<string>((ok, bad) => { const r = new Fil
 const asFile = (x: string) => new File([Uint8Array.from(atob(x.slice(x.indexOf(',') + 1)), (c) => c.charCodeAt(0))], 'photo.jpg', { type: 'image/jpeg' });
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
-export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, tabKey, restore, lazy, saved, disabled, closed }: {
+export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, tabKey, restore, given, lazy, saved, disabled, closed }: {
   name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[], urls: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
   /** The photos of a form that is not sent yet stay in this tab under this key (sessionStorage) and come back after a reload: the
    *  addresses of those that went up, and a small copy of each one that waits here: for the sign-in (`lazy`: a guest goes to the mail
@@ -25,6 +25,8 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   tabKey?: string;
   /** Addresses of photos that went up earlier and come back with the form's own draft (a form that keeps everything in one place). */
   restore?: string[];
+  /** Addresses of photos that stand in the picker from the start (`tabKey`: until this tab has a list of its own for the form). */
+  given?: string[];
   /** No new photos meanwhile (the form is being sent). */
   disabled?: boolean;
   /** Not for everybody (posts for friends, the Lounge): the files go to the closed storage. */
@@ -52,7 +54,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     // `lost` says that not all of them come back. Until a photo is up or copied, it is one of those.
     let n = pics.length; while (n && pics.slice(0, n).join('').length > 2_200_000) n--;
     for (; n >= 0; n--) try {
-      if (all.length || goneRef.current) sessionStorage.setItem(tabKey, JSON.stringify({ _uid: owner.current, urls: all.flatMap((i) => i.url || []), pics: pics.slice(0, n), lost: goneRef.current || n < wait.length })); else sessionStorage.removeItem(tabKey);
+      if (all.length || goneRef.current || given?.length) sessionStorage.setItem(tabKey, JSON.stringify({ _uid: owner.current, urls: all.flatMap((i) => i.url || []), pics: pics.slice(0, n), lost: goneRef.current || n < wait.length })); else sessionStorage.removeItem(tabKey);
       return;
     } catch { /* no room, or storage off */ }
   };
@@ -64,7 +66,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       const waiting = (d?.pics ?? []).map((x) => { const file = asFile(x); copies.current.set(file, x); return { url: '', preview: URL.createObjectURL(file), file }; });
       const back = [...(d?.urls ?? []).map((u) => ({ url: u, preview: u })), ...waiting].slice(0, max);
       came.current = new Set(back.map((i) => i.preview));
-      if (d?.lost) tellGone(true); if (back.length) set(back);
+      if (d?.lost) tellGone(true); if (back.length) set(back); else if (!d && given?.length) set(given.slice(0, max).map((u) => ({ url: u, preview: u })));
     } catch { /* none */ }
     return () => { tabOn.current = false; }; // an upload that ends after the page was left writes nothing any more
     // eslint-disable-next-line react-hooks/exhaustive-deps

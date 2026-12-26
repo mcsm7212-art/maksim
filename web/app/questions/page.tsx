@@ -1,14 +1,8 @@
 import Link from 'next/link';
-import ActionForm from '@/components/ActionForm';
 import Ago from '@/components/Ago';
-import AskTitle from '@/components/AskTitle';
-import DangerWatch from '@/components/DangerWatch';
 import Fold from '@/components/Fold';
 import MoreLink from '@/components/MoreLink';
-import OpenText from '@/components/OpenText';
 import RulesLine from '@/components/RulesLine';
-import PhotoPicker from '@/components/PhotoPicker';
-import { askQuestion } from '@/app/community/actions';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
@@ -20,7 +14,7 @@ import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import TradePick from './TradePick';
+import QuestionForm from './QuestionForm';
 
 export const generateMetadata = titled('Questions');
 export const dynamic = 'force-dynamic';
@@ -42,32 +36,14 @@ export default async function Questions({ searchParams }: { searchParams: Promis
   const none = !list.length, bare = show === 'all' && !trade; // nobody has asked anything yet: the form is all there is
   return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow">{tr('Free answers from verified pros')}</div>
+      <div className="eyebrow">{tr('Free answers from local pros')}</div>
       <h1 className="pt">{tr('Questions')}</h1>
-      <p className="mu soc-why">{tr('Not sure what is wrong or what it should cost? Ask here. Only verified local pros can answer, and you pick the most helpful answer.')}</p>
+      <p className="mu soc-why">{tr('Not sure what is wrong or what it should cost? Ask here. Only pros approved by NovaFides can answer, and you pick the most helpful answer.')}</p>
       {!isLive() && <p className="note">{tr('Demo mode: questions turn on when the database is connected.')}</p>}
 
       {me ? <Fold label={tr('Ask a question')} className="askbox" id="ask" open={(none && bare) || Boolean(sp.q) || sp.ask === '1'}>
-        <ActionForm action={askQuestion} className="card formcard" at={`/questions?${new URLSearchParams({ ask: '1', ...(trade && { trade }), ...(sp.q && { q: sp.q.slice(0, 140) }) })}`}>
-          <AskTitle start={sp.q?.slice(0, 140)} />
-          <textarea className="inp eg" name="body" maxLength={2000} placeholder={tr('Details: what happens, since when, how old is the house or the appliance.')} aria-label={tr('Details')} />
-          <DangerWatch names="title body" />
-          <OpenText names="title body" say="Do not post your address, phone or other private details. Up to 5 questions a day." />
-          <div className="chips">
-            <TradePick start={trade ?? ''} label={tr('Trade')}>
-              <option value="">{tr('Any trade')}</option>
-              {TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}
-            </TradePick>
-            <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={tr('City')}>
-              <option value="">{tr('City (optional)')}</option>
-              {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-            </select>
-          </div>
-          <PhotoPicker name="q_photo" prefix="question" max={4} label={tr('Add photos')} />
-          {/* Public vs private (audit p8): say who reads this, and offer the private way. */}
-          <p className="mu xs" style={{ margin: 0 }}>👁 {tr('Everyone on NovaFides can read this question and the answers.')} <Link href="/ask">{tr('Need a private answer? Send a request to pros you choose')} →</Link></p>
-          <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Post the question')}</button>
-        </ActionForm>
+        <QuestionForm uid={me.id} start={sp.q?.slice(0, 140) ?? ''} trade={trade ?? ''} trades={TRADE_KEYS.map((t) => [t, tr(TRADES[t].name)])} cities={CITIES.map((c) => c.name)}
+          at={`/questions?${new URLSearchParams({ ask: '1', ...(trade && { trade }), ...(sp.q && { q: sp.q.slice(0, 140) }) })}#ask`} />
       </Fold>
         : <p className="soc-in"><Link className="btn" href={`/login?next=${encodeURIComponent(`/questions?${new URLSearchParams({ ask: '1', ...(trade ? { trade } : {}), ...(sp.q ? { q: sp.q.slice(0, 140) } : {}) })}`)}`}>{tr('Ask a question')}</Link> <span className="mu xs">{tr('Sign in to ask a question. It is free.')}</span></p>}
 

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { addComment } from '@/app/social/actions';
+import { keepInTab } from '@/lib/drafts';
 import ActionForm from './ActionForm';
 import { useT } from './I18n';
 import OpenText from './OpenText';
@@ -15,7 +16,7 @@ export default function CommentForm({ post, path, guest }: { post: string; path:
       if (was && line.current && !line.current.value) { line.current.value = was; line.current.dispatchEvent(new Event('input', { bubbles: true })); }
     } catch { /* storage off */ }
   }, [key, guest]);
-  const keep = (v: string) => { try { if (v) sessionStorage.setItem(key, v); else sessionStorage.removeItem(key); } catch { /* storage off */ } };
+  const keep = (v: string) => { try { if (v) keepInTab(key, v); else sessionStorage.removeItem(key); } catch { /* storage off */ } };
   return (
     <ActionForm action={addComment} className="cmt-form">
       <input type="hidden" name="post" value={post} /><input type="hidden" name="path" value={path} />{guest && <input type="hidden" name="guest" value="1" />}

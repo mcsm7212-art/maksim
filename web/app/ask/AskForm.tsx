@@ -1,5 +1,6 @@
 'use client';
 import Disclaimer from '@/components/Disclaimer';
+import Link from 'next/link';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import { askEstimate } from './actions';
 import { askPlace } from '@/lib/ask-site';
@@ -8,11 +9,12 @@ import FormError from '@/components/FormError';
 import PhotoPicker from '@/components/PhotoPicker';
 import GuestGate from '@/components/GuestGate';
 import PageOf from '@/components/PageOf';
+import DangerNote from '@/components/DangerNote';
 import GasAlert from '@/components/GasAlert';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
-import { gasDanger } from '@/lib/danger';
+import { worstDanger } from '@/lib/danger';
 import { careful } from '@/lib/careful';
-import { dropForeign, onCameIn, picsKey, writer } from '@/lib/drafts';
+import { dropForeign, keepInTab, onCameIn, picsKey, writer } from '@/lib/drafts';
 import { ASK_LETTERS } from './limits';
 
 /** Someone who can get the request. `note`: the public facts of a pro without a contractor license, else null. */
@@ -24,25 +26,41 @@ type Person = { slug: string; name: string; sub: string; note: NotePro | null };
 // "_…" is what the page's link had filled in: a new link's words and place win over an older draft (as in app/book/BookForm).
 const KEY = 'nf_book_ask', PICS = picsKey(KEY), FIELDS = ['text', 'city', 'zip', 'my_name'] as const;
 type Field = (typeof FIELDS)[number];
-type Draft = { [k in Field | '_text' | '_city' | '_zip' | '_uid']?: string } & { pros?: Record<string, string[]> };
+type Draft = { [k in Field | '_text' | '_city' | '_zip' | '_pros' | '_uid']?: string } & { pros?: Record<string, string[]> };
 const readDraft = (): Draft => { try { const d = JSON.parse(sessionStorage.getItem(KEY) ?? 'null'); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
 const field = (f: Element | null, k: Field) => f?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${k}"]`) ?? null;
 const boxes = (f: Element) => [...f.querySelectorAll<HTMLInputElement>('input[name="pro"]')];
+/** Lines of the list at first, and with every "Show more". With more people than MANY the third tick folds the list to the three. */
+const FIRST = 12, MANY = 5;
+const letters = (x: string) => (x.match(/\p{L}/gu) ?? []).length;
 
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. `lines`: as in
  *  the search list, an independent pro or a company with its technicians; `why`: why only some of the pros are here;
- *  `place`: what is odd about the place the page filled in (placeSay); `uid`: the account the page was made for. */
-export default function AskForm({ uid, trade, lines, cities, initial = '', guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, why }: { uid?: string; trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; why?: string[] }) {
+ *  `place`: what is odd about the place the page filled in (placeSay); `uid`: the account the page was made for; `trade`: "all"
+ *  when the client does not know whom they need; `chosen`: ticked by the link (from the comparison). */
+export default function AskForm({ uid, trade, lines, cities, initial = '', chosen = [], guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, why }: { uid?: string; trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; chosen?: string[]; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; why?: string[] }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
   const [state, action, pending] = useActionState(careful(askEstimate, () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PICS); } catch { /* storage off */ } }), undefined);
   const base: Record<Field, string> = { text: initial, city: cities.includes(city) ? city : '', zip, my_name: '' };
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>(chosen), unsure = trade === 'all' && !chosen.length;
   const people = lines.flatMap((l) => l.team.map((p) => ({ slug: p.slug, name: l.co ? `${p.name} (${l.co.name})` : p.name })));
+  // A long list: twelve lines, "Show more", and after the third tick only the three with "Change", so that the button is near.
+  // Whoever was ticked once stays on the page, wherever they stand in the list.
+  const full = (a: string[]) => (a.length >= 3 && people.length > MANY ? a : null);
+  const [upTo, setUpTo] = useState(FIRST); const [fold, setFold] = useState<string[] | null>(() => full(chosen)); const [stay, setStay] = useState<string[]>(chosen);
+  const seen = (slug: string) => !fold || fold.includes(slug); const drawn = (l: (typeof lines)[number], i: number) => (fold ? l.team.some((p) => seen(p.slug)) : i < upTo || l.team.some((p) => stay.includes(p.slug)));
+  const more = fold ? [] : lines.filter((l, i) => !drawn(l, i));
+  const after = useRef<(() => void) | null>(null); // where the page goes once the list has changed
+  useEffect(() => { const f = after.current; after.current = null; f?.(); }, [fold, upTo]);
+  const toBox = (slug?: string) => { after.current = () => (ref.current ? boxes(ref.current) : []).find((x) => x.value === slug)?.focus({ preventScroll: true }); };
+  const pick = (slug: string, on: boolean) => {
+    const now = on ? [...picked, slug] : picked.filter((x) => x !== slug); setPicked(now); if (!on) return;
+    if (!stay.includes(slug)) setStay([...stay, slug]); if (full(now) && !fold) { setFold(now); after.current = () => who.current?.scrollIntoView({ block: 'start' }); }
+  };
   const names = picked.flatMap((s) => people.find((p) => p.slug === s)?.name ?? []);
   const [miss, setMiss] = useState(false); const [none, setNone] = useState(false); const who = useRef<HTMLElement>(null);
-  const [gas, setGas] = useState(() => gasDanger(initial));
-  // What is typed, for the note under a picked pro.
-  const [words, setWords] = useState(initial);
+  // What is typed: for the warning (a gas smell, fire, shock, a burst pipe), the note under a picked pro and the way to Questions.
+  const [words, setWords] = useState(initial); const risk = worstDanger(words);
   // What stood in the fields before this script ran: typed on a slow phone, or put back by the browser after Back. React then
   // writes the page's own words over it, so it is read here, in the very first pass.
   const [was] = useState<Partial<Record<Field, string>>>(() => (typeof document === 'undefined' ? {} : Object.fromEntries(FIELDS.flatMap((k) => { const el = field(document.querySelector('form[data-ask]'), k); return el ? [[k, el.value]] : []; }))));
@@ -63,13 +81,14 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
     field(f, 'text')!.setCustomValidity(text.length < 10 ? t('Describe the job in a few words.') : text.length > ASK_LETTERS ? t('Please make the text shorter: up to 3,500 letters.') : '');
     field(f, 'city')!.setCustomValidity(field(f, 'city')!.value || z ? '' : t('Choose your city or enter a ZIP code.'));
     field(f, 'zip')!.setCustomValidity(!z || /^\d{5}$/.test(z) ? '' : t('A ZIP code has 5 digits.'));
-    boxes(f)[0]?.setCustomValidity(picked.length ? '' : t('Choose 1 to 3 pros.'));
+    field(f, 'my_name')?.setCustomValidity(letters(field(f, 'my_name')!.value) < 2 ? t('Please write your name: the pro sees it.') : '');
+    boxes(f).forEach((x, i) => x.setCustomValidity(picked.length || i ? '' : t('Choose 1 to 3 pros.')));
   };
   const save = () => {
     const f = ref.current; if (!f || !live.current.ready) return;
     kept.current = { ...kept.current, [trade]: live.current.picked };
-    const d: Draft = { ...Object.fromEntries(FIELDS.flatMap((k) => { const el = field(f, k); return el ? [[k, el.value]] : []; })), _uid: owner.current, _text: base.text, _city: base.city, _zip: base.zip, pros: kept.current };
-    try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch { /* storage off */ }
+    const d: Draft = { ...Object.fromEntries(FIELDS.flatMap((k) => { const el = field(f, k); return el ? [[k, el.value]] : []; })), _uid: owner.current, _text: base.text, _city: base.city, _zip: base.zip, _pros: chosen.join(), pros: kept.current };
+    try { keepInTab(KEY, JSON.stringify(d)); } catch { /* storage off */ }
   };
   useEffect(() => {
     const f = ref.current; if (!f) return; owner.current = writer(); dropForeign(KEY); const d = readDraft();
@@ -86,10 +105,11 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
     kept.current = mine && d.pros && typeof d.pros === 'object' ? d.pros : {};
     // Who was picked comes back by name. The browser's own ticks after Back go by their place in the list, and the list may have
     // changed meanwhile (autoComplete="off" below keeps them away); without a draft, ticks made before this script ran count.
-    const all = boxes(f); const old = kept.current[trade];
-    const now = (Array.isArray(old) ? old : all.filter((x) => x.checked).map((x) => x.value)).filter((s) => all.some((x) => x.value === s)).slice(0, 3);
+    // (Those ticked by the link win over an older draft; under the same link the draft wins.)
+    const all = boxes(f); const old = !chosen.length || d._pros === chosen.join() ? kept.current[trade] : null;
+    const now = (Array.isArray(old) ? old : all.filter((x) => x.checked).map((x) => x.value)).filter((s) => people.some((x) => x.slug === s)).slice(0, 3);
     for (const x of all) x.checked = now.includes(x.value);
-    setPicked(now); setWords(text); setGas(gasDanger(text));
+    setPicked(now); setStay([...new Set([...chosen, ...now])]); setFold(full(now)); setWords(text);
     if (!mine) { try { sessionStorage.removeItem(PICS); } catch { /* storage off */ } setOther(1); } // photos of another request: the picker begins anew
     if (field(f, 'city')!.value !== base.city || field(f, 'zip')!.value !== base.zip) look();
     setReady(true);
@@ -97,7 +117,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
   }, []);
   useEffect(() => { mark(); save();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, picked, words]);
+  }, [ready, picked, words, fold, upTo]);
   // A page the browser brings back: the ticks, the counter and the names beside the button always say the same.
   useEffect(() => {
     const see = () => { if (ref.current && live.current.ready) for (const x of boxes(ref.current)) x.checked = live.current.picked.includes(x.value); };
@@ -135,7 +155,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
       <label className={inCo ? 'bk' : 'card bk'} style={{ cursor: 'pointer', gridTemplateColumns: 'minmax(0,1fr) auto', ...(inCo ? { padding: '8px 0', borderTop: '1px solid var(--line)' } : {}) }}>
         <span><b>{p.name}</b><br /><span className="mu sm">{p.sub}</span></span>
         <input type="checkbox" name="pro" value={p.slug} autoComplete="off" onInvalid={noOne} checked={picked.includes(p.slug)} disabled={!picked.includes(p.slug) && picked.length >= 3}
-          onChange={(e) => setPicked(e.target.checked ? [...picked, p.slug] : picked.filter((x) => x !== p.slug))} style={{ width: 20, height: 20, accentColor: 'var(--cu)' }} />
+          onChange={(e) => pick(p.slug, e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--cu)' }} />
       </label>
       {p.note && picked.includes(p.slug) && <LicenseNote words={words} pro={p.note} />}
     </div>);
@@ -146,8 +166,8 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
       {/* nothing is changed from the press on (inert: the photos go up first, and fields that are switched off would not be read) */}
       <fieldset className="bare" disabled={pending} inert={flushing}>
       {photoFirst && photos(t('Add a photo to your request'))}
-      <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} onInput={(e) => { setWords(e.currentTarget.value); setGas(gasDanger(e.currentTarget.value)); }} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
-      {gas && <GasAlert t={t} more />}
+      <label className="f">{t(unsure ? 'What is wrong? In your own words' : 'What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} onInput={(e) => setWords(e.currentTarget.value)} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
+      {risk === 'gas' ? <GasAlert t={t} more /> : risk && <DangerNote t={t} kind={risk} compact />}
       {!photoFirst && photos(t('Add photos of the problem'))}
       <span className="mu xs">{t('Take one photo of the whole place, one of the problem up close, and one of the label with the brand, if there is one.')}</span>
       <div className="chips">
@@ -159,13 +179,17 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
       <input type="hidden" name="place_said" value={say ?? ''} />
       <b ref={who}>{t('Choose who gets it (up to 3)')} ({picked.length}/3)</b>
       {none && !picked.length && <div className="err" role="alert">{t('Choose 1 to 3 pros.')}</div>}
-      {why?.map((x) => <span key={x} className="mu sm">{x}</span>)}
+      {!fold && picked.length >= 3 && people.length > 3 && <span className="mu sm" role="status">{t('Three are chosen. To choose another one, untick one of them.')}</span>}
+      {!fold && why?.map((x) => <span key={x} className="mu sm">{x}</span>)}
+      {!fold && unsure && <span className="mu sm">{t('You can also ask in Questions: checked pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(words.trim() ? { q: words.trim().slice(0, 140) } : {}) })}`}>{t('Ask in Questions')} →</Link></span>}
       <div className="list">
-        {lines.map((l) => !l.co ? person(l.team[0], false) : <div key={l.key} className="card" role="group" aria-label={l.co.name} style={{ padding: '16px 16px 8px' }}>
+        {lines.map((l, i) => !drawn(l, i) ? null : !l.co ? person(l.team[0], false) : <div key={l.key} className="card" role="group" aria-label={l.co.name} style={{ padding: '16px 16px 8px' }}>
           <b>{l.co.name}</b> <span className="badge co">{t('Company')}</span><br /><span className="mu sm">{l.co.sub}</span>
-          <div style={{ marginTop: 8 }}>{l.team.map((p) => person(p, true))}</div>
+          <div style={{ marginTop: 8 }}>{l.team.filter((p) => seen(p.slug)).map((p) => person(p, true))}</div>
         </div>)}
       </div>
+      {more.length > 0 && <button type="button" className="btn ghost" onClick={() => { toBox(more[0].team[0].slug); setUpTo(upTo + FIRST); }}>{t('Show {n} more', { n: Math.min(FIRST, more.length) })}</button>}
+      {fold && <button type="button" className="btn ghost" onClick={() => { toBox(picked[0] ?? fold[0]); setFold(null); }}>{t('Change')}</button>}
       {lostPics && <div className="err" role="alert">{t('Not sent yet: there were photos here that did not come back with the page. Add them again, or press the button once more to send without them.')}</div>}
       {photoErr && <div className="err" role="alert">{t('The photos did not upload. Check the connection and press Send again, or remove the photos and send without them.')}</div>}
       <Disclaimer style={{ margin: 0 }} />
@@ -176,7 +200,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
       {state?.place && state.place === say && <div className="note" role="alert" style={{ margin: 0 }}>{say} {t('If the place is right, press the button again.')}</div>}
       {state?.demo && <div className="note">{t('Demo mode: nothing was sent.')}</div>}
       {/* beside the button, a guest's or the form's own: who gets it, by name */}
-      <div className="note ask-to" style={{ margin: 0 }}>{names.length ? <>{t('Goes only to')}: <b>{names.join(', ')}</b></> : t('Nobody chosen yet. We never send your request to anyone you did not choose.')}</div>
+      <div className="note ask-to" aria-live="polite" style={{ margin: 0 }}>{names.length ? <>{t(names.length > 1 ? 'Only these pros get it' : 'Goes only to')}: <b>{names.join(', ')}</b></> : t('Nobody chosen yet. We never send your request to anyone you did not choose.')}</div>
       <button className="btn" disabled={busy}>{busy ? t('Sending…') : t('Send to the chosen pros')}</button>
       <span className="mu xs">{t('Each pro gets it in a separate chat and can answer or send a quote. City or ZIP is enough for now.')}</span>
     </form>

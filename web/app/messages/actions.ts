@@ -11,6 +11,7 @@ import { LOST_PRESS, refused } from '@/lib/lost';
 import { whyNot } from '@/lib/requests';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { blockedSay } from '@/lib/things';
+import { OFFICE_JOB } from './words';
 
 /** Why a chat with this person does not open: they take no messages from other pros, or one of the two blocked the other. */
 const closed = (m: string) => m.startsWith('colleague chat closed') || m.startsWith('neighbor chat closed') || m.includes('not accepting messages');
@@ -46,6 +47,11 @@ export async function startChat(f: FormData) {
   redirect(at(chat.id));
 }
 
+/** Who takes no messages from me: a company's office is no person. */
+async function closedTo(sb: Awaited<ReturnType<typeof supabaseServer>>, conv: string, uid: string): Promise<string> {
+  const { data: c } = await sb.from('conversations').select('client_id, company_id').eq('id', conv).maybeSingle();
+  return c?.company_id && c.client_id === uid ? 'The office is not accepting messages right now.' : 'This person is not accepting messages right now.';
+}
 /** Nothing is cut and nothing is left out in silence: what does not fit comes back as a sentence, and the words stay in the box. */
 export async function sendMessage(f: FormData): Promise<{ error?: string }> {
   const me = await getMe(); if (!me) return { error: SIGNED_OUT };
@@ -58,8 +64,10 @@ export async function sendMessage(f: FormData): Promise<{ error?: string }> {
   const sb = await supabaseServer();
   // Whom I blocked I do not write to either: they could not answer.
   const { data: other, error: silent } = await sb.rpc('chat_other', { cid: id, me: me.id });
-  const mine = other ? await sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', other).maybeSingle() : null;
-  if (silent || mine?.error) return { error: 'Could not send. Please try again.' };
+  const [mine, office] = other ? await Promise.all([sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', other).maybeSingle(), sb.rpc('chat_blocked', { conv: id })]) : [null, null];
+  if (silent || mine?.error || office?.error) return { error: 'Could not send. Please try again.' };
+  // (in a company's chat one block is the whole office's: the chat says who made it, with the way back)
+  if (office?.data?.length) return { error: 'Your office blocked this person, so your message was not sent.' };
   if (mine?.data) return { error: 'You blocked this person. Unblock them first: My account → Who can contact me.' };
   // A client without a name (sign-in asks none) gives it with the first message.
   const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr };
@@ -69,7 +77,7 @@ export async function sendMessage(f: FormData): Promise<{ error?: string }> {
   revalidatePath(`/messages/${id}`);
   const deal = (await import('@/lib/text-rules')).dealError(error?.message);
   if (deal) return { error: deal };
-  if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from other pros right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : error.message.startsWith('account closed') ? 'This client closed the account, so nobody would read it.' : error.message.includes('not accepting messages') ? 'This person is not accepting messages right now.' : 'Could not send. Please try again.' };
+  if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from other pros right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : error.message.startsWith('account closed') ? 'This client closed the account, so nobody would read it.' : error.message.includes('not accepting messages') ? await closedTo(sb, id, me.id) : 'Could not send. Please try again.' };
   return {};
 }
 
@@ -89,13 +97,22 @@ export async function reportUser(_p: { error?: string; ok?: string } | undefined
   return { ok: 'Report sent. A NovaFides moderator will look at the chat and answer within 3 business days.' };
 }
 
-/** A pro who cannot take the job suggests a colleague; nothing moves until the client agrees. */
+/** Anyone of the office takes back the block of this client, whoever of them made it (office_unblock): once more changes nothing. */
+export async function unblockForOffice(_p: { error?: string } | undefined, f: FormData): Promise<{ error?: string } | undefined> {
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const conv = String(f.get('conv') ?? '');
+  const { error } = await (await supabaseServer()).rpc('office_unblock', { conv });
+  if (error) return { error: refused(error.code) ? 'Could not save. Reload the page and try again.' : LOST_PRESS };
+  revalidatePath(`/messages/${conv}`); revalidatePath('/account/contact');
+}
+
+/** A pro who cannot take the job suggests a colleague; nothing moves until the client agrees. A visit of a company is its office's to give. */
 export async function offerHandoff(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
   const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const conv = String(f.get('conv') ?? ''); const colleague = String(f.get('colleague') ?? '');
   if (!colleague) return { error: 'Pick a colleague.' };
   const { error } = await (await supabaseServer()).rpc('offer_handoff', { conv, colleague, words: String(f.get('note') ?? '').replace(/\r\n?/g, '\n').slice(0, 600) });
-  if (error) return { error: /polite/.test(error.message) ? 'Please keep it polite.' : /limit/.test(error.message) ? 'You can pass up to 10 jobs a day.' : /already/.test(error.message) ? 'The client has not answered your last suggestion yet.' : blockedSay(error.message) ?? 'Could not send. Pick a verified colleague from your list.' };
+  if (error) return { error: /^company job/.test(error.message) ? OFFICE_JOB : /polite/.test(error.message) ? 'Please keep it polite.' : /limit/.test(error.message) ? 'You can pass up to 10 jobs a day.' : /already/.test(error.message) ? 'The client has not answered your last suggestion yet.' : blockedSay(error.message) ?? 'Could not send. Pick a verified colleague from your list.' };
   revalidatePath(`/messages/${conv}`);
   return { ok: 'Sent. The client decides.' };
 }

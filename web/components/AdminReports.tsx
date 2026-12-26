@@ -7,6 +7,7 @@ import type { Lang, T } from '@/lib/i18n-base';
 import { cut, howMany } from '@/lib/more';
 import { CLOSED, ourPhotos } from '@/lib/photos';
 import { read } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isThing, reasonSay, thingSay, type Thing } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
@@ -59,13 +60,13 @@ export async function removedThings(which: 'again' | 'all', ask?: string): Promi
 const CHAT_WHY: Record<string, string> = { rude: 'Insults or threats', spam: 'Advertising or spam', scam: 'Asks for money, gift cards or codes', unsafe: 'Unsafe behavior', other: 'Something else' };
 type Say = { tr: T; lang: Lang };
 /** (closed photos: it was a post for friends; without photos nothing says who read it) */
-const Head = ({ r, tr, lang }: { r: any } & Say) => <span><b>{tr(isThing(r.what) ? thingSay(r.what, (r.photos ?? []).some((u: string) => u.startsWith(CLOSED)) || undefined).name : 'A post or a comment')}</b> · {r.author?.full_name || '—'} <span className="mu xs">· {dateLabel(r.created_at, lang)}</span></span>;
+const Head = ({ r, tr, lang }: { r: any } & Say) => <span><b>{tr(isThing(r.what) ? thingSay(r.what, (r.photos ?? []).some((u: string) => u.startsWith(CLOSED)) || undefined).name : 'A post or a comment')}</b> · {shownName(r.author?.full_name, tr, '—')} <span className="mu xs">· {dateLabel(r.created_at, lang)}</span></span>;
 
 /** "Reports from people" on /admin: chats and records, each with what can be decided about it. */
 export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
   return (<>
     {d.chats.map((r) => {
-      const office = officeOf(r), from = r.reporter?.full_name || '—', to = office ?? (r.target?.full_name || '—');
+      const office = officeOf(r), from = shownName(r.reporter?.full_name, tr, '—'), to = office ?? shownName(r.target?.full_name, tr, '—');
       const side = r.chat?.company && !r.chat.pro_id ? { side: office ? 'other' : 'reporter', name: r.chat.company.name as string } : null; // (a chat with an office: several people write for it)
       return (
         <article key={r.id} className="card formcard rep-card">
@@ -80,7 +81,7 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
     })}
     {d.groups.list.map((g) => (
       <article key={g.key} className="card formcard rep-card">
-        <span><b>{tr(thingSay(g.what, g.friends).name)}</b> · {g.author} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && <><br /><Link className="tap sm" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
+        <span><b>{tr(thingSay(g.what, g.friends).name)}</b> · {shownName(g.author, tr, '—')} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && <><br /><Link className="tap sm" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
         {g.body && <blockquote className="rep-text rep-was">{g.body}</blockquote>}
         <PhotoGrid photos={g.photos} tr={tr} />
         <ModerateThing what={g.what} id={g.id} reports={g.reports} gone={g.gone} tr={tr} lang={lang} />

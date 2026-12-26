@@ -3,8 +3,8 @@ import { visitDays } from './visit-length';
 /** 'pro': the one on the visit; 'office': the owner or a manager of its company. */
 export type OrderRole = 'client' | 'pro' | 'office';
 /** How a cancelled order ended, when it was not simply cancelled: nobody confirmed it in time, a "no" to the request, a visit
- *  that did not take place (0102), or NovaFides stopped the page of the pro or the company (0103). */
-export type OrderEnd = 'expired' | 'declined' | 'missed' | 'stopped' | null;
+ *  that did not take place (0102), a job that was started and not done (0109), or NovaFides stopped the page of the pro or the company (0103). */
+export type OrderEnd = 'expired' | 'declined' | 'missed' | 'undone' | 'stopped' | null;
 export type OrderLike = { status: string; client_confirmed_at?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null;
   starts_at?: string | null; /** the length of the visit (0104), null: nobody said; undefined: the page does not know it */ hours: number | null | undefined; end?: OrderEnd };
 
@@ -21,15 +21,32 @@ export const visitPassed = (b: { starts_at?: string | null; hours: number | null
 export const visitUnclosed = (b: { status: string; starts_at?: string | null; hours: number | null | undefined }): boolean =>
   ['confirmed', 'on_the_way'].includes(b.status) && visitPassed(b);
 
-type Ev = { type: string; payload?: { status?: string; declined?: boolean; missed?: boolean; stopped?: boolean; kept?: boolean; nobody?: boolean } | null; actor_id?: string | null; created_at?: string };
+type Ev = { type: string; payload?: { status?: string; declined?: boolean; missed?: boolean; undone?: boolean; stopped?: boolean; kept?: boolean; nobody?: boolean } | null; actor_id?: string | null; created_at?: string };
 /** The step that closed a cancelled order, from its record: who and when (null: it closed by itself). */
 export const cancelStep = <E extends Ev>(events: E[]): E | null => events.filter((e) => e.type === 'status' && e.payload?.status === 'cancelled').pop() ?? null;
 export function orderEnd(status: string, events: Ev[]): OrderEnd {
   if (status !== 'cancelled') return null;
   const c = cancelStep(events);
   if (!c) return events.some((e) => e.type === 'expired' && !e.payload?.kept && !e.payload?.nobody) ? 'expired' : null;
-  return c.payload?.stopped ? 'stopped' : c.payload?.missed ? 'missed' : c.payload?.declined ? 'declined' : null;
+  return c.payload?.stopped ? 'stopped' : c.payload?.undone ? 'undone' : c.payload?.missed ? 'missed' : c.payload?.declined ? 'declined' : null;
 }
+
+/** A job that its pro or office closed as not done, or as a visit that did not take place, or cancelled after the hour it was to begin: until when
+ *  its client can say that it was done after all (confirm_done, 0109: 30 days). null: it ended another way, or that time is over. `off`: the step
+ *  that closed it (cancelStep). */
+export function doneUntil(b: { client_id: string; pro_id?: string | null; starts_at?: string | null }, end: OrderEnd, off: { actor_id?: string | null; created_at?: string } | null, now = Date.now()): string | null {
+  if (!b.pro_id || !off?.actor_id || !off.created_at || off.actor_id === b.client_id) return null;
+  const at = new Date(off.created_at).getTime(), until = at + 30 * 864e5;
+  const theirs = end === 'undone' || end === 'missed' || (end === null && Boolean(b.starts_at) && at >= new Date(b.starts_at as string).getTime());
+  return theirs && until > now ? new Date(until).toISOString() : null;
+}
+/** A job that is over opens a new chat for its pro or office for 30 days (job_lately, 0109): `closedAt`: when it was done or closed. */
+export const lately = (closedAt: string | null | undefined, now = Date.now()): boolean => Boolean(closedAt) && now - new Date(closedAt as string).getTime() < 30 * 864e5;
+/** The steps of a visit that its pro (or the office) presses, in their order. */
+export const PRESSED: readonly string[] = ['on_the_way', 'in_progress', 'done'];
+/** A step that did not reach the site as its page was closed still goes out for 10 minutes (lib/pressed.ts); later "arriving in 30 min" or
+ *  "the work has started" would not be true any more, and whoever pressed it is told. */
+export const STEP_KEPT_MS = 10 * 60e3;
 
 export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone: 'wait' | 'act' | 'ok' | 'off' } {
   // the pro is asked first; from the second day after it the client can close the visit too
@@ -44,7 +61,7 @@ export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone
     case 'in_progress': return { text: 'Work in progress', tone: 'ok' };
     case 'done': return b.client_confirmed_at ? { text: 'Job complete', tone: 'ok' }
       : role === 'client' ? { text: 'The pro reported the job done: please confirm', tone: 'act' } : { text: 'Waiting for the client to confirm', tone: 'wait' };
-    case 'cancelled': return { text: b.end === 'expired' ? 'Not confirmed in time' : b.end === 'declined' ? 'Request declined' : b.end === 'missed' ? 'The visit did not take place' : b.end === 'stopped' ? 'Closed by NovaFides' : 'Cancelled', tone: 'off' };
+    case 'cancelled': return { text: b.end === 'expired' ? 'Not confirmed in time' : b.end === 'declined' ? 'Request declined' : b.end === 'missed' ? 'The visit did not take place' : b.end === 'undone' ? 'The work was not done' : b.end === 'stopped' ? 'Closed by NovaFides' : 'Cancelled', tone: 'off' };
     default: return { text: b.status, tone: 'wait' };
   }
 }
@@ -74,6 +91,9 @@ export const knownSay = (q: string | undefined): string | null => (q && (q === S
 
 /** Why a job did not move to its next step: the database refused it (shown next to the button). */
 export function jobStepError(m: string): string {
+  // a started job is closed as not done only while no bill stands on it (0109)
+  if (/job billed/i.test(m)) return 'A bill for this job is open. Cancel the bill first, or, when the client pays only for the visit, close the job with “Job done”.';
+  if (/job paid/i.test(m)) return 'The client has paid a bill for this job: close it with “Job done”.';
   if (/license needed/i.test(m)) return 'The job did not move: it needs a valid CSLB license ($1,000 or more, or a permit), and there is none for it now. Write to the client, or cancel the job.';
   if (/job is closed/i.test(m)) return 'This job is already closed.';
   if (/not picked a time/i.test(m)) return 'The client has not picked a time yet.';
@@ -183,6 +203,8 @@ export type ProblemKind = keyof typeof PROBLEM_KINDS;
 export const problemKinds = (role: OrderRole): ProblemKind[] => (role === 'client' ? ['no_show', 'quality', 'price', 'damage', 'behavior', 'other'] : ['no_access', 'unpaid', 'behavior', 'other']);
 /** How long the other side has to answer a report (/rules), in hours. */
 export const ANSWER_HOURS = 48;
+/** An answer to a report over one that somebody of the same side has sent since the typing began. */
+export const OTHER_ANSWER = 'Another answer was sent meanwhile: it stands above. Read it, then send yours if it is still needed.';
 
 /** Why the question about photos of the client's home, or its answer, was refused (0103), in words. */
 export function photoError(m: string): string {

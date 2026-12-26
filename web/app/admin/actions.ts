@@ -6,11 +6,13 @@ import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
 import { formText } from '@/lib/form-words';
 import { INSURANCE } from '@/lib/insurance';
+import { LOST, LOST_PRESS, refused } from '@/lib/lost';
 import { dropLeftOver } from '@/lib/photo-place';
+import { extra, read } from '@/lib/read';
 import { safePath } from '@/lib/safe-path';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { supabaseServer } from '@/lib/supabase/server';
-import { isQueue, type Did, type Queue } from './data';
+import { isQueue, twinsOf, type Did, type Queue } from './data';
 
 type S = { error?: string; ok?: string } | undefined;
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
@@ -26,7 +28,12 @@ type Sb = NonNullable<Awaited<ReturnType<typeof admin>>>;
 const OUT = { error: SIGNED_OUT };
 // nothing at all was changed: the owner tries again
 const NOT_SAVED = { error: 'The decision was not saved, and nothing was changed. Please try again.' };
+/** The same when the database refused it in so many words. Without any answer the decision may have been saved: the next press says it
+ *  (a decision is about what stood on the card, so nothing is decided twice). */
+const notSaved = (e: { code?: string }, f: FormData) => (refused(e.code) ? NOT_SAVED : { error: words(f) ? LOST : LOST_PRESS });
 const GONE = { error: 'This page is not on the site any more.' };
+// (the database writes nothing to a closed account, and has no email or phone of it to show)
+const CLOSED = { error: 'This account is closed: there is nobody to write to.' };
 
 /** After a decision: the page as it is now, with a line about what was done under the heading of its queue (didSay). `t` makes every
  *  answer a new one: the same words a second time come into view again. */
@@ -52,6 +59,17 @@ const licenseMoved = async (sb: Sb, id: string, lic: string) => {
   return done(p?.status === 'verified' && p.license_status === 'pending' && p.license_no !== lic ? 'changed' : 'before', 'licenses', { who: id });
 };
 
+/** Two checked pages have one license number only when the administrator read it on the card (`twins`: the pages it named, twinsOf): one
+ *  that got the number since then, in another window, is named on the card first. */
+async function unseenTwin(sb: Sb, f: FormData, kind: 'pro' | 'company'): Promise<S> {
+  const id = s(f, 'id'), seen = s(f, 'twins').split(' '); let news = false;
+  try {
+    const company = kind === 'pro' ? read(await sb.from('pros').select('company_id').eq('id', id).maybeSingle())?.company_id as string | null : null;
+    news = Boolean((await twinsOf([{ kind, id, no: s(f, 'lic'), company }])).get(id)?.some((x) => !seen.includes(x.id)));
+  } catch { return NOT_SAVED; }
+  if (news) { revalidatePath('/admin'); return { error: 'Another checked page got this license number after you opened this one, so nothing was confirmed. The card names that page now: look at it, then press the button again.' }; }
+}
+
 // Only a number of 5 to 8 digits is a CSLB license (the database counts no other): such a number is not confirmed.
 const NOT_CSLB = { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.' };
 /** "Licenses to check": the admin opened the number on the CSLB site and decides. The number, the jobs that need it, the note to the pro
@@ -59,8 +77,9 @@ const NOT_CSLB = { error: 'This is not a CSLB license number (it has 5 to 8 digi
 async function answerLicense(f: FormData, ok: boolean): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic');
   if (ok && !cslbNo(lic)) return NOT_CSLB;
+  const twin = ok ? await unseenTwin(sb, f, 'pro') : undefined; if (twin) return twin;
   const { data, error } = await sb.rpc('license_answer', { who: id, num: lic, ok, nm: s(f, 'name') || null });
-  if (error) return NOT_SAVED; if (!data) return licenseMoved(sb, id, lic);
+  if (error) return notSaved(error, f); if (!data) return licenseMoved(sb, id, lic);
   if (data === 'renamed') return done('renamed', 'licenses', { who: id }); // the number was compared with the name on the card
   return done(ok ? 'confirmed' : data === 'covered' ? 'covered' : 'not-found', 'licenses', { who: id }); // ('covered': the license of their company counts, no job is closed)
 }
@@ -72,7 +91,7 @@ export async function licenseNotFound(_p: S, f: FormData): Promise<S> { return a
 export async function licenseEnded(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', gone = s(f, 'gone') === '1', lic = s(f, 'lic');
   const { data, error } = await sb.rpc('license_decide', { p_kind: kind, who: id, num: lic, gone });
-  if (error && !error.message.includes('license changed')) return NOT_SAVED;
+  if (error && !error.message.includes('license changed')) return notSaved(error, f);
   if (error) {
     const { data: now, error: silent } = await sb.from(kind === 'company' ? 'companies' : 'pros').select('license_no').eq('id', id).maybeSingle(); // (the same number: decided in another window)
     if (silent) return NOT_SAVED;
@@ -88,7 +107,7 @@ async function answerLinks(f: FormData, ok: boolean): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id');
   let links: unknown = null; try { links = JSON.parse(s(f, 'links')); } catch { /* (no links in the form: they are not the ones of the pro) */ }
   const { data, error } = await sb.rpc('links_answer', { who: id, links, ok });
-  if (error) return NOT_SAVED; if (data) return done(ok ? 'links-ok' : 'links-off', 'links', { who: id });
+  if (error) return notSaved(error, f); if (data) return done(ok ? 'links-ok' : 'links-off', 'links', { who: id });
   const { data: now, error: silent } = await sb.from('pros').select('ext_links, ext_checked_at, status').eq('id', id).maybeSingle();
   if (silent) return NOT_SAVED;
   return done(now && now.status !== 'suspended' && !now.ext_checked_at && Object.keys(now.ext_links ?? {}).length ? 'links-changed' : 'before', 'links', { who: id });
@@ -110,7 +129,7 @@ const NO_PHOTO = { error: 'There is no photo on the page, so there is nothing to
 async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_ok?: boolean; id_ok?: boolean; ins?: string | null; nm?: string; face?: string } = {}): Promise<S> {
   const id = s(f, 'id'), at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
   const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), ...stood(f), ...saw, card: s(f, 'card') || null });
-  if (error) return error.message.includes('not found') ? GONE : error.message.includes('no photo') ? NO_PHOTO : NOT_SAVED;
+  if (error) return error.message.includes('not found') ? GONE : error.message.includes('no photo') ? NO_PHOTO : notSaved(error, f);
   // (a company that asks again waits among the new ones)
   return done(data === 'approved' && kind === 'company' ? 'approved-co' : data as Did, data === 'asked' && kind === 'company' ? 'companies' : at, { kind, who: id });
 }
@@ -118,6 +137,7 @@ async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_
 export async function approvePro(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const lic = s(f, 'lic'), licOk = Boolean(lic) && Boolean(f.get('license_ok'));
   if (licOk && !cslbNo(lic)) return NOT_CSLB;
+  const twin = licOk ? await unseenTwin(sb, f, 'pro') : undefined; if (twin) return twin;
   // The kind of insurance the admin saw goes with "Insurance seen": the page names it (California), so insurance is not
   // confirmed without one.
   const kind = s(f, 'insurance_kind'), insured = Boolean(f.get('insured_ok'));
@@ -130,7 +150,7 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
   // Only a number of 5 to 8 digits is a CSLB license (the database counts no other), so a company without one is not
   // approved (the database refuses a checked company without it too).
   if (!cslbNo(s(f, 'lic'))) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.' };
-  return approve(sb, f, 'company', { nm: s(f, 'name') });
+  return await unseenTwin(sb, f, 'company') ?? approve(sb, f, 'company', { nm: s(f, 'name') });
 }
 /** "Do not approve", "Refuse again" and "Stop this page", for a pro and for a company: one step of the database (refuse_check, 0112)
  *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. It is
@@ -145,7 +165,7 @@ export async function refusePage(_p: S, f: FormData): Promise<S> {
   if (error?.message.includes('decided meanwhile')) return done('before', at);
   // (the card is drawn again with the new request, and what was typed stays)
   if (error?.message.includes('asked again')) { revalidatePath('/admin'); return { error: 'There is a new request to look again since you opened this page: it stands on the card now. Read it, then press the button again: your words are still here.' }; }
-  if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? GONE : NOT_SAVED;
+  if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? GONE : notSaved(error, f);
   return done('stopped', at, { kind, who: id, n: data?.closed, on: data?.under_way });
 }
 /** "For the NovaFides team" on the page of a pro (TeamBox): the marks of a page that is open already, for the name and the photo that stand
@@ -153,7 +173,7 @@ export async function refusePage(_p: S, f: FormData): Promise<S> {
 export async function saveMarks(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const kind = s(f, 'insurance_kind');
   const { data, error } = await sb.rpc('admin_marks', { who: s(f, 'id'), nm: s(f, 'name'), face: s(f, 'face'), seen: s(f, 'seen'), id_ok: Boolean(f.get('id_ok')), ins: Object.hasOwn(INSURANCE, kind) ? kind : null });
-  if (error) return error.message.includes('no photo') ? NO_PHOTO : error.message.includes('not found') ? GONE : NOT_SAVED;
+  if (error) return error.message.includes('no photo') ? NO_PHOTO : error.message.includes('not found') ? GONE : notSaved(error, f);
   revalidatePath('/pro/[slug]', 'page'); // the page as it is now: the marks clients read, and what the box compares
   return data === 'face-changed' ? { error: 'The name or the photo is another one now, so nothing was saved. Compare it with the ID again.' }
     : data === 'before' ? { error: 'The marks were changed, or the page was stopped, in another window, so nothing was saved. Look at what stands here now.' }
@@ -163,9 +183,33 @@ export async function saveMarks(_p: S, f: FormData): Promise<S> {
 export async function warnPerson(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
   const { error } = await sb.rpc('admin_warn', { uid: s(f, 'id'), why: words(f) });
-  if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? GONE : NOT_SAVED;
+  if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? CLOSED : notSaved(error, f);
   revalidatePath('/admin');
   return { ok: 'The warning is sent.' };
+}
+
+/** "Email and phone" on a card (database: admin_contact, for an administrator only): they come when they are asked for. */
+export type Contact = { email?: string | null; phone?: string | null; error?: string };
+export async function contactOf(who: string): Promise<Contact> {
+  const sb = await admin(); if (!sb) return OUT;
+  const { data, error } = await sb.rpc('admin_contact', { who });
+  if (error) return { error: 'The email and the phone did not come. Please try again.' };
+  const x = (data as { email: string | null; phone: string | null }[] | null)?.[0]; return x ? { email: x.email, phone: x.phone } : CLOSED;
+}
+/** "Write to them": how to show an ID or a paper, or what is wrong with a number (database: admin_write). A note that goes by email too;
+ *  the journal keeps it. */
+export async function writePerson(_p: S, f: FormData): Promise<S> {
+  const sb = await admin(); if (!sb) return OUT;
+  const who = s(f, 'who'); const { error } = await sb.rpc('admin_write', { who, words: words(f), company: s(f, 'company') === '1' });
+  if (error) return error.message.includes('say what') ? { error: 'Write your message in a few words.' }
+    // (nor does it write to the administrator who presses: the box of the team stands on their own page too)
+    : error.message.includes('not found') ? who === (await getMe())?.id ? { error: 'This is your own account: there is nobody to write to.' } : CLOSED
+    : { error: refused(error.code) ? 'Your message was not sent. Please try again: your words are still here.' : LOST };
+  revalidatePath('/admin');
+  // (somebody who turned emails off gets only the note on the site, and in the quiet hours they chose the email waits: then the administrator should know it)
+  const p = extra(await sb.from('profiles').select('email_notify, quiet_from, quiet_to').eq('id', who).maybeSingle()); const mail = p?.email_notify as boolean | undefined;
+  const waits = mail && p?.quiet_from != null && extra(await sb.rpc('in_quiet_hours', { f: p.quiet_from, t: p.quiet_to }));
+  return { ok: waits ? 'Sent: a note on the site. This person has quiet hours, so the email comes when they are over.' : mail ? 'Sent: a note on the site and an email.' : mail === false ? 'Sent: a note on the site. This person turned our emails off: “Email and phone” shows how else to reach them.' : 'Sent: a note on the site, and an email unless this person turned emails off.' };
 }
 
 const REVIEW_REASONS = ['not_a_customer', 'extortion', 'abuse', 'personal_data', 'competitor', 'other'];
@@ -188,7 +232,7 @@ async function hide(sb: Sb, f: FormData, report: number | null, at: Queue): Prom
   if (s(f, 'why') === 'other' && words(f).length < 5) return { error: 'Write in a few words why.' };
   const { data, error } = await sb.rpc('admin_review_hide', { rid: s(f, 'review'), report, why: s(f, 'why'), words: words(f) || null, edited: edited(f) });
   if (error?.message.includes('changed since')) return rewritten(f);
-  if (error) return { error: error.message.includes('no such review') ? 'It is not on the site any more.' : 'The review was not hidden, and nothing else was changed. Please try again.' };
+  if (error) return { error: error.message.includes('no such review') ? 'It is not on the site any more.' : refused(error.code) ? 'The review was not hidden, and nothing else was changed. Please try again.' : notSaved(error, f).error };
   if (!data) return done('before', at);
 }
 /** A report about a review: it breaks a rule and is hidden, or it stays. The one who reported it reads the answer (0103). */
@@ -200,7 +244,7 @@ export async function decideReport(_p: S, f: FormData): Promise<S> {
   else if (what === 'keep') {
     const { data, error } = await sb.rpc('admin_review_keep', { report, words: words(f) || null, edited: edited(f) });
     if (error?.message.includes('changed since')) return rewritten(f);
-    if (error) return NOT_SAVED; if (!data) return done('before', 'review-reports');
+    if (error) return notSaved(error, f); if (!data) return done('before', 'review-reports');
   } else return { error: 'Press one of the two buttons.' };
   await log(sb, what === 'hide' ? 'Review hidden after a report' : 'Review kept after a report', await reviewName(sb, s(f, 'review')), words(f));
   return done(what === 'hide' ? 'hidden' : 'kept', 'review-reports');
@@ -215,7 +259,7 @@ export async function decideFlagged(_p: S, f: FormData): Promise<S> {
   else if (what === 'count' || what === 'keep') {
     const { data, error: no } = await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: what, edited: edited(f) });
     if (no?.message.includes('changed since')) return rewritten(f);
-    if (no) return NOT_SAVED; if (!data) return done('before', 'patterns');
+    if (no) return notSaved(no, f); if (!data) return done('before', 'patterns');
   }
   else return { error: 'Press one of the buttons.' };
   await log(sb, what === 'hide' ? 'Flagged review hidden' : what === 'count' ? 'Flagged review counted in full' : 'Flagged review kept with reduced weight', await reviewName(sb, s(f, 'review')), words(f));
@@ -226,7 +270,7 @@ export async function decideFlagged(_p: S, f: FormData): Promise<S> {
 export async function closeChatReport(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
   const { error } = await sb.rpc('close_chat_report', { r_id: Number(s(f, 'id')), words: words(f) });
-  if (error) return error.message.includes('closed already') ? done('before', 'reports') : error.message.includes('say what') ? { error: 'Write your answer in a few words.' } : NOT_SAVED;
+  if (error) return error.message.includes('closed already') ? done('before', 'reports') : error.message.includes('say what') ? { error: 'Write your answer in a few words.' } : notSaved(error, f);
   return done('chat', 'reports');
 }
 /** The answer to a problem on an order: sent by the action of the orders, then said on this page. */
@@ -241,8 +285,8 @@ export async function answerProblem(p: S, f: FormData): Promise<S> {
   return r?.ok ? done('answered', 'problems') : r;
 }
 
-const thingError = (m: string) => m.includes('pick a reason') ? 'Pick a reason.' : m.includes('say why') ? 'Write in a few words why.' : m.includes('removed already') ? 'It is removed already.'
-  : m.includes('another answer') ? 'This pro has written another answer to the same question since then. One question takes one answer from a pro.' : m.includes('recommended again') ? 'This neighbor has recommended the same pro under the same question since then. One is enough.' : m.includes('not found') ? 'It is not on the site any more.' : NOT_SAVED.error;
+const thingError = ({ message: m, code }: { message: string; code?: string }, f: FormData) => m.includes('pick a reason') ? 'Pick a reason.' : m.includes('say why') ? 'Write in a few words why.' : m.includes('removed already') ? 'It is removed already.'
+  : m.includes('another answer') ? 'This pro has written another answer to the same question since then. One question takes one answer from a pro.' : m.includes('recommended again') ? 'This neighbor has recommended the same pro under the same question since then. One is enough.' : m.includes('not found') ? 'It is not on the site any more.' : notSaved({ code }, f).error;
 /** The pages that show records people write. */
 const refreshOpen = () => { for (const x of ['/admin', '/feed', '/questions', '/lounge', '/neighbors']) revalidatePath(x, x === '/admin' ? undefined : 'layout'); };
 
@@ -263,7 +307,7 @@ const reportsMoved = (f: FormData, why: string): S => {
 export async function removeThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
   const { error } = await sb.rpc('remove_thing', { w: s(f, 'what'), i: s(f, 'id'), why: s(f, 'why') || null, words: words(f), seen: reportsOf(f) });
-  if (error) return reportsMoved(f, error.message) ?? { error: thingError(error.message) };
+  if (error) return reportsMoved(f, error.message) ?? { error: thingError(error, f) };
   refreshOpen();
   // (what a closed account had left waits for this decision; the page of the administrator does the same)
   if (s(f, 'back')) { await dropLeftOver(); redirect(`${safePath(s(f, 'back'), '/admin')}?done=removed`); }
@@ -273,7 +317,7 @@ export async function removeThing(_p: S, f: FormData): Promise<S> {
 export async function keepThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
   const { error } = await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f), seen: reportsOf(f) });
-  if (error) return reportsMoved(f, error.message) ?? NOT_SAVED;
+  if (error) return reportsMoved(f, error.message) ?? notSaved(error, f);
   if (back) { await dropLeftOver(); revalidatePath('/admin'); redirect(`${back}?done=kept`); }
   return done(s(f, 'gone') ? 'gone' : 'stays', 'reports');
 }
@@ -283,7 +327,7 @@ async function decideRemoved(f: FormData, back: boolean): Promise<S> {
   // (`was`: the decision the card showed. Another one stands there now: decided in another window)
   const { error } = await sb.rpc('decide_removed', { r: s(f, 'id'), back, words: words(f), seen: s(f, 'was') || null });
   if (error?.message.includes('decided meanwhile')) return done('before', 'again');
-  if (error) return { error: thingError(error.message) };
+  if (error) return { error: thingError(error, f) };
   refreshOpen();
   return done(back ? 'back' : 'stays-removed', 'again');
 }

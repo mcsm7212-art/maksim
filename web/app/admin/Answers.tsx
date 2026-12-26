@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
+import Press from '@/components/Press';
 import type { Lang, T } from '@/lib/i18n-base';
 import { ANSWER_HOURS, PROBLEM_KINDS } from '@/lib/orders';
 import { reviewStars, starText } from '@/lib/reviews';
@@ -8,6 +9,7 @@ import { answerProblem, decideFlagged, decideReport } from './actions';
 import { PersonTools } from './Checks';
 import type { Person } from './data';
 import { ourFile } from '@/lib/photos';
+import { shownName } from '@/lib/shown-name';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Say = { tr: T; lang: Lang };
@@ -29,7 +31,7 @@ export function ChatLog({ rows, who, office, about, label, tr, lang }: { rows: a
 
 /** A problem on an order: who says what, the other side's answer, the chat of the job, and the answer of the team. */
 export function Problem({ p, chat, about, tr, lang }: { p: any; chat: any[] | null; about: Person[] } & Say) {
-  const b = p.booking ?? {}; const byClient = p.reporter_id === b.client_id, pro = b.pro_name ?? b.company_name ?? '—', client = b.client_name ?? '—';
+  const b = p.booking ?? {}; const byClient = p.reporter_id === b.client_id, pro = b.pro_name ?? b.company_name ?? '—', client = b.client_name ? shownName(b.client_name, tr) : '—';
   const until = new Date(p.created_at).getTime() + ANSWER_HOURS * 36e5;
   return (
     <article className="card formcard">
@@ -57,19 +59,19 @@ const Reasons = ({ is, tr }: { is?: string; tr: T }) => (
     {Object.entries(REASON).map(([k, l]) => <label key={k} className="rep-opt"><input type="radio" name="why" value={k} defaultChecked={k === is} required /> <span>{tr(l)}</span></label>)}</fieldset>);
 const ReviewSay = ({ r, tr, lang }: { r: any } & Say) => (
   <div className="note">★ {starText(reviewStars(r))} <span className="rep-text">“{r.body || tr('(no text)')}”</span><br />
-    <span className="mu xs">{r.author_name} → <Link className="tap" href={`/pro/${r.pro?.slug}`} target="_blank">{r.pro?.display_name}</Link> · {dateLabel(r.created_at, lang)}</span></div>);
+    <span className="mu xs">{shownName(r.author_name, tr)} → <Link className="tap" href={`/pro/${r.pro?.slug}`} target="_blank">{r.pro?.display_name}</Link> · {dateLabel(r.created_at, lang)}</span></div>);
 
 /** Which review is decided about, and whether its writer had corrected it when the page was opened (the database compares it, 0112). */
 const Of = ({ r }: { r: any }) => <><input type="hidden" name="review" value={r.id} /><input type="hidden" name="edited" value={r.updated_once ? '1' : '0'} /></>;
 
 /** A review somebody asked to look at: does it break a rule? The one who reported it reads the words. */
 export function ReviewReport({ r, author, tr, lang }: { r: any; author?: Person } & Say) {
-  const rv = r.review; const from = r.reporter?.full_name || '—';
+  const rv = r.review; const from = shownName(r.reporter?.full_name, tr, '—');
   return (
     <article className="card formcard">
       <ActionForm action={decideReport} className="list" keep>
         <input type="hidden" name="id" value={r.id} /><Of r={rv} />
-        <span><b>{tr(REASON[r.reason])}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span><br /><span className="sm">{tr('From {a} about {b}', { a: from, b: rv.author_name })}</span></span>
+        <span><b>{tr(REASON[r.reason])}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span><br /><span className="sm">{tr('From {a} about {b}', { a: from, b: shownName(rv.author_name, tr) })}</span></span>
         {r.details && <span className="rep-text">{r.details}</span>}
         <ReviewSay r={rv} tr={tr} lang={lang} />
         <Reasons is={r.reason} tr={tr} />
@@ -88,8 +90,8 @@ export function Flagged({ r, history, tr, lang }: { r: any; history: any[] } & S
       <span><b>{tr(WHY[r.weight_reason] ?? 'Unusual pattern')}</b> <span className="mu xs">· {tr('counts')} {Math.round(Number(r.weight) * 100)}%</span></span>
       <ReviewSay r={r} tr={tr} lang={lang} />
       <span className="sm mu">{tr('All reviews by this author')}: {history.map((h) => `${h.pro?.display_name} ★ ${starText(reviewStars(h))}`).join(' · ')}</span>
-      <ActionForm action={decideFlagged} className="chips"><Of r={r} />
-        <button className="btn" name="do" value="count">{tr('Count in full')}</button><button className="btn ghost" name="do" value="keep">{tr('Keep reduced')}</button></ActionForm>
+      <Press action={decideFlagged} className="chips"><Of r={r} />
+        <button className="btn" name="do" value="count">{tr('Count in full')}</button><button className="btn ghost" name="do" value="keep">{tr('Keep reduced')}</button></Press>
       <details className="rep-ask"><summary className="btn ghost sm">{tr('Hide (rule broken)')}</summary>
         <ActionForm action={decideFlagged} className="list" style={{ marginTop: 10 }} keep><Of r={r} /><input type="hidden" name="do" value="hide" />
           <Reasons tr={tr} />

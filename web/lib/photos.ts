@@ -1,7 +1,10 @@
 import { SUPABASE_URL } from './supabase/config';
-/** Only accept photo URLs from this user's own folder in our storage. */
-export const ownPhotoUrl = (url: string, uid: string) =>
-  url.startsWith(`${SUPABASE_URL}/storage/v1/object/public/photos/${uid}/`) && !url.includes('..');
+/** Only accept photo URLs from this user's own folder in our storage, by the plain name the upload gave the file (as own_photo in the
+ *  database, 0109): "%2D" for a "-" would open the same file, and nobody would know it as the photo of a client's job (lib/photo-place.ts). */
+export const ownPhotoUrl = (url: string, uid: string) => {
+  const own = `${SUPABASE_URL}/storage/v1/object/public/photos/${uid}/`;
+  return url.startsWith(own) && /^[A-Za-z0-9._-]+$/.test(url.slice(own.length)) && !url.includes('..');
+};
 /** A private chat photo this user uploaded (lib/upload.ts uploadChatPhotos): "/chat-photo/<user id>/chat-<stamp>.jpg". */
 export const ownChatPhoto = (ref: string, uid: string) => ref.startsWith(`/chat-photo/${uid}/`) && CHAT_FILE.test(ref);
 /** The storage path of a chat photo address, or null when it is not one. */

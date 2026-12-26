@@ -364,3 +364,191 @@ as $function$
 $function$;
 revoke all on function public.shared_pros(text) from public;
 grant execute on function public.shared_pros(text) to anon, authenticated;
+
+-- 8. What the eight checkers found (26 December 2026) --------------------------------------------------------------------------------------
+-- Two spellings of one street are one street: "N Main St" and "North Main Street", "3rd Ave" and "Third Avenue", "St Francis Way" and "Saint
+-- Francis Way", "Elm St, Half Moon Bay" (the town stands beside it anyway). "Elm" alone may be a street, an avenue or a court: it stays apart.
+-- (last text: 0103)
+create or replace function public.street_plain(s text) returns text
+language plpgsql immutable set search_path = public as $$
+declare w text[]; n int; i int; k int; res text := '';
+  kinds constant jsonb := '{"st":"street","str":"street","ave":"avenue","av":"avenue","rd":"road","dr":"drive","blvd":"boulevard","ln":"lane","ct":"court","pl":"place","ter":"terrace","terr":"terrace","cir":"circle","wy":"way","hwy":"highway","pkwy":"parkway","sq":"square"}';
+  whole constant text[] := array['street', 'avenue', 'road', 'drive', 'boulevard', 'lane', 'court', 'place', 'terrace', 'circle', 'way', 'highway', 'parkway', 'square', 'alley', 'loop', 'trail', 'path', 'plaza', 'expressway'];
+  sides constant jsonb := '{"n":"north","s":"south","e":"east","w":"west","ne":"northeast","nw":"northwest","se":"southeast","sw":"southwest"}';
+  numbers constant jsonb := '{"first":"1st","second":"2nd","third":"3rd","fourth":"4th","fifth":"5th","sixth":"6th","seventh":"7th","eighth":"8th","ninth":"9th","tenth":"10th","eleventh":"11th","twelfth":"12th","thirteenth":"13th","fourteenth":"14th","fifteenth":"15th","sixteenth":"16th","seventeenth":"17th","eighteenth":"18th","nineteenth":"19th","twentieth":"20th"}';
+begin
+  -- the part before the first comma, without dots and apostrophes
+  w := regexp_split_to_array(btrim(regexp_replace(regexp_replace(lower(split_part(regexp_replace(coalesce(s, ''), '^[\s,]+', ''), ',', 1)), '[''’`]', '', 'g'), '[.\s]+', ' ', 'g')), ' ');
+  n := cardinality(w);
+  if n = 1 then return coalesce(kinds ->> w[1], numbers ->> w[1], w[1]); end if;
+  -- the word that says what kind of street it is: the last one, or the one before a side at the end ("Main St NW")
+  k := n;
+  if n > 2 and (sides ? w[n] or w[n] = any (array['north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest'])) and (kinds ? w[n - 1] or w[n - 1] = any (whole)) then k := n - 1; end if;
+  for i in 1 .. n loop
+    res := res || ' ' || case
+      when i = k then coalesce(kinds ->> w[i], numbers ->> w[i], w[i])
+      when i > k then coalesce(sides ->> w[i], w[i])
+      -- "N Main St", "S B St": a side before the name; "E St" is the street called E
+      when i = 1 and sides ? w[1] and (k > 2 or not (kinds ? w[k] or w[k] = any (whole))) then sides ->> w[1]
+      -- "Hwy 1", "Rte 84", "Ave 64"
+      when i = 1 and w[2] ~ '^[0-9]' and (kinds ? w[1] or w[1] = 'rte') then coalesce(kinds ->> w[1], 'route')
+      when w[i] = 'saint' then 'st' when w[i] = 'mount' then 'mt'
+      else coalesce(numbers ->> w[i], w[i]) end;
+  end loop;
+  return ltrim(res);
+end;
+$$;
+revoke all on function public.street_plain(text) from public, anon;
+grant execute on function public.street_plain(text) to authenticated;
+
+-- The owner or a manager writes to a technician of the team: only the technician could open that chat. It is the same one.
+create or replace function public.open_team_chat(tech uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare co uuid; boss uuid; cid uuid;
+begin
+  if auth.uid() is null or tech is null then raise exception 'not allowed'; end if;
+  select m.company_id into co from public.company_members m where m.profile_id = auth.uid() and m.role in ('owner', 'manager');
+  if co is null then raise exception 'not allowed'; end if;
+  if not exists (select 1 from public.company_members m where m.company_id = co and m.profile_id = tech and m.role = 'technician') then raise exception 'not on your team'; end if;
+  select c.id into cid from public.conversations c where c.client_id = tech and c.company_id = co and c.pro_id is null and c.peer_id is null;
+  if cid is not null then return cid; end if;
+  select owner_id into boss from public.companies where id = co;
+  -- who has blocked the owner, or the one who writes, hears nobody of the office (messages_block_guard, 0053)
+  if exists (select 1 from public.user_blocks u where u.user_id = tech and u.blocked_id in (boss, auth.uid())) then raise exception 'not accepting messages'; end if;
+  insert into public.conversations (client_id, company_id) values (tech, co) on conflict do nothing returning id into cid;
+  if cid is null then
+    select c.id into cid from public.conversations c where c.client_id = tech and c.company_id = co and c.pro_id is null and c.peer_id is null;
+  end if;
+  return cid;
+end;
+$$;
+revoke all on function public.open_team_chat(uuid) from public, anon;
+grant execute on function public.open_team_chat(uuid) to authenticated;
+
+-- One manager blocked a client, and the client could write to nobody in the office any more; the others saw a chat without an answer and did not
+-- know why. The office reads who it was, and the owner or a manager can take it back; who had blocked the client is told.
+create or replace function public.chat_blocked(conv uuid) returns table (who uuid, name text)
+language sql stable security definer set search_path = public as $$
+  select u.user_id, coalesce(nullif(btrim(p.full_name), ''), public.public_name(u.user_id))
+    from public.conversations c
+    join public.company_members m on m.company_id = c.company_id and m.role in ('owner', 'manager')
+    join public.user_blocks u on u.user_id = m.profile_id and u.blocked_id = c.client_id
+    join public.profiles p on p.id = u.user_id
+   where c.id = conv and c.pro_id is null and c.peer_id is null and public.is_company_staff(c.company_id)
+   order by u.created_at, u.user_id;
+$$;
+revoke all on function public.chat_blocked(uuid) from public, anon;
+grant execute on function public.chat_blocked(uuid) to authenticated;
+
+create or replace function public.office_unblock(conv uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare c public.conversations; r record;
+begin
+  select * into c from public.conversations where id = conv;
+  if auth.uid() is null or c.id is null or c.company_id is null or c.pro_id is not null or c.peer_id is not null or not public.is_company_staff(c.company_id) then raise exception 'not allowed'; end if;
+  for r in delete from public.user_blocks u using public.company_members m
+            where m.company_id = c.company_id and m.role in ('owner', 'manager') and u.user_id = m.profile_id and u.blocked_id = c.client_id returning u.user_id loop
+    if r.user_id <> auth.uid() then
+      perform public.notify(r.user_id, format('%s took back your block of %s: they can write to the office and to you again.', public.public_name(auth.uid()), public.public_name(c.client_id)), '/messages/' || conv);
+    end if;
+  end loop;
+end;
+$$;
+revoke all on function public.office_unblock(uuid) from public, anon;
+grant execute on function public.office_unblock(uuid) to authenticated;
+
+-- A pro who is still being checked said yes on a colleague's friend link: the yes waits for the check (link_friends, 0098), and only the browser that
+-- pressed it knew that. Their own list says it everywhere.
+create or replace function public.my_waiting_links() returns table (id uuid, slug text, name text, said_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.slug, p.display_name, l.said_at from public.pro_link_yes l join public.pros p on p.id = l.by_id
+   where l.pro_id = auth.uid() and l.done_at is null and p.status in ('verified', 'pending') and not public.blocked_between(l.pro_id, l.by_id)
+   order by l.said_at, p.id;
+$$;
+revoke all on function public.my_waiting_links() from public, anon;
+grant execute on function public.my_waiting_links() to authenticated;
+
+-- 9. The name of the site, and a chat an office has closed (the second reader of all this, 26 December 2026) ------------------------------------
+-- A pro could call themselves "NovaFides writes to you: pay this bill": a note begins with the name of who did something, so it read like one of
+-- the administrator's, on the site and in the email. Nobody but the site carries its name, however it is written: "N0va Fides", "N.o.v.a.Fides",
+-- in Cyrillic, or with letters of another alphabet that look the same.
+create or replace function public.site_name(t text) returns boolean
+language sql immutable set search_path = public as $$
+  -- (every other letter stays where it is: "Nova Fix Desk" is somebody else; a sign may stand for a letter, "F!des", or between two, "Nova | Fides")
+  select bool_or(regexp_replace(lower(normalize(coalesce(t, ''), NFKD)), '[^a-zа-я0-9іӏєѕѵԁοαιεηυνƒı' || signs || ']', '', 'g') ~ '[nнпиην][oоο0][vвѵνυ][aаα4@][fфƒ][iиіιӏlı1!|][dдԁ][eеєε3][sсѕ5$]') from unnest(array['$@!|', '']) signs;
+$$;
+revoke all on function public.site_name(text) from public, anon, authenticated;
+
+-- (last text: 0071)
+create or replace function public.pros_clean_words() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.is_admin() then return new; end if;
+  if (tg_op = 'INSERT' or (new.display_name, new.business_name, new.custom_trade) is distinct from (old.display_name, old.business_name, old.custom_trade))
+     and (public.site_name(new.display_name) or public.site_name(new.business_name) or public.site_name(new.custom_trade)) then
+    raise exception 'site name: this name belongs to the site';
+  end if;
+  if public.bad_text(concat_ws(' ', new.display_name, new.custom_trade, new.bio, new.experience, array_to_string(new.skills, ' '), new.business_name)) then
+    raise exception 'inappropriate words';
+  end if;
+  if public.non_latin(concat_ws(' ', new.display_name, new.custom_trade, new.bio, new.experience, array_to_string(new.skills, ' '), new.area, array_to_string(new.languages, ' '), new.business_name)) then
+    raise exception 'english only: profile';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.pros_clean_words() from public, anon, authenticated;
+
+-- (last text: 0034)
+create or replace function public.companies_clean_words() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.is_admin() then return new; end if;
+  if (tg_op = 'INSERT' or new.name is distinct from old.name) and public.site_name(new.name) then raise exception 'site name: this name belongs to the site'; end if;
+  if public.bad_text(concat_ws(' ', new.name, new.about, new.city)) then raise exception 'inappropriate words'; end if;
+  if public.non_latin(concat_ws(' ', new.name, new.about, new.city)) then raise exception 'english only: company'; end if;
+  return new;
+end;
+$$;
+revoke all on function public.companies_clean_words() from public, anon, authenticated;
+
+-- The name of a client: at the sign-up it is left out, so that the account comes to be (the first request asks for a name then); later it is refused.
+create or replace function public.profile_site_name() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.site_name(new.full_name) or public.is_admin() then return new; end if;
+  if tg_op = 'INSERT' then new.full_name := '';
+  elsif new.full_name is distinct from old.full_name and auth.uid() is not null then raise exception 'site name: this name belongs to the site'; end if;
+  return new;
+end;
+$$;
+revoke all on function public.profile_site_name() from public, anon, authenticated;
+drop trigger if exists profiles_site_name on public.profiles;
+create trigger profiles_site_name before insert or update of full_name on public.profiles for each row execute function public.profile_site_name();
+
+-- A client whom the owner or a manager blocked hears nobody of the office either: the page said so to the colleague who wrote, the database let the
+-- message through at the moment of the block and past the page.
+-- (last text: 0053)
+create or replace function public.messages_block_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare other uuid := public.chat_other(new.conversation_id, new.sender_id); c public.conversations;
+begin
+  if other is not null and exists (select 1 from public.user_blocks b where b.user_id = other and b.blocked_id = new.sender_id) then
+    raise exception 'not accepting messages';
+  end if;
+  select * into c from public.conversations where id = new.conversation_id;
+  if c.company_id is not null and c.pro_id is null then
+    -- anyone in the office blocked this client: the chat is closed both ways
+    if exists (select 1 from public.user_blocks b join public.company_members m on m.profile_id = b.user_id and m.company_id = c.company_id and m.role in ('owner', 'manager') where b.blocked_id = c.client_id) then
+      if new.sender_id = c.client_id then raise exception 'not accepting messages'; end if;
+      raise exception 'office blocked: somebody in your office blocked this person';
+    end if;
+    -- the client blocked the office: nobody from it writes
+    if new.sender_id is distinct from c.client_id and exists (select 1 from public.user_blocks b where b.user_id = c.client_id and b.blocked_id = (select owner_id from public.companies where id = c.company_id)) then
+      raise exception 'not accepting messages';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.messages_block_guard() from public, anon, authenticated;

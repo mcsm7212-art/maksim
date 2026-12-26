@@ -2,6 +2,7 @@ import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
 import CslbMark, { type CslbAuto } from '@/components/CslbMark';
+import Press, { PressStep } from '@/components/Press';
 import { TRADES, tradeLabel, type Trade } from '@/lib/catalog';
 import { cslbNo } from '@/lib/claims';
 import { extList } from '@/lib/ext-sites';
@@ -9,22 +10,30 @@ import { yearsWord, type Lang, type T } from '@/lib/i18n-base';
 import { namesMatch } from '@/lib/names';
 import { usdShort } from '@/lib/money';
 import { ourFile } from '@/lib/photos';
+import { shownName } from '@/lib/shown-name';
 import { dateLabel } from '@/lib/time';
 import { approveCompany, approvePro, extOk, extRemove, licenseEnded, licenseFound, licenseNotFound, refusePage, warnPerson } from './actions';
 import { whySay } from '@/lib/refusal';
-import { stoodOf, type Person, type Queue, type Stood, type Visits } from './data';
+import { stoodOf, type Person, type Queue, type Stood, type Twin, type Visits } from './data';
+import Reach from './Reach';
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @next/next/no-img-element */
 type Say = { tr: T; lang: Lang };
 export const cslbUrl = (n: string) => `https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/LicenseDetail.aspx?LicNum=${encodeURIComponent(n)}`;
 /** What the cards of the pros and the companies ask the database for. `card`: a mark of everything the card says (pro_card, company_card,
  *  0112), and of the page behind it: a decision is about the page as it was read. */
-export const PRO_COLS = 'id, slug, display_name, business_name, trade, custom_trade, status, license_no, license_auto, license_status, photo_url, figure_url, area, bio, years_exp, trip_fee, min_job, urgent_ok, urgent_fee, public_phone, insured, insurance_claimed, insurance_kind, id_verified, service_polygon, base_lat, created_at, card:pro_card, company:companies(name, license_no, status), services:pro_services(count), own:pro_custom_services(count), work:pro_photos(count)';
-export const CO_COLS = 'id, slug, name, trade, status, license_no, city, about, logo_url, created_at, card:company_card';
+export const PRO_COLS = 'id, slug, display_name, business_name, trade, custom_trade, status, license_no, license_auto, license_status, photo_url, figure_url, area, bio, years_exp, trip_fee, min_job, urgent_ok, urgent_fee, public_phone, insured, insurance_claimed, insurance_kind, id_verified, service_polygon, base_lat, created_at, company_id, card:pro_card, company:companies(name, license_no, status), services:pro_services(count), own:pro_custom_services(count), work:pro_photos(count)';
+export const CO_COLS = 'id, slug, name, trade, status, license_no, city, about, logo_url, created_at, owner_id, card:company_card';
 // a technician whose own number goes: nothing is closed
 const STAY = 'The license of {company} covers the jobs, so they stay open. The pro gets a note.';
 const many = (x: any) => Number(x?.[0]?.count ?? 0);
 export const Num = ({ n, tr }: { n: string; tr: T }) => <a href={cslbUrl(n)} target="_blank" rel="noreferrer">#{n} ({tr('check on CSLB')})</a>;
+
+/** The same license number on another checked page: whose page it is (twinsOf). A second page gets it only after this was read. */
+const twinSay = (x: Twin, tr: T) => tr('This number already stands on the checked page of {name}.', { name: x.name });
+export const Twins = ({ list, tr }: { list?: Twin[]; tr: T }) => (list?.length ? <span className="note sm">{list.map((x) => <span key={x.id} style={{ display: 'block' }}>⚠ {twinSay(x, tr)} <Link className="tap" href={`/${x.kind}/${x.slug}`} target="_blank">{tr(x.kind === 'pro' ? 'Open profile' : 'Open the company page')} ↗</Link></span>)}</span> : null);
+/** The pages that were named, for the action to compare with the ones of now (unseenTwin). */
+const twinIds = (list?: Twin[]) => (list ?? []).map((x) => x.id).join(' ');
 
 /** What stopping a page does to its visits, in words. `office`: the checked company that gives them to another technician. */
 const visitsSay = (tr: T, v: Visits | undefined, office: string | null) => {
@@ -44,11 +53,12 @@ export function RefuseStep({ page, at, tr, className = 'btn ghost' }: { page: No
 /** Under a report: what the rules allow with the person it is about (/rules#limits). A client has no page to stop. */
 export function PersonTools({ p, at, tr }: { p: Person | undefined; at: Queue; tr: T }) {
   if (!p) return null;
+  const name = shownName(p.name, tr);
   return (
     <div className="adm-person">
-      <span className="mu sm">{tr('About {name}:', { name: p.page?.name ?? p.name })}</span>
-      <ConfirmStep act={warnPerson} must fields={{ id: p.id }} label={tr('Send a warning')} who={p.name} className="btn ghost sm"
-        ask={tr('Send a warning to {name}?', { name: p.name })} note={tr('It comes as a note with your reason and the rules of the site.')} words={tr('Why (this person reads these words)')} yes={tr('Yes, send the warning')} />
+      <span className="mu sm">{tr('About {name}:', { name: p.page?.name ?? name })}</span>
+      <ConfirmStep act={warnPerson} must fields={{ id: p.id }} label={tr('Send a warning')} who={name} className="btn ghost sm"
+        ask={tr('Send a warning to {name}?', { name })} note={tr('It comes as a note with your reason and the rules of the site.')} words={tr('Why (this person reads these words)')} yes={tr('Yes, send the warning')} />
       {p.page && (p.page.status === 'suspended' ? <span className="badge n">{tr('The page is closed')}</span> : <RefuseStep page={p.page} at={at} tr={tr} className="btn ghost sm" />)}
     </div>);
 }
@@ -84,7 +94,7 @@ export function IdTick({ p, now, tr }: { p: any; now?: React.ReactNode; tr: T })
 const shut = (r?: Refused | null): r is Refused => Boolean(r && !r.again_at);
 
 /** A pro to check: who it is, what is missing, the license, the boxes for what was seen, and the two answers. */
-export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused | null; at: Queue; visits?: Visits } & Say) {
+export function ProCheck({ p, r, at, visits, twins, tr, lang }: { p: any; r?: Refused | null; at: Queue; visits?: Visits; twins?: Twin[] } & Say) {
   const own: string = p.license_no ?? ''; const co = p.company as { name: string; license_no: string | null; status: string } | null; const auto = p.license_auto as CslbAuto;
   const miss = [!ourFile(p.photo_url) && tr('a photo'), !many(p.services) && !many(p.own) && tr('prices'), !p.service_polygon && p.base_lat == null && tr('a work area on the map'), !many(p.work) && tr('photos of their work'), !p.bio && tr('a few words about themselves')].filter(Boolean);
   // the conditions and the phone the page names: an approval is for them too (pro_card, 0112)
@@ -92,7 +102,7 @@ export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused |
     p.urgent_ok && (Number(p.urgent_fee) > 0 ? tr('Takes urgent calls · +${fee} call-out', { fee: Number(p.urgent_fee) }) : tr('Takes urgent calls')), p.public_phone && `📞 ${p.public_phone}`].filter(Boolean);
   const form = (
     <ActionForm action={approvePro} className="list" keep>
-      <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={own} /><input type="hidden" name="at" value={at} /><Card status={p.status} card={p.card} {...stoodOf(r)} />
+      <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={own} /><input type="hidden" name="twins" value={twinIds(twins)} /><input type="hidden" name="at" value={at} /><Card status={p.status} card={p.card} {...stoodOf(r)} />
       <Who p={p}>
           <b>{p.display_name}</b> <span className="mu sm">· {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))}{p.area ? ` · ${p.area}` : ''}{p.years_exp != null ? ` · ${p.years_exp} ${yearsWord(p.years_exp, lang)}` : ''} · {tr('on the site since {date}', { date: dateLabel(p.created_at, lang) })}</span><br />
           <span className="sm">{co ? tr(co.status === 'verified' ? 'Technician of {company}' : 'Technician of {company} (this company is not checked yet)', { company: co.name }) : p.business_name ? `${tr('Business name')}: ${p.business_name}` : tr('Independent')}</span><br />
@@ -104,9 +114,10 @@ export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused |
       {miss.length > 0 && <span className="sm"><b>{tr('Still missing:')}</b> {miss.join(', ')}</span>}
       <span className="sm">{own ? <><b>{tr('License')}:</b> <Num n={own} tr={tr} /></> : co?.license_no ? <><b>{tr('License of the company')}:</b> <Num n={co.license_no} tr={tr} /></> : <b>{tr('No license: jobs under $1,000 only.')}</b>}</span>
       {own && <CslbMark a={auto} admin proName={p.display_name} />}
+      <Twins list={twins} tr={tr} />
       <div className="adm-boxes">
-        {/* (ticked beforehand only when the official list says yes to the number and to the name) */}
-        {own && <label className="rep-opt"><input type="checkbox" name="license_ok" defaultChecked={p.license_status === 'verified' || (auto?.result === 'ok' && namesMatch(p.display_name, auto.name, auto.name2))} /> <span>{tr('License active and name matches')}<span className="mu xs"><br />{co?.status === 'verified' ? tr('Without the tick the number is removed: the license of {company} covers the jobs.', { company: co.name }) : tr('Without the tick the number is removed: jobs under $1,000 only.')}</span></span></label>}
+        {/* (ticked beforehand only when the official list says yes to the number and to the name, and no other page has the number) */}
+        {own && <label className="rep-opt"><input type="checkbox" name="license_ok" defaultChecked={!twins?.length && (p.license_status === 'verified' || (auto?.result === 'ok' && namesMatch(p.display_name, auto.name, auto.name2)))} /> <span>{tr('License active and name matches')}<span className="mu xs"><br />{Boolean(twins?.length) && <>{tr('Tick it only if both pages may have this license.')}<br /></>}{co?.status === 'verified' ? tr('Without the tick the number is removed: the license of {company} covers the jobs.', { company: co.name }) : tr('Without the tick the number is removed: jobs under $1,000 only.')}</span></span></label>}
         <IdTick p={p} tr={tr} />
         <label className="rep-opt"><input type="checkbox" name="insured_ok" defaultChecked={Boolean(p.insured)} /> <span>{tr('Insurance seen')}{p.insurance_claimed && <span className="mu xs"> · {tr('the pro says they are insured')}</span>}</span></label>
         {/* The kind of insurance on the document: the public page names it ("Liability insurance · seen Dec 2026"). */}
@@ -117,38 +128,42 @@ export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused |
       <button className="btn">{tr('Approve')}</button>
     </ActionForm>);
   const no = <RefuseStep key={r?.at} page={{ kind: 'pro', id: p.id, name: p.display_name, status: p.status, office: co?.status === 'verified' ? co.name : null, visits: visits ?? { closes: 0, back: 0, on: 0 }, card: p.card ?? '', ...stoodOf(r) }} at={at} tr={tr} />;
-  if (shut(r)) return <Closed name={p.display_name} what={tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} r={r} tr={tr} lang={lang}>{form}</Closed>;
-  return <article className="card formcard">{form}{no}</article>;
+  const reach = <Reach who={p.id} name={p.display_name} />;
+  if (shut(r)) return <Closed name={p.display_name} what={tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} r={r} reach={reach} tr={tr} lang={lang}>{form}</Closed>;
+  return <article className="card formcard">{form}{no}{reach}</article>;
 }
 /** A company to check: its license number, what the official list says about it, and the two answers. */
-export function CompanyCheck({ c, r, at, auto, visits, tr, lang }: { c: any; r?: Refused | null; at: Queue; auto?: CslbAuto; visits?: Visits } & Say) {
+export function CompanyCheck({ c, r, at, auto, visits, twins, tr, lang }: { c: any; r?: Refused | null; at: Queue; auto?: CslbAuto; visits?: Visits; twins?: Twin[] } & Say) {
   const trade = tr(TRADES[c.trade as Trade]?.name ?? '');
   const form = (
     <ActionForm action={approveCompany} className="list" keep>
-      <input type="hidden" name="id" value={c.id} /><input type="hidden" name="name" value={c.name} /><input type="hidden" name="lic" value={c.license_no ?? ''} /><input type="hidden" name="at" value={at} /><Card status={c.status} card={c.card} {...stoodOf(r)} />
+      <input type="hidden" name="id" value={c.id} /><input type="hidden" name="name" value={c.name} /><input type="hidden" name="lic" value={c.license_no ?? ''} /><input type="hidden" name="twins" value={twinIds(twins)} /><input type="hidden" name="at" value={at} /><Card status={c.status} card={c.card} {...stoodOf(r)} />
       <div className="adm-who">{ourFile(c.logo_url) && <img src={c.logo_url} alt="" />}<div><b>{c.name}</b> <span className="mu sm">· {trade}{c.city ? ` · ${c.city}` : ''} · {tr('on the site since {date}', { date: dateLabel(c.created_at, lang) })}</span><br />
         <Link className="sm tap" href={`/company/${c.slug}`} target="_blank">{tr('Open the company page')} ↗</Link></div></div>
       <Words text={c.about} />
       {r?.again_at && <RefusedSay r={r} tr={tr} lang={lang} />}
-      {cslbNo(c.license_no) ? <><span className="sm"><b>{tr('License')}:</b> <Num n={c.license_no} tr={tr} /></span><CslbMark a={auto ?? null} admin company /><button className="btn">{tr('Approve')}</button></>
+      {cslbNo(c.license_no) ? <><span className="sm"><b>{tr('License')}:</b> <Num n={c.license_no} tr={tr} /></span><CslbMark a={auto ?? null} admin company /><Twins list={twins} tr={tr} />
+        {Boolean(twins?.length) && <label className="rep-opt"><input type="checkbox" name="both" required /> <span>{tr('Both pages may have this license')}</span></label>}<button className="btn">{tr('Approve')}</button></>
         : <span className="note sm">{tr('No right license number: a company cannot be approved without one. Refuse it and write that the number is needed.')}</span>}
     </ActionForm>);
   const no = <RefuseStep key={r?.at} page={{ kind: 'company', id: c.id, name: c.name, status: c.status, office: null, visits: visits ?? { closes: 0, back: 0, on: 0 }, card: c.card ?? '', ...stoodOf(r) }} at={at} tr={tr} />;
-  if (shut(r)) return <Closed name={c.name} what={trade} r={r} tr={tr} lang={lang}>{form}</Closed>;
-  return <article className="card formcard">{form}{no}</article>;
+  const reach = c.owner_id ? <Reach who={c.owner_id} name={c.name} company /> : null;
+  if (shut(r)) return <Closed name={c.name} what={trade} r={r} reach={reach} tr={tr} lang={lang}>{form}</Closed>;
+  return <article className="card formcard">{form}{no}{reach}</article>;
 }
 /** Refused or stopped, and nobody asked again: who, why and when; the check opens with a tap. */
-function Closed({ name, what, r, children, tr, lang }: { name: string; what: string; r: Refused; children: React.ReactNode } & Say) {
+function Closed({ name, what, r, reach, children, tr, lang }: { name: string; what: string; r: Refused; reach: React.ReactNode; children: React.ReactNode } & Say) {
   return (
     <article className="card formcard">
       <span><b>{name}</b> <span className="mu sm">· {what}</span></span>
       <RefusedSay r={r} tr={tr} lang={lang} />
       <details className="rep-ask"><summary className="btn ghost sm">{tr('Approve after all')}</summary><div style={{ marginTop: 14 }}>{children}</div></details>
+      {reach}
     </article>);
 }
 
 /** A number sent by a pro whose page is open already: it is compared with the name on the card. `covered`: the checked company whose license covers the jobs without it. */
-export function LicenseCheck({ p, covered, tr }: { p: any; covered?: string; tr: T }) {
+export function LicenseCheck({ p, covered, twins, tr }: { p: any; covered?: string; twins?: Twin[]; tr: T }) {
   const fields = { id: p.id as string, lic: (p.license_no ?? '') as string, name: p.display_name as string };
   // "Confirm" is the highlighted button only when the list agrees: never right under "do not confirm it".
   const fits = p.license_auto?.result === 'ok' && namesMatch(p.display_name, p.license_auto.name, p.license_auto.name2);
@@ -156,16 +171,21 @@ export function LicenseCheck({ p, covered, tr }: { p: any; covered?: string; tr:
     <article className="card formcard lic-q">
       <span><b>{p.display_name}</b> <span className="mu sm">· {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} · {tr('wants license')} <b>#{p.license_no}</b> ({TRADES[p.trade as Trade]?.license || 'B'})</span></span>
       <CslbMark a={p.license_auto} admin proName={p.display_name} />
+      <Twins list={twins} tr={tr} />
       <span className="sm">{tr('Check: the license is active, the class fits the trade, the name matches the pro.')}<br /><a className="tap" href={cslbUrl(p.license_no)} target="_blank" rel="noreferrer">{tr('Open in CSLB')} ↗</a></span>
       <div className="chips">
-        <ActionForm action={licenseFound}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className={fits ? 'btn' : 'btn ghost'}>✓ {tr('Confirm')}</button></ActionForm>
-        <ConfirmStep act={licenseNotFound} fields={fields} label={`✕ ${tr('Do not confirm')}`} who={p.display_name} ask={tr('Remove the number #{n}?', { n: fields.lic })}
+        {/* a number that another checked page has is confirmed only after a question that names that page */}
+        {twins?.length ? <PressStep act={licenseFound} fields={{ ...fields, twins: twinIds(twins) }} label={`✓ ${tr('Confirm')}`} who={p.display_name} ask={tr('Confirm the license #{n} for {name}?', { n: fields.lic, name: p.display_name })}
+          note={`${twins.map((x) => twinSay(x, tr)).join(' ')} ${tr('Confirm it only if both pages may have this license.')}`} yes={tr('Yes, confirm the license')} />
+          : <Press action={licenseFound}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className={fits ? 'btn' : 'btn ghost'}>✓ {tr('Confirm')}</button></Press>}
+        <PressStep act={licenseNotFound} fields={fields} label={`✕ ${tr('Do not confirm')}`} who={p.display_name} ask={tr('Remove the number #{n}?', { n: fields.lic })}
           note={covered ? tr(STAY, { company: covered }) : tr('Jobs of $1,000 or more and jobs with a permit are closed until the pro sends a right number. The pro gets a note.')} yes={tr('Yes, remove the number')} />
       </div>
+      <Reach who={p.id} name={p.display_name} />
     </article>);
 }
-/** A license that was confirmed once and is not active in the official list now. */
-export function LicenseEnded({ x, visits, covered, tr }: { x: any; visits?: Visits; covered?: string; tr: T }) {
+/** A license that was confirmed once and is not active in the official list now. `who`: the pro, or the owner of the company. */
+export function LicenseEnded({ x, who, visits, covered, tr }: { x: any; who?: string | null; visits?: Visits; covered?: string; tr: T }) {
   const co = x.kind === 'company'; const fields = { kind: x.kind as string, id: x.id as string, lic: x.license_no as string };
   return (
     <article className="card formcard lic-q">
@@ -173,10 +193,11 @@ export function LicenseEnded({ x, visits, covered, tr }: { x: any; visits?: Visi
       <CslbMark a={x.found} />
       <span className="sm">{tr('Is this license still active? Look at the CSLB site: the list can be a few days late.')}<br /><a className="tap" href={cslbUrl(x.license_no)} target="_blank" rel="noreferrer">{tr('Open in CSLB')} ↗</a></span>
       <div className="chips">
-        <ActionForm action={licenseEnded}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn">✓ {tr('Still active')}</button></ActionForm>
-        <ConfirmStep act={licenseEnded} fields={{ ...fields, gone: '1' }} label={`✕ ${tr('It ended')}`} who={x.name} ask={tr('Has the license of {name} ended?', { name: x.name })}
+        <Press action={licenseEnded}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn">✓ {tr('Still active')}</button></Press>
+        <PressStep act={licenseEnded} fields={{ ...fields, gone: '1' }} label={`✕ ${tr('It ended')}`} who={x.name} ask={tr('Has the license of {name} ended?', { name: x.name })}
           note={co ? `${tr('Clients will not see the company page until a number that is active is sent.')} ${visitsSay(tr, visits, null)}` : covered ? tr(STAY, { company: covered }) : tr('Jobs of $1,000 or more and jobs with a permit are closed until the pro sends an active number. The pro gets a note.')} yes={tr('Yes, it ended')} />
       </div>
+      {who && <Reach who={who} name={x.name} company={co} />}
     </article>);
 }
 /** Links to the pro's own profiles on other sites. */
@@ -188,8 +209,9 @@ export function LinksCheck({ p, tr }: { p: any; tr: T }) {
       <span className="chips">{extList(p.ext_links).map((x) => <a key={x.key} className="tap" href={x.url} target="_blank" rel="noreferrer">{x.name} ↗</a>)}</span>
       <span className="mu xs">{tr('Check: the same name, trade and city as the pro.')}</span>
       <div className="chips">
-        <ActionForm action={extOk}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="links" value={links} /><button className="btn">✓ {tr('These are theirs')}</button></ActionForm>
-        <ConfirmStep act={extRemove} fields={{ id: p.id, links }} label={`✕ ${tr('Remove links')}`} who={p.display_name} ask={tr('Remove these links?')} note={tr('The pro gets a note and can add the right ones.')} yes={tr('Yes, remove them')} />
+        <Press action={extOk}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="links" value={links} /><button className="btn">✓ {tr('These are theirs')}</button></Press>
+        <PressStep act={extRemove} fields={{ id: p.id, links }} label={`✕ ${tr('Remove links')}`} who={p.display_name} ask={tr('Remove these links?')} note={tr('The pro gets a note and can add the right ones.')} yes={tr('Yes, remove them')} />
       </div>
+      <Reach who={p.id} name={p.display_name} />
     </article>);
 }

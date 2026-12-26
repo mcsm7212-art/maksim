@@ -12,6 +12,9 @@ export const TEXT_CLAIM_ERROR = 'Without a license NovaFides has checked, your d
 export const LANG_CLAIM_ERROR = 'Languages: list only the languages you speak, in ordinary letters (for example: English, Spanish). This field cannot say “licensed”, “contractor”, “bonded” or “CSLB”.';
 /** The short address (novafides.pro/…), printed on business cards. */
 export const HANDLE_CLAIM_ERROR = 'Your short address cannot say “licensed”, “contractor”, “bonded” or “CSLB”.';
+/** The site's own name as somebody else's (0111): on a page and on a company, and as the name of a person. */
+export const SITE_NAME_ERROR = 'This name belongs to the site itself. Write your own name or the name of your business.';
+export const SITE_PERSON_ERROR = 'This name belongs to the site itself. Write your own name.';
 /** Names, business names and own trades. */
 export const LETTERS_ERROR = 'Your name, business name and trade can use Latin letters, digits and common signs only.';
 /** The description, experience, skills and area. */

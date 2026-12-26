@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { dropWords } from '@/lib/clean-address';
 
 /** What a button of this page answered, said where the button was. The page opens again with the word in its address
  *  (?say=sent&who=…), and a form's redirect loses its "#": the line is brought into view, and the word leaves the address,
@@ -11,8 +12,7 @@ export default function Said({ ok, text, drop = 'say who' }: { ok: boolean; text
     if (!fresh) return;
     const r = box.current?.getBoundingClientRect();
     if (r && (r.top < 80 || r.bottom > window.innerHeight - 90)) box.current!.scrollIntoView({ block: 'center' });
-    const u = new URL(location.href); for (const k of drop.split(' ')) u.searchParams.delete(k);
-    history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    return dropWords(drop.split(' '));
   }, [fresh, drop]);
   return <span ref={box} className={`fr-said ${ok ? 'okmsg' : 'err'} sm`} role={ok ? 'status' : 'alert'}>{ok && '✓ '}{text}</span>;
 }

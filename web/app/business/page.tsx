@@ -1,7 +1,6 @@
 import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
-import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { notesText } from '@/lib/request-frame';
@@ -9,25 +8,27 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, inlineSlot, pacificParts, pacificToday, slotLabel } from '@/lib/time';
 import { lastAsked } from '@/lib/asked-at';
-import { officeWaits } from '@/lib/order-count';
+import { companyOrders, officeWaits, reportsToAnswer } from '@/lib/order-count';
 import { visitUnclosed } from '@/lib/orders';
 import { read } from '@/lib/read';
-import { allRows, assignNotes, assignOptions, assignWords, clientPhone, dayNo, lateness, lengthList, officeBookable, quickSlots, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
+import { allRows, clientPhone, dayNo, lateness, officeBookable, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
 import { lengthWords } from '@/lib/visit-length';
 import AskCheck from '@/components/AskCheck';
-import AssignForm from '@/components/AssignForm';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { shownName } from '@/lib/shown-name';
-import { closeOfficeRequest } from '@/app/orders/actions';
 import { overdueDays } from '@/lib/invoices';
 import { refusalOf } from '@/lib/refusal';
 import { HIDDEN_AMOUNT, usd } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
 import { waitFor } from '@/lib/wait';
-import { setStatus } from '../account/actions';
 import AutoRefresh from '@/components/AutoRefresh';
-import Saved from './Saved';
+import Press from '@/components/Press';
+import { confirmVisit, keepTechnician } from './actions';
+import AssignBox from './AssignBox';
+import CardSaid from './CardSaid';
+import { savedAway, savedSay } from './Saved';
 import TeamHash from './TeamHash';
+import TechWays from './TechWays';
 import WaitsOwner, { waitedCompany } from './WaitsOwner';
 import Stars from '@/components/Stars';
 import { reviewStars, starText } from '@/lib/reviews';
@@ -37,11 +38,8 @@ export const generateMetadata = titled('Business');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, string> = { assigning: 'Needs a technician', needs_time: 'Price agreed: waiting for the client to pick a time', requested: 'Waiting for technician', confirmed: 'Confirmed', on_the_way: 'On the way', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
 
-export default async function Business({ searchParams }: { searchParams: Promise<{ error?: string; open?: string; saved?: string; kept?: string; joined?: string }> }) {
-  const tr = await getT(); const lang = await getLang();
-  // The arrival-time field cannot go back in time (Bay Area clock, as the database checks it).
-  const np = pacificParts(new Date()); const pad = (n: number) => String(n).padStart(2, '0');
-  const nowLocal = `${np.y}-${pad(np.m)}-${pad(np.d)}T${pad(np.h)}:${pad(np.min)}`;
+export default async function Business({ searchParams }: { searchParams: Promise<{ open?: string; saved?: string; did?: string; joined?: string }> }) {
+  const tr = await getT(); const lang = await getLang(); const np = pacificParts(new Date());
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Business")}</h1><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/business');
@@ -63,7 +61,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
   // says that it did not load, and never "Nothing waits for the office right now."
   const JOB = `*, ${JOB_NAME_COLS}, client_name, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)`;
   const openJobs = () => sb.from('bookings').select(JOB).eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false });
-  const [waitingJobs, newest, staff, waiting, reqRows, dayRows, chats, unpaid] = await Promise.all([
+  const [waitingJobs, newest, staff, waiting, reqRows, dayRows, chats, unpaid, reports] = await Promise.all([
     openJobs().or(officeWaits()).limit(200).then(read),
     openJobs().limit(50).then(read),
     sb.rpc('company_staff_list', { cid: co.id }).then(read),
@@ -73,7 +71,8 @@ export default async function Business({ searchParams }: { searchParams: Promise
     // today's visits (also the jobs of several days that last today): the day's summary and who is late
     sb.from('bookings').select('id, status, starts_at, hours, done_at, eta_at, pro_id').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled').then(read),
     sb.rpc('office_waiting_chats', { cid: co.id }).then(read),
-    allRows<any>((a, b) => sb.from('invoices').select('id, total, status, issued_at, due_days, client_paid_at').eq('company_id', co.id).eq('status', 'sent').order('id').range(a, b)),
+    allRows<any>((a, b) => sb.from('invoices').select('id, total, status, issued_at, due_days, client_paid_at').eq('company_id', co.id).eq('status', 'sent').gt('total', 0).order('id').range(a, b)), // (a bill of $0 asks for nothing)
+    reportsToAnswer(me.id, companyOrders(co.id)),
   ]);
   const reqs = (reqRows ?? []) as { id: string; booking_id: string; kind: 'cant_make' | 'other_tech'; note: string; author_id: string | null; created_at: string }[];
   const listed = new Set([...(waitingJobs ?? []), ...(newest ?? [])].map((b: any) => b.id));
@@ -94,7 +93,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
     .select(`id, author_name, overall, punctuality, workmanship, cleanliness, communication, pricing, body, service_id, created_at, booking:bookings(${JOB_NAME_COLS}), pro:pros(display_name, slug), review_replies(body, created_at)`)
     .eq('company_id', co.id).eq('hidden', false).lte('publish_at', new Date().toISOString())
     .order('publish_at', { ascending: false }).limit(30));
-  const nameOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.name]));
+  const nameOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, shownName(m.name, tr, 'Team member')]));
 
   // ── what needs the office now ──
   const unassigned = bookings.filter((b: any) => !b.pro_id).length;
@@ -121,6 +120,8 @@ export default async function Business({ searchParams }: { searchParams: Promise
     ...(unassigned ? [{ href: '#jobs', text: tr('Unassigned: {n}', { n: unassigned }), hot: true }] : []),
     ...(reqs.length ? [{ href: jobOf.has(reqs[0].booking_id) ? `#job-${reqs[0].booking_id}` : '#asks', text: tr('Asked the office: {n}', { n: reqs.length }), hot: true }] : []),
     ...(late.length ? [{ href: '/business/board', text: tr('Late now: {n}', { n: late.length }), hot: true }] : []),
+    // a client wrote about a problem: the technician or the office answers within 48 hours (/rules)
+    ...(reports.length ? [{ href: reports.length === 1 ? `/orders/${reports[0].booking_id}#problem-${reports[0].id}` : '/orders#reports', text: tr('Problem reports to answer: {n}', { n: reports.length }), hot: true }] : []),
     ...(notClosed.length ? [{ href: notClosed.length === 1 ? `/orders/${notClosed[0].id}#how` : '#jobs', text: tr('The day has passed, not closed: {n}', { n: notClosed.length }), hot: true }] : []),
     ...(toConfirm ? [{ href: '#jobs', text: tr('To confirm: {n}', { n: toConfirm }) }] : []),
     ...(waitChats.length ? [{ href: '/messages', text: `${tr('Chats waiting for an answer: {n}', { n: waitChats.length })} · ${tr('longest {t}', { t: waitFor(waitChats[0].since, tr) })}`, hot: now - new Date(waitChats[0].since).getTime() > 36e5 }] : []),
@@ -131,17 +132,21 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const sumDay = { done: day.filter((b) => b.status === 'done').length, working: day.filter((b) => b.status === 'in_progress').length,
     going: day.filter((b) => b.status === 'on_the_way').length, coming: day.filter((b) => b.status === 'confirmed').length,
     waiting: day.filter((b) => ['requested', 'assigning', 'needs_time'].includes(b.status)).length };
-  const slotWords = (iso: string) => slotLabel(iso, tr)[1];
-  const slots = quickSlots(tr, slotWords);
+  // what the last press did stands in the card of its visit; at the top of the list only when that visit is not on it
+  const away = sp.saved && !jobOf.has(sp.saved) ? await savedAway(sp.saved, sp.did, co.id, tr, lang) : {};
+  // whom of the team the office can write to: not somebody who keeps the office too
+  const keepers = new Set(((staff ?? []) as any[]).filter((m) => m.role !== 'technician').map((m) => m.profile_id));
+  const ways = (id: string | null, className?: string) => { const t = plan.find((x) => x.id === id); return t ? { el: <TechWays id={t.id} name={t.name} phone={t.phone} chat={t.onTeam && !keepers.has(t.id)} tr={tr} className={className} />, phone: Boolean(t.phone), chat: t.onTeam && !keepers.has(t.id) } : null; };
+  const keep = (r: { id: string; booking_id: string }, /** the technician the card shows */ pro?: string) => <Press action={keepTechnician}><input type="hidden" name="req" value={r.id} /><input type="hidden" name="id" value={r.booking_id} />{pro && <input type="hidden" name="shown" value={pro} />}<button className="btn ghost sm">{tr('Keep the technician')}</button></Press>;
   const reviews = ((teamReviews ?? []) as any[]).map((r) => ({ r, n: reviewStars(r), reply: Array.isArray(r.review_replies) ? r.review_replies[0] : r.review_replies }))
     .sort((a, b) => Number(!b.reply && b.n < 3) - Number(!a.reply && a.n < 3));
   const reviewCard = ({ r, n, reply }: { r: any; n: number; reply: any }) => {
     const pro = Array.isArray(r.pro) ? r.pro[0] : r.pro;
     return (
       <div key={r.id} className={`card formcard${!reply && n < 3 ? ' rev-low' : ''}`}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{r.author_name}</b><Stars n={n} label={tr('{n} of 5 stars', { n: starText(n) })} /></div>
-        {!reply && n < 3 && <span className="badge p">{tr('Low rating, no answer yet: answer it first')}</span>}
-        <div className="mu xs rev-meta">{pro?.slug ? <Link href={`/pro/${pro.slug}#reviews`}>{pro.display_name}</Link> : pro?.display_name} · {jobName(r.booking ?? r, lang, tr('Service'))} · {dateLabel(r.created_at, lang)}</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{shownName(r.author_name, tr, 'Client')}</b><Stars n={n} label={tr('{n} of 5 stars', { n: starText(n) })} /></div>
+        {!reply && n < 3 && <span className="badge p" style={{ alignSelf: 'flex-start' }}>{tr('Low rating, no answer yet: answer it first')}</span>}
+        <div className="mu xs rev-meta">{pro?.slug ? <Link href={`/pro/${pro.slug}#reviews`}>{pro.display_name}</Link> : pro?.display_name} · {jobName(r.booking ?? r, lang, tr('Job by agreement'))} · {dateLabel(r.created_at, lang)}</div>
         {r.body && <div>{r.body}</div>}
         {reply ? <div className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply')} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div></div>
           : <ReplyForm review={r.id} waitUntil={n < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
@@ -178,29 +183,22 @@ export default async function Business({ searchParams }: { searchParams: Promise
       {orphanAsks.length > 0 && <>
         <h2 className="h3" id="asks">{tr('Asked the office')}</h2>
         <div className="list">
-          {orphanAsks.map((r) => { const b = jobOf.get(r.booking_id);
-            // a visit the technician set off for keeps its technician (the job card says so): the office calls, or cancels it
-            const moving = Boolean(b && ['on_the_way', 'in_progress'].includes(b.status)); return (
+          {orphanAsks.map((r) => (
             <div key={r.id} className="card formcard office-ask">
-              <span><b>{r.kind === 'cant_make' ? tr('{name} can’t make it to a visit', { name: b?.pro?.display_name ?? nameOf.get(r.author_id ?? '') ?? tr('A technician') })
-                : tr('{name} asks for another technician', { name: (b?.client?.full_name || b?.client_name)?.split(' ')[0] || tr('The client') })}</b>
+              <span><b>{r.kind === 'cant_make' ? tr('{name} can’t make it to a visit', { name: nameOf.get(r.author_id ?? '') ?? tr('A technician') }) : tr('{name} asks for another technician', { name: tr('The client') })}</b>
                 <span className="mu xs"> · {inlineSlot(r.created_at, tr, lang)}</span></span>
-              {b && <span className="mu sm">{jobName(b, lang, tr('Estimate visit'))}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' · ')}` : ''}{b.pro ? ` · ${tr('Tech:')} ${b.pro.display_name}` : ''}</span>}
               {r.note && <span className="sm">“{r.note}”</span>}
               <span className="chips">
                 <Link className="btn ghost sm" href={`/orders/${r.booking_id}`}>{tr('Open the visit')}</Link>
-                <ActionForm action={closeOfficeRequest}><input type="hidden" name="req" value={r.id} /><input type="hidden" name="back" value="/business" /><button className="btn ghost sm">{tr('Keep the technician')}</button></ActionForm>
+                {keep(r)}
               </span>
-              <span className="mu xs">{moving ? tr('The technician is already on the way, so the visit cannot go to someone else now. Call them; to cancel the visit, open it.')
-                : tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
-            </div>); })}
+              <span className="mu xs">{tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
+            </div>))}
         </div>
       </>}
 
       <h3 id="jobs" style={{ marginTop: 24, scrollMarginTop: 80 }}>{tr("Open jobs")}</h3>
-      {/* what the assign form did, or why it could not: here, because its card moves to another place of the list */}
-      {sp.error && <div className="err" role="alert" style={{ marginBottom: 12 }}>{tr(sp.error)}</div>}
-      <Saved id={sp.saved} company={co.id} kept={sp.kept === '1'} />
+      <CardSaid {...away} at={now} />
       {/* Unassigned first, then visits nobody confirmed yet (audit p10): what needs the office now is on top. */}
       {(unassigned > 0 || toConfirm > 0) && <p className="sm" style={{ margin: '-4px 0 10px' }}>{unassigned > 0 && <span className="badge p">{tr('Unassigned: {n}', { n: unassigned })}</span>} {toConfirm > 0 && <span className="badge cu">{tr('To confirm: {n}', { n: toConfirm })}</span>}</p>}
       <div className="list">
@@ -215,58 +213,45 @@ export default async function Business({ searchParams }: { searchParams: Promise
           const jobCard = (b: any) => { const ask = reqs.filter((r) => r.booking_id === b.id);
           const tm = timing(b, now, ask.length > 0);
           const since = askedAt.get(b.id) ?? b.created_at;
-          // The client asked for another technician: the office's pick applies at once (no proposal to the client), and
-          // the technician on it now is not offered again ("Keep the technician" answers the request instead).
-          const asked = ask.some((r) => r.kind === 'other_tech');
-          const proposal = Boolean(b.pro) && tm.byClient && !asked;
-          const timeMode = tm.clientPicks || proposal ? 'none' : tm.askTime || tm.passed || tm.late ? 'required' : 'optional';
-          const opts = assignOptions(plan, b, tr, timeMode !== 'none' && !asked);
-          const ph = clientPhone(b);
+          const ph = clientPhone(b), way = ways(b.pro_id);
           // A settled visit (a technician on it, no ask open, its time still good) keeps its form folded: the phone page
           // stays short, and what waits for the office keeps its form open.
           // every card keeps its form folded behind one button (the phone page stays short); what waits for the office says
           // what to do on that button; the request card's "Give it to another technician" opens it (?open=)
           const ended = visitUnclosed(b); // its day is over: "Say how it went" is the button of the card, a new time the way beside it
           const fold = Boolean(b.pro) && !ask.length && (ended || (!tm.passed && !tm.late && !tm.askTime));
-          const act = !b.pro ? 'Assign technician…' : proposal ? 'Propose another technician…' : ask.length ? 'Give it to another technician…'
-            : tm.passed || tm.late || tm.askTime ? 'Set a new time…' : 'Change technician or time…';
-          // its key: when someone else changes the technician or the time, the form starts again from what is true now (an
-          // auto-refresh never keeps an old pick next to the new technician, which would save over their change)
-          const form = <AssignForm key={`${b.pro_id ?? ''}|${b.starts_at ?? ''}|${b.hours ?? ''}`} id={b.id} seen={b.starts_at ?? null} shown={b.pro_id ?? ''} techs={opts} notes={assignNotes(plan, b, tr)}
-                    label={tr(b.pro ? (proposal ? 'Propose another technician' : asked ? 'Give it to another technician' : 'Technician (keep or change)') : 'Assign technician')}
-                    choose={tr('Choose…')} time={timeMode}
-                    timeLabel={tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : tm.askTime ? 'Arrival time' : tm.begun ? 'New arrival time (empty: only the length changes)' : 'New arrival time (empty keeps the time)')}
-                    min={nowLocal} slots={tm.clientPicks ? [] : slots} hours={b.hours ?? null} lens={lengthList(b.hours, lang)} at={b.starts_at && timeMode !== 'required' ? new Date(b.starts_at).getTime() : null}
-                    button={tr(proposal ? 'Send proposal' : 'Save')}
-                    words={assignWords(tr)} />;
           return (
           <div key={b.id} id={`job-${b.id}`} className="card formcard job-card">
+            <CardSaid text={sp.saved === b.id ? savedSay(b, sp.did, tr, lang) : null} at={now} />
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <span><span className="status">{tr(ended ? 'The day has passed: say how it went' : b.status === 'needs_time' && !b.quote_id ? 'Waiting for the client to pick a time' : STATUS[b.status] ?? b.status)}</span>
                 <h3 style={{ margin: '4px 0' }}><Link href={`/orders/${b.id}`}>{jobName(b, lang, tr('Estimate visit'))}</Link></h3>
-                <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {shownName(b.client?.full_name || b.client_name, tr, 'Client')}{b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
+                <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {shownName(b.client?.full_name || b.client_name, tr, 'Client')}{ph.tel && b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
                 {ph.notes && <span className="mu xs" style={{ display: 'block' }}>“{notesText(ph.notes, tr, lang)}”</span>}
                 {ph.tel && <span className="xs" style={{ display: 'block' }}>{tr('Client phone:')} <a href={`tel:${ph.tel}`}>{ph.text}</a></span>}
                 {b.status === 'requested' && <span className="mu xs" style={{ display: 'block' }}>⏳ {tr('waiting {t}', { t: waitFor(since, tr) })}{b.starts_at && !tm.closed ? ` · ${tr(b.quote_id && b.pro ? 'confirm by {time}' : 'closes at {time}', { time: inlineSlot(new Date(new Date(b.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}` : ''}</span>}</span>
               <span className="sm">{b.pro ? <>{tr('Tech:')} <b>{b.pro.display_name}</b><br /><span className="mu xs">{tr(b.chosen_by === 'client' ? 'Chosen by client: changes need their OK' : 'Assigned by office')}</span>
-                {b.chosen_by === 'office' && ['confirmed', 'needs_time'].includes(b.status) && <><br /><span className="xs">{b.tech_seen_at ? `👁 ${tr('{name} saw it at {time}', { name: b.pro.display_name.split(' ')[0], time: inlineSlot(b.tech_seen_at, tr, lang) })}` : `○ ${tr('{name} has not opened it yet', { name: b.pro.display_name.split(' ')[0] })}`}</span></>}</> : <span className="badge p">{tr("Unassigned")}</span>}</span>
+                {b.chosen_by === 'office' && ['confirmed', 'needs_time'].includes(b.status) && <><br /><span className="xs">{b.tech_seen_at ? `👁 ${tr('{name} saw it at {time}', { name: b.pro.display_name.split(' ')[0], time: inlineSlot(b.tech_seen_at, tr, lang) })}` : `○ ${tr('{name} has not opened it yet', { name: b.pro.display_name.split(' ')[0] })}`}</span></>}{way?.el}</> : <span className="badge p">{tr("Unassigned")}</span>}</span>
             </div>
             {ended && <Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/orders/${b.id}#how`}>{tr('Say how it went')}</Link>}
             {ask.map((r) => <div key={r.id} className="note sm office-ask" style={{ margin: 0 }}>
-              <span>{r.kind === 'cant_make' ? `🙋 ${tr('The technician can’t make it')}` : `🔄 ${tr('The client asks for another technician: your pick applies at once')}`}{r.note ? `: “${r.note}”` : ''} <span className="mu xs">· {inlineSlot(r.created_at, tr, lang)}</span></span>
+              <span>{r.kind === 'cant_make' ? `🙋 ${tr('The technician can’t make it')}` : `🔄 ${tr(under(b) ? 'The client asks for another technician' : 'The client asks for another technician: your pick applies at once')}`}{r.note ? `: “${r.note}”` : ''} <span className="mu xs">· {inlineSlot(r.created_at, tr, lang)}</span></span>
               <span className="chips" style={{ marginTop: 6 }}>
-                <ActionForm action={closeOfficeRequest}><input type="hidden" name="req" value={r.id} /><input type="hidden" name="back" value="/business" /><button className="btn ghost sm">{tr('Keep the technician')}</button></ActionForm>
+                {keep(r, b.pro_id)}
                 <Link className="btn ghost sm" href={`/orders/${r.booking_id}`}>{tr('Open the visit')}</Link>
+                {under(b) && ways(b.pro_id, 'btn ghost sm')?.el}
               </span>
-              <span className="mu xs" style={{ display: 'block' }}>{under(b) ? tr('The technician is already on the way, so the visit cannot go to someone else now. Call them; to cancel the visit, open it.')
+              {/* (a visit the technician set off for keeps its technician: the office calls or writes, or cancels it) */}
+              <span className="mu xs" style={{ display: 'block' }}>{under(b) ? tr(way?.phone ? 'The technician is already on the way, so the visit cannot go to someone else now. Call them; to cancel the visit, open it.'
+                : way?.chat ? 'The technician is already on the way, so the visit cannot go to someone else now. Write to them; to cancel the visit, open it.' : 'The technician is already on the way, so the visit cannot go to someone else now. To cancel the visit, open it.')
                 : tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
             </div>)}
             {b.proposed && !tm.closed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
             {tm.late && <p className="note sm">{tr(b.quote_id && b.pro ? 'Too late to confirm: less than an hour is left. The agreed price stays, and the client picks another time.' : 'Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}
-            {['on_the_way', 'in_progress'].includes(b.status) ? <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.closed && tm.byClient ? null
-              : <details className="bd-change" open={sp.open === b.id || undefined}><summary className={fold ? 'linkbtn sm' : 'btn sm'}>{tr(act)}</summary>{form}</details>}
+            {['on_the_way', 'in_progress'].includes(b.status) ? !ask.length && <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.closed && tm.byClient ? null
+              : <AssignBox b={b} plan={plan} asks={ask} tr={tr} lang={lang} open={sp.open === b.id} summary={fold ? 'linkbtn sm' : 'btn sm'} now={now} />}
             {tm.clientPicks && !['on_the_way', 'in_progress'].includes(b.status) && <span className="mu xs">{tr('The client picks the time and address')}</span>}
-            {b.status === 'requested' && b.pro && !tm.closed && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" /><input type="hidden" name="seen_pro" value={b.pro_id} />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></ActionForm>}
+            {b.status === 'requested' && b.pro && !tm.closed && <Press action={confirmVisit}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="seen_pro" value={b.pro_id} />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></Press>}
           </div>
         ); };
           return <>

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { submitReview } from '@/app/orders/actions';
 import { sendKeeping } from '@/lib/keep-form';
 import { useT } from './I18n';
+import KeepForm, { forgetKept } from './KeepForm';
 import { useAnswer } from './useAnswer';
 
 export const SKILLS = [['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']] as const;
@@ -20,7 +21,7 @@ export function StarRadios({ name, label, initial = 0, small, onPick }: { name: 
       {[1, 2, 3, 4, 5].map((n) => (
         <label key={n} className={(hover || v) >= n ? 'on' : ''} onMouseEnter={() => setHover(n)} title={t(STAR_WORDS[n - 1])}>
           <input type="radio" name={name} value={n} checked={v === n} onChange={() => { setV(n); onPick?.(n); }} aria-label={t(STAR_WORDS[n - 1])} />
-          <span aria-hidden="true">★</span>
+          <span aria-hidden="true">{(hover || v) >= n ? '★' : '☆'}</span>
         </label>
       ))}
     </div>
@@ -44,12 +45,14 @@ export function SkillSelects({ values }: { values?: Partial<Record<(typeof SKILL
  */
 export default function QuickReview({ id, name, office }: { id: string; name: string; office?: string }) {
   const t = useT();
-  const [state, run, pending] = useAnswer(submitReview);
+  const [state, run, pending] = useAnswer(submitReview, undefined, () => forgetKept(`review_${id}`));
   const [n, setN] = useState(0); const [miss, setMiss] = useState(false);
   return (
     <form action={run} className="card quick-review" id="rate" aria-busy={pending}
       onSubmit={(e) => { if (!n) { e.preventDefault(); setMiss(true); return; } sendKeeping(e, run); }}>
-      <input type="hidden" name="id" value={id} />
+      {/* (nothing is typed while it is on its way: those words would go with the ones that were sent) */}
+      <fieldset className="bare" disabled={pending}>
+      <input type="hidden" name="id" value={id} /><KeepForm id={`review_${id}`} />
       <b>★ {t('How was the job with {name}?', { name })}</b>
       <StarRadios name="overall" label={t('Overall rating')} onPick={(v) => { setN(v); setMiss(false); }} />
       {miss ? <span className="err xs" role="alert">{t('Choose a star rating: 1 to 5 stars.')}</span>
@@ -67,6 +70,7 @@ export default function QuickReview({ id, name, office }: { id: string; name: st
         <legend className="sm">{t('Would you hire {name} again? (optional, only NovaFides sees this)', { name })}</legend>
         <label><input type="radio" name="again" value="1" /> {t('Yes')}</label>
         <label><input type="radio" name="again" value="0" /> {t('No')}</label>
+      </fieldset>
       </fieldset>
       {state?.error && <p className="err sm" role="alert">{t(state.error)}</p>}
       <button className="btn sm" style={{ alignSelf: 'flex-start' }} disabled={pending}>{t('Post review')}</button>

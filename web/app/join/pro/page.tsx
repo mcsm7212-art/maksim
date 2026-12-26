@@ -18,18 +18,21 @@ const PARTS = [['jobs', 'Services and your prices', '/account/profile#services',
   ['photos', 'Photos of your work', '/account#work-photos', 'pro_photos'], ['hours', 'Working hours', '/account/work#hours', 'availability_rules']] as const;
 
 export const generateMetadata = () => joinMeta('Create pro profile', '/join/pro');
-export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string; biz?: string; by?: string; lost?: string; joined?: string; team?: string; mate?: string }> }) {
+export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string; biz?: string; by?: string; trade?: string; lost?: string; joined?: string; team?: string; mate?: string }> }) {
   const tr = await getT();
-  const { invite: asked, biz, by, lost, joined, team, mate } = await searchParams;
+  const { invite: asked, biz, by, trade: named, lost, joined, team, mate } = await searchParams;
+  // the form opens without a trade: only the address (?trade=handyman) or the office that invites names one
+  const trade = TRADE_KEYS.find((t) => t === named);
   let uid: string | undefined; let friend: { code: string; name: string } | undefined; // came by a colleague's link (0098)
   let invite: string | undefined;
   let problem: { text: string; company: string; manager?: boolean } | undefined;
   let companyName: string | undefined;
-  let prefill: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean } | undefined;
+  let prefill: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean } | undefined = trade && { trade };
   if (!isLive()) invite = asked;
   else {
     const me = await getMe();
-    if (!me) redirect(`/login?next=${encodeURIComponent(`/join/pro${asked ? `?invite=${asked}` : by ? `?by=${by}` : biz === '1' ? '?biz=1' : ''}`)}`);
+    const query = new URLSearchParams(Object.entries({ ...(asked ? { invite: asked } : by ? { by } : biz === '1' ? { biz } : {}), ...(trade && { trade }) })).toString();
+    if (!me) redirect(`/login?next=${encodeURIComponent(`/join/pro${query && `?${query}`}`)}`);
     if (me.pro && lost) {
       // The profile is made, some of its parts did not reach the database: each one still missing leads to its place.
       const sb = await supabaseServer(), named = PARTS.filter(([k]) => String(lost).split(',').includes(k));
@@ -50,7 +53,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
     if (me.pro) redirect(by ? `/join/by/${encodeURIComponent(by)}` : '/account');
     uid = me.id;
     const from = by ? await proOfLink(by) : null; if (from) friend = { code: by!, name: from.name };
-    if (me.name && !me.name.includes('@')) prefill = { name: me.name }; // the name given when signing in
+    if (me.name && !me.name.includes('@')) prefill = { ...prefill, name: me.name }; // the name given when signing in
     // The form joins a team only with a link that still works for this person; otherwise say why and sign up alone.
     // (a database that does not answer is not a broken link: the technician would sign up alone)
     const st: InviteStatus | null = asked ? read<InviteStatus | null>(await (await supabaseServer()).rpc('invite_status', { invite_code: asked })) ?? { state: 'missing' } : null;

@@ -1,11 +1,15 @@
 'use client';
+import Link from 'next/link';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { UndoBar, useUndo } from './Undo';
 import { sendQuote } from '@/app/orders/actions';
+import { careful } from '@/lib/careful';
 import { newKey, unsent } from '@/lib/drafts';
 import { fingerprint as print } from '@/lib/fingerprint';
+import { intoSight } from '@/lib/in-sight';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
 import { parseMoney, usd, usdShort } from '@/lib/money';
+import { PAGE_STOPPED } from '@/lib/stopped';
 import { dayWords, pacificToday } from '@/lib/time';
 import { lengthChoices, lengthWords } from '@/lib/visit-length';
 import ActionForm from './ActionForm';
@@ -19,8 +23,8 @@ type Opt = { id: string; label: string; name?: string; price?: number | null; li
    *  the job ('': for one or for the whole job, the page cannot tell). null or absent: the price of the whole job. */ unit?: string | null };
 /** An open job with this client. `agreed`: a quote for it was accepted; until then the client's order says the price comes in the quote.
  *  `now`: the quote the next one takes the place of (the newest one accepted or still waiting): the form starts from its lines.
- *  `hours`: how long the visit stands in the calendar (null: nobody said). */
-type Job = Opt & { agreed?: boolean; svc?: string | null; now?: OpenQuote | null; hours?: number | null };
+ *  `hours`: how long the visit stands in the calendar (null: nobody said). `fee`: the visit fee the client read when asking for it. */
+type Job = Opt & { agreed?: boolean; svc?: string | null; now?: OpenQuote | null; hours?: number | null; fee?: number | null };
 /** An open quote for a new job in this chat: a new one either replaces it ("new version") or is another job. */
 export type OpenQuote = { id: string; /** 'sent' = waits for the client's answer, 'accepted' */ status?: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null; hours?: number | null; duration?: string | null; validUntil?: string | null };
 /** `hrs`: the length chosen (0104); `duration`: the words of a quote or a draft from before it, only shown beside the choice. */
@@ -392,6 +396,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   const noName = lines.map((l, i) => !badAmt[i] && vals[i] > 0 && !l.label.trim());
   const [title, setTitle] = useState('');
   const [ex, setEx] = useState<Extra>(NONE);
+  const foot = useRef<HTMLDivElement>(null); const [stopped, setStopped] = useState(false); // (its answer to "Send quote": new quotes of this pro do not go out)
   const [swap, setSwap] = useState(''); // the quote chosen while the form kept the pro's own lines (pickReplace; kept in the draft)
   // what the last chosen quote wrote into the form, kept in the draft: switching compares with it even when that quote has
   // left the chat's open quotes meanwhile (declined, answered, replaced: Codex Part 6 review 30)
@@ -422,7 +427,12 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   // (the choice "a new version or another job" is not part of it: the same quote sent again goes with its first send's key
   // whichever the pro chose, and the database gives back the quote of the send that arrived first, never a second one:
   // Codex Part 6 review 38)
-  const formIs = (d: QDraft) => JSON.stringify([d.title ?? '', (d.lines ?? []).map((l) => [l.kind, l.label, l.amt]), { ...NONE, ...d.ex, replace: '' }]);
+  // It is read as the server reads it (sendQuote): "1,200" and "$1,200" are one sum, and a line with neither words nor a sum is none. The
+  // same quote written in two ways in two tabs is one quote as well.
+  const plain = (x?: string) => String(x ?? '').replace(/\r\n?/g, '\n').trim();
+  const sumOf = (x?: string) => { const n = parseMoney(x ?? ''); return Number.isNaN(n) ? plain(x) : n; };
+  const formIs = (d: QDraft) => JSON.stringify([plain(d.title), (d.lines ?? []).map((l) => [l.kind, plain(l.label), sumOf(l.amt)]).filter(([, label, sum]) => label || sum),
+    Object.fromEntries(Object.entries({ ...NONE, ...d.ex, replace: '' }).map(([k, v]) => [k, plain(v)]))]);
   // this page's last send that did not come back as sent, with the form it sent (Codex Part 6 review 32)
   const lastSend = useRef<{ s: Sending; form: string } | null>(null);
   // A send still on its way when the page was reloaded can arrive after this page was drawn. For 2 minutes after the
@@ -568,15 +578,19 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
     // newer draft another tab wrote meanwhile stays as it is, and the answer to this send does not remove it (Codex Part 6
     // reviews 30 and 31).
     if (cur == null || cur === mine.current || same) try { keepDraft({ title, lines, ex, ...(swap ? { swap } : {}), ...(base ? { base } : {}), sending: s }); } catch { /* storage off */ }
-    const r: Awaited<ReturnType<typeof sendQuote>> = await sendQuote(p, f).catch(() => ({ error: 'Could not send. Please try again.' }));
-    if (flying.current === id) flying.current = null;
+    // (no answer: nobody knows whether it went out, and the form says so (LOST). Signed out by now: the sign-in opens, the draft stays)
+    const r = await careful(sendQuote)(p, f).finally(() => { if (flying.current === id) flying.current = null; });
     // (an ok answer: this page shows "Quote sent." in the form, so its quote coming into the chat does not close the form,
     // also when it sent a restored draft with the mark of a send still on its way: that wait is over (Codex Part 6 review 40))
     if (r?.ok) { lastSend.current = null; if (pending.current?.s.id === id) pending.current = null; seen.current.add(id); try { dropDraft(id); } catch { /* storage off */ } }
     // Any other answer keeps the key, here and in the draft's mark (until the form changes, for 2 minutes after the send):
     // the quote may have been made all the same (an answer lost on the way back, or between the site and the database),
     // and sending this same form again then gets that quote back instead of a second one (Codex Part 6 review 32).
-    return r;
+    // NovaFides stopped this page: said beside the button with the way to the reason, not by the form's own line.
+    const no = r?.error === PAGE_STOPPED; setStopped(no);
+    // (the writing box of the chat lies over the foot of the form, and the answer comes up there)
+    if (r?.error) for (const ms of [150, 700]) setTimeout(() => intoSight([...(foot.current?.closest('form')?.querySelectorAll('[role=alert]') ?? [])].pop()), ms);
+    return no ? undefined : r;
   };
   // Choosing a service from my price list writes the job name and my price into the quote; both stay editable.
   const fromPrice = (id: string) => { const sv = services.find((x) => x.id === id); if (!sv) return;
@@ -765,6 +779,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
         {total > 0 && total < agreed && <b> {t('Your total is lower than the agreed price.')}</b>}</div>}
       {materials > 0 && <span className="mu xs">{t('The client reads this as the price before sales tax. Tax on materials, if you charge it, has its own field on the bill.')}</span>}
       {taxOver && <div className="note law xs">⚖ {t('With sales tax on the materials the bill can reach $1,000. Without a CSLB license the bill has to stay under $1,000 with the tax too.')}</div>}
+      {forJob?.fee ? <span className="mu xs">{t('The client saw a visit fee of {fee} when asking. Say in “What is included” whether it is part of this price.', { fee: usdShort(forJob.fee) })}</span> : null}
       <textarea className="inp" name="includes" {...x('includes')} maxLength={1000} placeholder={t('What is included (e.g. parts, cleanup, 1-year warranty on labor)')} />
       <textarea className="inp" name="notes" {...x('notes')} maxLength={1000} placeholder={t('What may need a separate agreement (e.g. if the valve body is damaged)')} />
       <label className="f sm">{t('About how long the job takes')}
@@ -791,7 +806,8 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       {total > 500 && <div className="canote">⚖ {CA_PRO_NOTE[lang] ?? CA_PRO_NOTE.en}</div>}
       <Disclaimer style={{ margin: 0 }} />
       {(why || todo) && <span className={why ? 'err xs' : 'mu xs'} role="status">{t(why || todo)}</span>}
-      <div className="chips"><button className="btn sm" disabled={blocked}>{t('Send quote')}</button><button type="button" className="btn ghost sm" onClick={() => { sent(); setOpen(false); }}>{t('Cancel')}</button></div>
+      <div className="chips" ref={foot}><button className="btn sm" disabled={blocked}>{t('Send quote')}</button><button type="button" className="btn ghost sm" onClick={() => { sent(); setOpen(false); }}>{t('Cancel')}</button></div>
+      {stopped && <div className="err sm" role="alert">{t(PAGE_STOPPED)} <Link className="tap" href="/account/profile">{t('My profile')} →</Link></div>}
     </ActionForm>
   );
 }

@@ -639,7 +639,8 @@ language sql immutable set search_path = public as $$
                 '/account/profile#license', '/account/work#links', '/rules#limits')
     or link like '/admin#%' or link like '/account/projects#p-%' or link like '/pro/%#nf-team' or link like '/company/%#nf-team' or link like '/pro/%#checked'
     or (link = '/account' and public.note_kind(link, body) is null)
-    or link like '/friends?tab=friends%' or public.note_kind(link, body) = 'newpros' or body = 'New booking request.', false);
+    or link like '/friends?tab=friends%' or public.note_kind(link, body) = 'newpros' or body = 'New booking request.'
+    or (body like 'NovaFides writes to you: %' and link in ('/account/profile#checks', '/business/profile', '/account/notifications')), false); -- (admin_write below)
 $$;
 revoke all on function public.note_emailable(text, text) from public, anon, authenticated;
 
@@ -780,3 +781,54 @@ end;
 $$;
 revoke all on function public.links_answer(uuid, jsonb, boolean) from public, anon;
 grant execute on function public.links_answer(uuid, jsonb, boolean) to authenticated;
+
+-- The administrator writes to one person -------------------------------------------------------------------------------------------------------
+-- The page of a new pro says that NovaFides writes by email how to show the ID, and the administrator had no way to do it: no address, no button.
+-- The words go as a note and by email, and stand in the journal; the address and the phone are for who has to reach the person. `company`: they
+-- are about the company of this owner, who may be a pro as well: then its page is named, and the note leads there. An account that is being
+-- closed at this moment is held: it is gone, or the words were there before (the journal said "sent" about a note nobody got).
+drop function if exists public.admin_write(uuid, text);
+create or replace function public.admin_write(who uuid, words text, company boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare t text := left(btrim(regexp_replace(coalesce(words, ''), '[[:space:]]+', ' ', 'g')), 1000); co text; pro boolean;
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  if char_length(t) < 5 then raise exception 'message: say what'; end if;
+  perform public.hold_accounts(array[who]);
+  if who is null or who = auth.uid() or not exists (select 1 from public.profiles where id = who) or public.account_closed(who) then raise exception 'message: not found'; end if;
+  pro := exists (select 1 from public.pros where id = who);
+  if company or not pro then co := (select k.name from public.companies k where k.owner_id = who limit 1); end if;
+  perform public.notify(who, 'NovaFides writes to you: ' || t, case when co is not null then '/business/profile' when pro then '/account/profile#checks' else '/account/notifications' end);
+  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'Message sent', left(coalesce(co, public.public_name(who)), 200), t);
+end;
+$$;
+revoke all on function public.admin_write(uuid, text, boolean) from public, anon;
+grant execute on function public.admin_write(uuid, text, boolean) to authenticated;
+
+-- A warning goes the same way (0103), and only to somebody who can read it: one to a closed account said "sent" and nobody heard it.
+create or replace function public.admin_warn(uid uuid, why text) returns void
+language plpgsql security definer set search_path = public as $$
+declare t text := left(rtrim(btrim(coalesce(why, '')), '. '), 500);
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  if char_length(t) < 5 then raise exception 'warning: say why'; end if;
+  perform public.hold_accounts(array[uid]); -- (as in admin_write)
+  if not exists (select 1 from public.profiles where id = uid) or public.account_closed(uid) then raise exception 'warning: not found'; end if;
+  perform public.notify(uid, format('A warning from NovaFides: %s.', t), '/rules#limits');
+  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'Warning sent', left(public.public_name(uid), 200), t);
+end;
+$$;
+revoke all on function public.admin_warn(uuid, text) from public, anon;
+grant execute on function public.admin_warn(uuid, text) to authenticated;
+
+create or replace function public.admin_contact(who uuid) returns table (email text, phone text)
+language plpgsql stable security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  return query select u.email::text, coalesce((select nullif(btrim(p.phone), '') from public.profiles p where p.id = who), (select nullif(btrim(p.public_phone), '') from public.pros p where p.id = who),
+      (select nullif(btrim(p.phone), '') from public.pro_client_phone p where p.pro_id = who))
+    from auth.users u where u.id = who and not public.account_closed(who);
+end;
+$$;
+revoke all on function public.admin_contact(uuid) from public, anon;
+grant execute on function public.admin_contact(uuid) to authenticated;

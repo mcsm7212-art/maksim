@@ -81,7 +81,8 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   // through. Only what was changed here is written, so a page left open elsewhere never puts older prices or hours back.
   const [known, setKnown] = useState(initial?.known); const sent = useRef<Known | null>(null);
   useEffect(() => { const k = sent.current; if (state?.saved && k) { sent.current = null; setKnown((c) => (c ? { ...k, text: { ...c.text, ...k.text } } : c)); } }, [state]);
-  const [trade, setTrade] = useState<Trade>(initial?.trade ?? (prefill?.trade as Trade | undefined) ?? 'plumbing');
+  // Empty until the pro chooses it: a trade nobody looked at made a handyman a plumber, and only the team can change it later.
+  const [trade, setTrade] = useState<Trade | ''>(initial?.trade ?? (prefill?.trade as Trade | undefined) ?? '');
   // The pro's own trade (not one of the four): only this pro sees it; its jobs are made in "Your jobs and prices".
   const [ownTrade, setOwnTrade] = useState<string | null>(initial?.customTrade ?? null);
   const OWN_KEY = 'nf_draft_pro-new_trade';
@@ -93,8 +94,10 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
     } catch { /* storage off */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const addOwnTrade = (n: string) => { setOwnTrade(n); setTrade('other'); try { unsent.setItem(OWN_KEY, n); } catch { /* storage off */ } };
-  const dropOwnTrade = () => { setOwnTrade(null); if (trade === 'other') setTrade('plumbing'); try { unsent.removeItem(OWN_KEY); } catch { /* storage off */ } };
+  // (a trade added or taken away changes no field the draft listens to: once it is on the screen, the form says so itself)
+  const formRef = useRef<HTMLFormElement>(null); const tell = () => setTimeout(() => formRef.current?.dispatchEvent(new Event('change')), 0);
+  const addOwnTrade = (n: string) => { setOwnTrade(n); setTrade('other'); try { unsent.setItem(OWN_KEY, n); } catch { /* storage off */ } tell(); };
+  const dropOwnTrade = () => { setOwnTrade(null); if (trade === 'other') setTrade(''); try { unsent.removeItem(OWN_KEY); } catch { /* storage off */ } tell(); };
   const [uniform, setUniform] = useState(initial?.uniform ?? NO_UNIFORM);
   const [name, setName] = useState(initial?.name ?? prefill?.name ?? '');
   const [biz, setBiz] = useState(initial?.businessName ?? '');
@@ -112,8 +115,9 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   // Compare the typed number with the CSLB list while the pro types (a hint; the admin still checks).
   const [licAuto, setLicAuto] = useState<CslbAuto>(null); const [checkedFor, setCheckedFor] = useState('');
   const [review, setReview] = useState(true); // send the number to the admin when the automatic check did not confirm it
-  // A handyman takes jobs under $1,000 without a permit, which need no license: there is no field for a number.
-  const licDigits = trade === 'handyman' ? '' : licText.replace(/\D/g, ''); const licValid = /^\d{5,8}$/.test(licDigits);
+  // A handyman takes jobs under $1,000 without a permit, which need no license: there is no field for a number. Nor is there one
+  // before the trade is chosen: the class of the license depends on it.
+  const licDigits = !trade || trade === 'handyman' ? '' : licText.replace(/\D/g, ''); const licValid = /^\d{5,8}$/.test(licDigits);
   // "checking" until the answer for exactly this number (and trade) has come back: no flash of a result in between
   const checking = licValid && !edit && !invite && checkedFor !== `${licDigits}/${trade}`;
   useEffect(() => {
@@ -149,7 +153,6 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   const [figure, setFigure] = useState<string | null>(I?.figure ?? null);
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [flipBusy, setFlipBusy] = useState(false);
-  const formRef = useRef<HTMLFormElement>(null);
   const mirrorFig = useRef<(() => Promise<void>) | null>(null);
   // One preview tag per skill as the page will show it: an unchanged field is the saved list as it is (a saved skill may
   // hold a comma; the page shows all of them), typed text split at commas, as the server saves it.
@@ -172,7 +175,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
     // The marks at the top of the page: those of the saved profile, or those a new one gets (a technician's page shows the
     // company's license, which this form does not know).
     const marks = I?.marks ?? { unchecked: true, license: null, state: licWait ? 'pending' as const : 'none' as const, company: false };
-    setPreview({ marks: { ...marks, hideLicense: Boolean(invite) }, reviews: I?.reviews, minJob: I?.minJob, tripFee: I?.tripFee ?? null, jobsDone: I?.jobsDone, name: v('name'), company: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : undefined, businessName: !invite && !initial?.inCompany && (canClaim || !claimsLicense(v('business_name'))) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
+    setPreview({ marks: { ...marks, hideLicense: Boolean(invite) }, reviews: I?.reviews, minJob: I?.minJob, tripFee: I?.tripFee ?? null, jobsDone: I?.jobsDone, name: v('name'), company: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : undefined, businessName: !invite && !initial?.inCompany && (canClaim || !claimsLicense(v('business_name'))) ? v('business_name').trim() : '', trade: trade || 'other', customTrade: !trade ? tt('Your trade') : ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
   }
   // What still stops "Create my profile": shown when the pointer is over the disabled button.
   const [missing, setMissing] = useState<string[]>([]); const [tap, setTap] = useState(false);
@@ -184,6 +187,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
     const f = formRef.current; if (!f) return;
     const m: string[] = [];
     if ((f.querySelector<HTMLInputElement>('input[name=name]')?.value.trim().length ?? 0) < 3) m.push('Your name (at least 3 letters)');
+    if (!trade) m.push('Choose your trade');
     if (f.querySelector('.sv-row.lic input[type=checkbox]:checked')) m.push(trade === 'handyman' ? 'Jobs marked red need a CSLB license: untick them or lower the price' : 'Jobs marked red need a CSLB license: untick them, lower the price, or add your license number');
     // an own job that cannot be saved as it is: its name is too short or stands in the list already, or it needs a license (said under the job too)
     for (const e of new Set([...f.querySelectorAll<HTMLElement>('.cs-row[data-bad]')].flatMap((x) => x.dataset.bad!.split('\n')))) m.push(e);
@@ -240,7 +244,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
       {friend && !edit && <div className="note"><b>{tt('{name} invited you.', { name: friend.name })}</b><label className="chk" style={{ marginTop: 6 }}><input type="checkbox" name="by" value={friend.code} defaultChecked /> {tt('Be friends with {name} when my profile is checked', { name: friend.name.split(' ')[0] })}</label></div>}
       {oneBusiness && !invite && !edit && <div className="note">{tt('One-person business without a CSLB license: fill in your name as clients see it, then your business name. You do every job yourself: under $1,000 in total and without a permit.')}</div>}
       {companyName && <div className="note">{tt("You are joining")} <b>{companyName}</b> {tt("as a technician.")}{prefill?.name ? ` ${tt("The office filled in the basics: check them, add your real photo and your services.")}` : ""}</div>}
-      <div className="card formcard" data-step={tt('About you')} style={{ scrollMarginTop: 150 }}>
+      <div className="card formcard" data-step={tt('About you')} data-filled={trade ? undefined : 'no'} style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt("About you")}</h2>
         <span className="mu xs">✎ {tt("Write your profile in English: most clients in the Bay Area read English.")}</span>
         {!edit && <div className="note xs">⏱ {tt('To create the profile you only need your name and trade. Photo, services, prices, map and work photos can be added now or later in your account.')}</div>}
@@ -248,9 +252,9 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
           <label className="f">{tt("Name clients see")}<span className="fieldwrap"><input className="inp" name="name" required maxLength={60} defaultValue={name} onInput={(e) => setName(e.currentTarget.value)} placeholder="Mike Reyes" autoComplete="name" /></span>{claimName && <span className="err xs" role="alert">{tt(NAME_CLAIM_ERROR)}</span>}{I?.idChecked && <span className="mu xs">{tt(ID_FITS)}</span>}</label>
           {!invite && !I?.inCompany && <label className="f"><span>{tt('Business name')} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="business_name" maxLength={60} defaultValue={biz} onInput={(e) => setBiz(e.currentTarget.value)} placeholder="Bay Handy Services" autoComplete="organization" /><ClearBtn /></span>
             {claimBiz ? <span className="err xs" role="alert">{tt(CLAIM_ERROR)}</span> : bizHidden ? <span className="err xs" role="status">{tt('Clients do not see this business name now: it says “licensed” or “contractor”, and NovaFides has no checked license for you at the moment. Change the name, or have your license checked again.')}</span> : <span className="mu xs">{tt('If you work under a business name, clients see it on your page instead of “Independent”.')}</span>}</label>}
-          <div className="f" style={{ gridColumn: '1/-1' }} role="radiogroup" aria-label={tt("Trade")}><span className="mu" style={{ display: 'block', fontSize: 13, marginBottom: 6 }}>{tt("Trade")}</span>
+          <div className="f" id="trade" style={{ gridColumn: '1/-1', scrollMarginTop: 150 }} role="radiogroup" aria-label={tt("Trade")}><span className={trade ? 'mu' : undefined} style={{ display: 'block', fontSize: 13, fontWeight: trade ? undefined : 600, marginBottom: 6 }}>{tt(trade ? 'Trade' : 'Choose your trade')}</span>
             <div className="trade-pick">{TRADE_KEYS.map((t) => (
-              <label key={t}><input type="radio" name="trade" value={t} checked={trade === t} disabled={edit && trade !== t} onChange={() => setTrade(t)} />
+              <label key={t}><input type="radio" name="trade" value={t} required={!edit} checked={trade === t} disabled={edit && trade !== t} onChange={() => setTrade(t)} />
                 <Icon name={TRADES[t].icon} size={18} /> {tt(TRADES[t].name)}</label>))}
               {ownTrade && <label className="own-trade"><input type="radio" name="trade" value="other" checked={trade === 'other'} disabled={edit && trade !== 'other'} onChange={() => setTrade('other')} />
                 <Icon name="tool" size={18} /> {ownTrade}
@@ -261,7 +265,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
             {edit && <span className="mu xs" style={{ display: 'block', marginTop: 6 }}>{tt('The trade cannot be changed here: a new trade needs a new check. If it is wrong, write to support@novafides.pro.')}</span>}
             {!edit && <TradeRequest onAdd={addOwnTrade} current={ownTrade} />}
           </div>
-          {!invite && !edit && trade !== 'handyman' && <label className="f"><span>{tt('CSLB license number')}{TRADES[trade].license ? ` (${TRADES[trade].license})` : ''} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="license" defaultValue={licText} onInput={(e) => setLicText((e.target as HTMLInputElement).value)} inputMode="numeric" placeholder="1234567" /><ClearBtn /></span>
+          {!invite && !edit && trade && trade !== 'handyman' && <label className="f"><span>{tt('CSLB license number')}{TRADES[trade].license ? ` (${TRADES[trade].license})` : ''} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="license" defaultValue={licText} onInput={(e) => setLicText((e.target as HTMLInputElement).value)} inputMode="numeric" placeholder="1234567" /><ClearBtn /></span>
             {checking && <span className="cslb-mark grey"><i className="spin" aria-hidden /> {tt('Checking the number in the CSLB list…')}</span>}
             {licValid && found && found.result !== 'no_list' && <CslbMark a={found} proName={name} />}
             {licValid && autoOk && <span className="xs">{tt('The admin will only compare the name on the license with your ID.')}</span>}
@@ -290,7 +294,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
         {trade === 'handyman' && <span className="mu xs">{tt('Handyman work: jobs under $1,000 total (labor and materials), with no permit, working alone. Bigger jobs need a CSLB license.')}</span>}
       </div>
 
-      <div className="card formcard" data-step={tt('Photo and page color')} data-filled={photo || figure ? 'yes' : 'no'} style={{ scrollMarginTop: 150 }}>
+      <div id="photo" className="card formcard" data-step={tt('Photo and page color')} data-filled={photo || figure ? 'yes' : 'no'} style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt("Photo and page color")}</h2>
         {I?.idChecked && <span className="mu xs">{tt(ID_FITS)}</span>}
         <FigureField name={name} initialFigure={I?.figure ?? null} initialPhoto={I?.photo ?? null} accent={accent} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_photo`}
@@ -320,9 +324,10 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
 
       <div className="card formcard" id="services" data-step={tt('Services and your prices')} data-counts="input[name^=svc_], input[name=custom_name]" style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt("Services and your prices")}</h2>
-        {trade !== 'other' && <span className="mu xs">{tt('Leave it empty and clients see “Price on request”. With a price you also appear in “Lowest price”.')} {tt('“Avg” is the usual Bay Area price: a hint for you, never shown as your price. “Recommended” is 5% under it, for new pros until they have reviews.')}</span>}
+        {!trade && <span className="mu sm">{tt('First choose your trade: its list of jobs shows up here.')} <a href="#trade">{tt('Choose your trade')} ↑</a></span>}
+        {trade && trade !== 'other' && <span className="mu xs">{tt('Leave it empty and clients see “Price on request”. With a price you also appear in “Lowest price”.')} {tt('“Avg” is the usual Bay Area price: a hint for you, never shown as your price. “Recommended” is 5% under it, for new pros until they have reviews.')}</span>}
         {licWait && <div className="note xs lic-note wait">{waitSays('all')}</div>}
-        {!licensed && !licWait && <div className="note xs lic-note">🔒 {tt(trade === 'handyman' ? 'Jobs marked red need a CSLB license: your price is $1,000 or more (with materials), or the job needs a permit. Lower the price or choose only the other jobs.' : 'Jobs marked red need a CSLB license: your price is $1,000 or more (with materials), or the job needs a permit. Add your license number above, lower the price, or choose only the other jobs.')}</div>}
+        {trade && !licensed && !licWait && <div className="note xs lic-note">🔒 {tt(trade === 'handyman' ? 'Jobs marked red need a CSLB license: your price is $1,000 or more (with materials), or the job needs a permit. Lower the price or choose only the other jobs.' : 'Jobs marked red need a CSLB license: your price is $1,000 or more (with materials), or the job needs a permit. Add your license number above, lower the price, or choose only the other jobs.')}</div>}
         {groups.map(([g, list]) => (
           // "Select all" sits beside the group heading, not inside it (a control inside the heading's tap area confuses screen readers)
           <div key={g} className="grp-wrap"><GroupAll name={groupName(list[0], lang)} />
@@ -340,7 +345,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
             ))}
           </details></div>
         ))}
-        <CustomServices key={trade === 'other' ? 'own' : 'std'} grouped={trade === 'other'} initial={I?.custom ?? []} licensed={licensed || licWait} waiting={waitSays('one')} noLicense={trade === 'handyman'} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_custom`} saved={state?.saved ? state : undefined} />
+        {trade && <CustomServices key={trade === 'other' ? 'own' : 'std'} grouped={trade === 'other'} initial={I?.custom ?? []} licensed={licensed || licWait} waiting={waitSays('one')} noLicense={trade === 'handyman'} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_custom`} saved={state?.saved ? state : undefined} />}
       </div>
 
       <div className="card formcard" data-step={tt('Working hours')} style={{ scrollMarginTop: 150 }}>

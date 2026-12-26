@@ -17,6 +17,7 @@ import { weekFromRows } from '@/lib/week-hours';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { leaveTeam } from '@/app/business/actions';
+import Wrote from './Wrote';
 
 export const generateMetadata = titled('Edit profile');
 export default async function EditProfile({ searchParams }: { searchParams: Promise<{ left?: string; error?: string }> }) {
@@ -75,6 +76,8 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
         );
       })()}
       {p.status === 'suspended' && <div style={{ marginBottom: 12 }}><AskCheck kind="pro" id={me.id} tr={tr} lang={lang} number={p.license_no} here noNumber={noNumber} /></div>}
+      {/* a message of the administrator leads here (admin_write) */}
+      <div id="checks" style={{ scrollMarginTop: 90 }}><Wrote me={me.id} /></div>
       {/* notes and links about the license lead here: everybody finds the words that are true for them */}
       <div id="license" style={{ scrollMarginTop: 90 }}>{noNumber
         ? <div className={`card formcard lic-box ${lic.state}`} style={{ marginBottom: 12 }}>

@@ -7,8 +7,10 @@ import { overdueDays } from './invoices';
 import { lastAsked } from './asked-at';
 import { proPrice, quoteWaits } from './order-price';
 import { requestClosing, visitUnclosed } from './orders';
+import { proOrders, reportsToAnswer } from './order-count';
 import { dayOfVisit, visitDays } from './office-free';
 import { extra, read } from './read';
+import { visitEndMs } from './visit-length';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
@@ -23,7 +25,7 @@ export type TodayJob = { id: string; service_id: string | null; status: string; 
   /** the chat of the accepted quote, and since when the client has it */
   chat: string | null; agreed_at: string | null;
   /** a request: when the pro was last asked for an answer (sent, moved by the client, or its time picked) */
-  asked_at?: string };
+  asked_at?: string; /** a request whose time is taken in the pro's own calendar */ busy?: boolean };
 /** A visit kept on the pro's phone for Today with no signal (lib/today-offline.ts), with the client's notes. */
 export type KeptJob = { id: string; service_id: string | null; status: string; starts_at: string | null; hours?: number | null; address: string | null; notes: string | null;
   title: string | null; client: string | null };
@@ -96,16 +98,16 @@ export async function proToday(uid: string) {
   const day2End = atPacific(n.y, n.m, n.d + 2, 0).getTime();
   const today = pacificToday();
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
-  const [opened, waiting, quoted, billed, rated, finished, summed, own, { data: kept, error: keptErr }, shared] = await Promise.all([
+  const [opened, waiting, quoted, billed, rated, finished, summed, own, { data: kept, error: keptErr }, shared, reports] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started), agreed prices without a time.
     sb.from('bookings').select('id, pro_id, service_id, own_job, status, starts_at, hours, created_at, address, price_estimate, price_usual, price_whole, price_by, quote_id, ref_photo_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title, conversation_id, decided_at), photo:pro_photos!bookings_ref_photo_id_fkey(title, price), quotes!quotes_booking_id_fkey(status, valid_until)')
       .eq('pro_id', uid).in('status', ['needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
     waitingChats(),
     // Quotes the client has not answered yet (a quote past its "valid until" day can no longer be accepted).
     sb.from('quotes').select('id, conversation_id, title, total, created_at, valid_until').eq('pro_id', uid).eq('status', 'sent').order('created_at').limit(50),
-    // The pro's own unpaid invoices (a company's are the office's to follow).
+    // The pro's own unpaid invoices (a company's are the office's to follow; a bill of $0 asks for nothing).
     sb.from('invoices').select('id, number, total, status, booking_id, issued_at, due_days, client_paid_at, reminders, reminded_at, auto_remind, client_name, client:profiles!invoices_client_id_fkey(full_name)')
-      .eq('pro_id', uid).is('company_id', null).eq('status', 'sent').order('issued_at').limit(1000),
+      .eq('pro_id', uid).is('company_id', null).eq('status', 'sent').gt('total', 0).order('issued_at').limit(1000),
     // Reviews with no reply yet (the reviews the pro can see are the ones they can answer): filtered in the query, so
     // many answered reviews never push a new one out of the list.
     sb.from('reviews').select('id, overall, author_name, created_at, hidden, review_replies(review_id)').eq('pro_id', uid).eq('hidden', false).is('review_replies', null).order('created_at').limit(50),
@@ -126,6 +128,8 @@ export async function proToday(uid: string) {
       .order('starts_at', { ascending: true, nullsFirst: false }).limit(40),
     // projects of past clients that name this pro and wait for a yes or a no (/account/projects)
     sb.from('client_projects').select('id, author_name, created_at').eq('pro_id', uid).eq('status', 'pending').order('created_at').limit(50),
+    // problems that clients reported on my jobs: my answer has 48 hours (/rules)
+    reportsToAnswer(uid, proOrders(uid)),
   ]);
   // a database that does not answer never looks like a free day, “nothing owed”, “none marked paid” or “Nothing waits for you”
   const open = read<any[] | null>(opened), invs = read<any[] | null>(billed), quotes = read<any[] | null>(quoted), revs = read<any[] | null>(rated), done = read<any[] | null>(finished),
@@ -151,7 +155,12 @@ export async function proToday(uid: string) {
   // the Requests tab does not count it either.
   const toConfirm = jobs.filter((j) => j.status === 'requested' && !requestClosing(j));
   const askedAt = await lastAsked(sb, toConfirm.map((j) => j.id));
-  const requests = toConfirm.map((j) => ({ ...j, asked_at: askedAt.get(j.id) ?? j.created_at })).sort((a, b) => at(a) - at(b));
+  // A time taken in the pro's own calendar meets a request: said before the yes.
+  const timed = toConfirm.filter((j) => j.starts_at), end = (j: TodayJob) => visitEndMs(j.starts_at!, j.hours);
+  const taken = timed.length ? read<{ starts_at: string; ends_at: string }[] | null>(await sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', uid).eq('from_invite', false)
+    .lt('starts_at', new Date(Math.max(...timed.map(end))).toISOString()).gt('ends_at', new Date(Math.min(...timed.map(at))).toISOString()).order('starts_at').limit(1000)) ?? [] : [];
+  const busy = (j: TodayJob) => Boolean(j.starts_at) && taken.some((t) => new Date(t.starts_at).getTime() < end(j) && new Date(t.ends_at).getTime() > at(j));
+  const requests = toConfirm.map((j) => ({ ...j, asked_at: askedAt.get(j.id) ?? j.created_at, busy: busy(j) })).sort((a, b) => at(a) - at(b));
   const money = ((invs ?? []) as any[]).map((v) => ({ ...v, client: v.client?.full_name || v.client_name || null, total: Number(v.total), late: overdueDays(v, today) }));
   const sum = (xs: { total: number | string }[]) => Math.round(xs.reduce((n, v) => n + Number(v.total) * 100, 0)) / 100;
   const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; late?: number | string; late_n?: number; paid7: number | string; paid7_n: number }) : null;
@@ -169,6 +178,7 @@ export async function proToday(uid: string) {
     next: later[0] ?? null,
     openCount: jobs.length,
     requests,
+    reports,
     waiting: waiting.map((w) => ({ ...w, ask: asks.get(w.conversation_id) ?? null })),
     /** agreed prices that wait for the client to pick a time, the oldest first */
     toPick: jobs.filter((j) => j.status === 'needs_time').sort((a, b) => String(a.agreed_at ?? a.created_at).localeCompare(String(b.agreed_at ?? b.created_at))),

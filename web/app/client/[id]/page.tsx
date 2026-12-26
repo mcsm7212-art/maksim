@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import Ago from '@/components/Ago';
 import BlockPerson from '@/components/BlockPerson';
-import ConfirmStep from '@/components/ConfirmStep';
+import { PressStep } from '@/components/Press';
 import MoreLink from '@/components/MoreLink';
 import ProjectCard from '@/components/ProjectCard';
 import { getMe } from '@/lib/auth';
@@ -36,7 +36,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const notes = mine ? await notesTo(sb, id, page) : [], all = mine ? await projectIds({ clientId: id }) : [];
   // A pro has a page of their own. What they shared before, as a client, stays here for themselves: nowhere else can they delete it.
   if (c.is_pro && !all.length) { const p = read(await sb.from('pros').select('slug').eq('id', id).maybeSingle()); if (p?.slug) { await notesSeen(sb, page, notes); redirect(`/${p.slug}`); } }
-  const Gone = ({ id: pid }: { id: string }) => <div><ConfirmStep act={deleteProject} fields={{ id: pid }} label={tr('Delete')} ask={tr('Delete this project?')} note={tr('Its photos go too. This cannot be undone.')} yes={tr('Yes, delete')} className="linkbtn xs" /></div>;
+  const Gone = ({ id: pid }: { id: string }) => <div><PressStep act={deleteProject} fields={{ id: pid }} label={tr('Delete')} ask={tr('Delete this project?')} note={tr('Its photos go too. This cannot be undone.')} yes={tr('Yes, delete')} className="linkbtn xs" /></div>;
   const [n, w, d] = [sp.n, sp.w, sp.d].map((x) => Math.max(FIRST, howMany(x)));
   const list = async (many: number, status?: string) => cut(await listProjects({ clientId: id, status, limit: many + 1, own: mine }), many), none = { list: [], more: false };
   const [shown, waits, refused, want, qs, block] = await Promise.all([

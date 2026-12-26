@@ -2,6 +2,7 @@
 import { createContext, startTransition, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useT } from './I18n';
+import { keepPress, sendLeft } from '@/lib/pressed';
 
 const WAIT_S = 6;
 const Ctx = createContext<() => void>(() => {});
@@ -10,7 +11,7 @@ const Ctx = createContext<() => void>(() => {});
  * A delete with a few seconds to change one's mind: the row hides at once and "Undo" brings it back; only then is the
  * delete sent. Leaving the page meanwhile sends it right away. `run` is a server action bound to the item; `leave` is an
  * address that does the same for a page that is closing: the browser cuts off an action that starts then, and several
- * wait for one another, while a beacon outlives the page.
+ * wait for one another, while a beacon outlives the page. It is written down too: the next page sends it once more (lib/pressed.ts).
  */
 export default function DeleteLater({ run, leave, done, children }: { run: () => Promise<{ error?: string } | void>; leave?: string; done: string; children: React.ReactNode }) {
   const t = useT(); const router = useRouter(); const id = useId();
@@ -37,11 +38,12 @@ export default function DeleteLater({ run, leave, done, children }: { run: () =>
     let sent = false;
     const now = () => {
       if (phaseRef.current !== 'wait') return;
-      if (!leave || !navigator.sendBeacon?.(leave)) { void send(); return; }
+      const kept = leave && keepPress({ photo: leave });
+      if (!leave || (!navigator.sendBeacon?.(leave) && !kept)) { void send(); return; }
       sent = true; phaseRef.current = 'send'; setPhase('send');
     };
-    // Back on the page after a beacon: the list is read again, so the row is gone, or it shows again if the delete did not get through.
-    const again = () => { if (sent) { sent = false; startTransition(() => { router.refresh(); setPhase('shown'); }); } };
+    // Back on the page after a beacon: what did not get through goes out now, and the list is read again.
+    const again = () => { if (sent) { sent = false; void sendLeft().then(() => startTransition(() => { router.refresh(); setPhase('shown'); })); } };
     const seen = () => { if (document.visibilityState === 'hidden') now(); else again(); };
     window.addEventListener('pagehide', now); window.addEventListener('pageshow', again); document.addEventListener('visibilitychange', seen);
     return () => { window.removeEventListener('pagehide', now); window.removeEventListener('pageshow', again); document.removeEventListener('visibilitychange', seen); now(); };

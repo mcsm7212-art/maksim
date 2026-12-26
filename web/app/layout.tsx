@@ -10,6 +10,7 @@ import DraftOwner from '@/components/DraftOwner';
 import OfflinePage from '@/components/OfflinePage';
 import OtherAccount from '@/components/OtherAccount';
 import PressAgain from '@/components/PressAgain';
+import Pressed from '@/components/Pressed';
 import TodayOwner from '@/components/TodayOwner';
 import Unseen from '@/components/Unseen';
 import { navKind } from '@/lib/mode';
@@ -54,7 +55,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const me = await getMe(); const kind = await navKind(me);
   // The office's Jobs tab counts the jobs waiting for the office; everyone else's counts the orders waiting for them.
   const office = kind === 'company' ? me?.companies.find((c) => c.role !== 'technician') : undefined;
-  const act = !me ? 0 : office ? await officeCount(office.id) : await actionCount(me);
+  const act = !me ? 0 : office ? await officeCount(office.id, me.id) : await actionCount(me);
   // A pro's Messages tab counts the chats waiting for them, the same list as on Today (0082); others count unread chat notices.
   const msgs = !me ? 0 : kind === 'pro' && me.pro ? await proChatBadge() : (await unread(me.id)).msgs;
   return (
@@ -75,6 +76,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <main className="wrap" id="main" tabIndex={-1}>{children}</main>
         <Suspense><PressAgain /><OtherAccount uid={me?.id ?? ''} /></Suspense>
         <Unseen />
+        <Pressed />
         <footer className="ft pad"><div className="in" style={{ display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
           {/* A real contact on every page: where to write if a pro did not come or something went wrong. */}

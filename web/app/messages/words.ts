@@ -18,3 +18,6 @@ export function callPhone(body: string): { tel: string; text: string } | null {
   const ten = tel.replace(/^\+?1(?=\d{10}$)/, '');
   return { tel, text: /^\d{10}$/.test(ten) ? `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}` : raw };
 }
+
+/** A technician of a company does not pass its client on: whoever comes to its visit, the office decides (offer_handoff, 0109). */
+export const OFFICE_JOB = 'This visit came from your office. If you can’t make it, tell the office on the order.';

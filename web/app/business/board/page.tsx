@@ -2,23 +2,26 @@ import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
 import Link from 'next/link';
-import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
-import { setStatus } from '@/app/account/actions';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, inlineSlot, pacificParts, slotLabel } from '@/lib/time';
-import { assignNotes, assignOptions, assignWords, clientPhone, dayNo, dayWindows, lateness, lengthList, milesTo, pausedOn, pauseWords, quickSlots, standsFrom, teamPlan, timing, wishedDay, type PlanTech } from '@/lib/office';
+import { clientPhone, dayNo, dayWindows, lateness, milesTo, pausedOn, pauseWords, soonFirst, standsFrom, teamPlan, timing, wishedDay, type PlanTech } from '@/lib/office';
 import { visitDays } from '@/lib/office-free';
 import { lengthWords } from '@/lib/visit-length';
 import { tooEarly, visitUnclosed } from '@/lib/orders';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { read } from '@/lib/read';
+import { notesText } from '@/lib/request-frame';
 import { shownName } from '@/lib/shown-name';
-import AssignForm from '@/components/AssignForm';
 import AutoRefresh from '@/components/AutoRefresh';
-import Saved from '../Saved';
+import Press from '@/components/Press';
+import { confirmVisit } from '../actions';
+import AssignBox from '../AssignBox';
+import CardSaid from '../CardSaid';
+import { savedAway, savedSay } from '../Saved';
+import TechWays from '../TechWays';
 
 export const generateMetadata = titled('Day board');
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -27,7 +30,6 @@ const STATUS: Record<string, [string, string]> = {
   assigning: ['Needs tech', '#F0A04B'], needs_time: ['Client picks time', '#F0A04B'], requested: ['Waiting', '#F0A04B'], confirmed: ['Confirmed', '#8FB8FF'],
   on_the_way: ['On the way', '#E2B48C'], in_progress: ['Working', '#3CCB7F'], done: ['Done', '#7A7068'], cancelled: ['Cancelled', '#7A7068'],
 };
-const NEXT: Record<string, [string, string] | undefined> = { requested: ['confirmed', 'Confirm'], confirmed: ['on_the_way', 'On the way'], on_the_way: ['in_progress', 'Start'], in_progress: ['done', 'Done'] };
 const KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 function dayRange(day: string | undefined, days = 1) {
@@ -40,7 +42,7 @@ function dayRange(day: string | undefined, days = 1) {
     dayAt: (i: number) => { const t = atPacific(y, mo, d + i, 12); const p = pacificParts(t); return { y: p.y, m: p.m, d: p.d, wd: p.weekday, key: iso(t), start: atPacific(p.y, p.m, p.d, 0), end: atPacific(p.y, p.m, p.d + 1, 0) }; } };
 }
 
-export default async function Board({ searchParams }: { searchParams: Promise<{ day?: string; view?: string; error?: string; saved?: string; kept?: string }> }) {
+export default async function Board({ searchParams }: { searchParams: Promise<{ day?: string; view?: string; saved?: string; did?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   const name = (b: any) => jobName(b, lang, tr('Estimate visit'));
   // (the client's profile opens to the office with an agreed visit; until then the database gives "Ken T.")
@@ -59,24 +61,28 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const now = Date.now();
   const L = lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US';
   // (read strictly, lib/read.ts: a database that does not answer never looks like a free day)
-  const [day, queue, waiting, reqRows] = await Promise.all([
+  const [day, queue, waiting, reqRows, staff] = await Promise.all([
     sb.from('bookings').select(`*, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id)
       .or(standsFrom(r.start)).lt('starts_at', r.end.toISOString()).neq('status', 'cancelled').order('starts_at').limit(1000).then(read),
     week ? [] : sb.from('bookings').select(`*, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id).in('status', ['assigning', 'requested']).is('pro_id', null).order('created_at').then(read),
     // A job from an accepted quote waits for the client to pick the time and address: it has no time, so no day shows it.
     week ? [] : sb.from('bookings').select(`id, hours, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name), pro:pros!bookings_pro_id_fkey(display_name)`).eq('company_id', co.id).eq('status', 'needs_time').order('created_at').then(read),
     sb.from('office_requests').select('booking_id, kind').eq('company_id', co.id).is('closed_at', null).then(read),
+    week ? [] : sb.rpc('company_staff_list', { cid: co.id }).then(read),
   ]);
   // the days shown; a job of several days stands on each of its days
   const days = Array.from({ length: week ? 7 : 1 }, (_, i) => r.dayAt(i));
   const jobs = ((day ?? []) as any[]).filter((b) => days.some((d) => dayNo(b, d.y, d.m, d.d) > 0));
-  // the jobs nobody has yet: those without a time, and those of the day shown (one of several days on each of them)
-  const noTech = ((queue ?? []) as any[]).filter((b) => !b.starts_at || dayNo(b, r.y, r.m, r.d) > 0);
+  // the jobs nobody has yet: those without a time, and those of the day shown (one of several days on each of them); the soonest first,
+  // because the first six show
+  const noTech = ((queue ?? []) as any[]).filter((b) => !b.starts_at || dayNo(b, r.y, r.m, r.d) > 0).sort(soonFirst(now));
   // Everyone with a visit on the board has a column, also a technician who left the team during a visit (it stays theirs).
   const plan = await teamPlan(sb, co.id, new Date(Math.min(r.start.getTime(), now) - 864e5), new Date(Math.max(r.end.getTime(), now) + 15 * 864e5),
     jobs.map((b) => b.pro_id).filter(Boolean));
   const techOf = new Map<string, PlanTech>(plan.map((t) => [t.id, t]));
   const people = plan.filter((t) => (t.onTeam && t.status !== 'suspended') || jobs.some((b) => b.pro_id === t.id));
+  // whom of the team the office can write to: not somebody who keeps the office too
+  const keepers = new Set(((staff ?? []) as any[]).filter((m) => m.role !== 'technician').map((m) => m.profile_id));
   const asks = (reqRows ?? []) as { booking_id: string; kind: string }[];
   const clock = (iso: string) => slotLabel(iso, tr)[1];
   /** The time of a step on the day shown; with its date when it was another day (a visit closed two days later, say). */
@@ -92,22 +98,11 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const invs = billable.length ? read(await sb.from('invoices').select('id, number, status, booking_id, created_at').in('booking_id', billable).neq('status', 'void').order('created_at')) : [];
   const invsOf = (bid: string) => ((invs ?? []) as any[]).filter((x) => x.booking_id === bid);
   const INV: Record<string, string> = { draft: 'Draft', sent: 'Awaiting payment', paid: 'Paid' };
-  const nowLocal = (() => { const p = pacificParts(new Date()); const pad = (n: number) => String(n).padStart(2, '0'); return `${p.y}-${pad(p.m)}-${pad(p.d)}T${pad(p.h)}:${pad(p.min)}`; })();
-  const slots = quickSlots(tr, clock);
-  const words = assignWords(tr);
-
-  /** The office gives the visit to a technician, or another one, with the same form as on the office page. */
-  const assignBox = (b: any) => {
-    const tm = timing(b, now, asks.some((q) => q.booking_id === b.id));
-    const asked = asks.some((q) => q.booking_id === b.id && q.kind === 'other_tech');
-    const proposal = Boolean(b.pro_id) && tm.byClient && !asked;
-    const timeMode = tm.clientPicks || proposal ? 'none' : tm.askTime || tm.passed || tm.late ? 'required' : 'optional';
-    // keyed by the technician and time: a change by someone else starts the form again (see the office page)
-    return <AssignForm key={`${b.pro_id ?? ''}|${b.starts_at ?? ''}|${b.hours ?? ''}`} id={b.id} seen={b.starts_at ?? null} shown={b.pro_id ?? ''} techs={assignOptions(plan, b, tr, timeMode !== 'none' && !asked)} notes={assignNotes(plan, b, tr)} back={here}
-      label={tr(b.pro_id ? (proposal ? 'Propose another technician' : 'Technician (keep or change)') : 'Assign technician')} choose={tr('Choose…')} time={timeMode}
-      timeLabel={tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : tm.askTime ? 'Arrival time' : tm.begun ? 'New arrival time (empty: only the length changes)' : 'New arrival time (empty keeps the time)')}
-      min={nowLocal} slots={tm.clientPicks ? [] : slots} hours={b.hours ?? null} lens={lengthList(b.hours, lang)} at={b.starts_at && timeMode !== 'required' ? new Date(b.starts_at).getTime() : null} button={tr(proposal ? 'Send proposal' : 'Save')} words={words} />;
-  };
+  // What the last press did stands in the card of its visit, in whatever column that is by now; a visit that went to another day has no
+  // card here: that is said above the columns, with the way to that day.
+  const techName = (id: string | null) => (id ? { display_name: techOf.get(id)?.name ?? tr('a technician') } : null);
+  const say = (b: any) => <CardSaid text={sp.saved === b.id ? savedSay({ ...b, pro: techName(b.pro_id), proposed: techName(b.swap_proposed_pro) }, sp.did, tr, lang) : null} at={now} />;
+  const away = sp.saved && !week && ![...jobs.filter((b) => b.pro_id), ...noTech].some((b) => b.id === sp.saved) ? await savedAway(sp.saved, sp.did, co.id, tr, lang, true) : {};
 
   const Job = ({ b }: { b: any }) => {
     const [label, color] = STATUS[b.status] ?? [b.status, '#7A7068'];
@@ -116,7 +111,6 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     // confirmation the database would refuse. "On my way" and "Start" open on the visit's day only.
     const early = ['confirmed', 'on_the_way'].includes(b.status) && b.starts_at && tooEarly(b.starts_at);
     const ended = visitUnclosed(b); // its day has passed and nobody closed it: the order's page asks how it went
-    const nx = tm.closed || early || ended ? undefined : NEXT[b.status];
     const late = lateness(b, now);
     const tech = b.pro_id ? techOf.get(b.pro_id) : undefined;
     const mi = tech && ['confirmed', 'on_the_way'].includes(b.status) ? milesTo(tech, b.address) : null;
@@ -124,8 +118,9 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     const bills = invsOf(b.id);
     const ph = clientPhone(b); // the phone the client gave with the booking (the office calls about the visit)
     return (
-      <div className={`card bjob${late ? ' bjob-late' : ''}`} style={{ borderLeft: `4px solid ${late ? 'var(--cu)' : color}` }}>
+      <div id={`job-${b.id}`} className={`card bjob${late ? ' bjob-late' : ''}`} style={{ borderLeft: `4px solid ${late ? 'var(--cu)' : color}` }}>
         <div className="bjob-top"><b className="sm">{b.starts_at ? timeOn(b, r) : tr('No time yet')}</b><span className="xs"><span aria-hidden="true" style={{ color }}>● </span>{tr(label)}</span></div>
+        {say(b)}
         <Link className="sm" href={`/orders/${b.id}`}>{name(b)}</Link>
         <span className="mu xs">{b.address ? `${b.address} · ` : ''}{client(b)}{ph.tel ? <> · <a href={`tel:${ph.tel}`}>📞 {ph.text}</a></> : null}</span>
         {/* where the visit is now: set off, at work, finished (from the technician's own buttons) */}
@@ -142,13 +137,26 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         {['in_progress', 'done'].includes(b.status) && (bills.length
           ? bills.map((v: any) => <Link key={v.id} className="xs" href={`/invoice/${v.id}`}>{tr('Invoice')} {v.number} · {tr(INV[v.status] ?? v.status)}</Link>)
           : <Link className="xs" href={`/invoice/new?booking=${b.id}`}>{tr('Create invoice')}</Link>)}
-        {nx && b.pro_id && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value={nx[0]} /><input type="hidden" name="seen_pro" value={b.pro_id} />{nx[0] === 'confirmed' && b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm" style={{ padding: '5px 10px' }}>{tr(nx[1])}</button></ActionForm>}
+        {b.swap_proposed_pro && !tm.closed && ['requested', 'confirmed'].includes(b.status) && <span className="xs">⏳ {tr('Waiting for the client to approve {name}.', { name: techName(b.swap_proposed_pro)!.display_name })}</span>}
+        {b.status === 'requested' && b.pro_id && !tm.closed && <Press action={confirmVisit}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="seen_pro" value={b.pro_id} />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<input type="hidden" name="back" value={here} /><button className="btn ghost sm" style={{ padding: '5px 10px' }}>{tr('Confirm')}</button></Press>}
+        {/* the steps of the day are marked on the order: there the arrival time is asked and a step can be taken back */}
+        {['confirmed', 'on_the_way', 'in_progress'].includes(b.status) && !early && !ended && <Link className="xs" href={`/orders/${b.id}#step`}>{tr('Mark a step')}&nbsp;→</Link>}
         {ended && <><span className="xs late-t">⚠ {tr('The day has passed: say how it went')}</span><Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/orders/${b.id}#how`}>{tr('Say how it went')}</Link></>}
-        {early && b.status === 'confirmed' && <span className="mu xs">🗓 {tr('“On the way” opens on the day of the visit.')}</span>}
-        {['assigning', 'requested', 'confirmed'].includes(b.status) && !(tm.closed && tm.byClient) && <details className="bd-change"><summary className="linkbtn xs">{tr('Change technician or time…')}</summary>{assignBox(b)}</details>}
+        {['assigning', 'requested', 'confirmed'].includes(b.status) && !(tm.closed && tm.byClient) && <AssignBox b={b} plan={plan} asks={ask} tr={tr} lang={lang} back={here} summary="linkbtn xs" now={now} />}
       </div>
     );
   };
+
+  /** A request nobody has yet: what it is, when the client would like it, where, and what they wrote (one line of it). */
+  const waitJob = (b: any) => { const ph = clientPhone(b), words = notesText(ph.notes, tr, lang).replace(/\s+/g, ' ').trim(); return (
+    <div key={b.id} id={`job-${b.id}`} className="list wait-job">
+      {say(b)}
+      <Link className="sm" href={`/orders/${b.id}`}>{name(b)}</Link>
+      <span className="xs">{timing(b, now).clientPicks ? tr('The client picks the time and address') : b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}</span>
+      <span className="mu xs">{b.address ? `${b.address} · ` : ''}{client(b)}{ph.tel ? <> · <a href={`tel:${ph.tel}`}>📞 {ph.text}</a></> : null}</span>
+      {words && <span className="mu xs wait-words">“{words}”</span>}
+      <AssignBox b={b} plan={plan} asks={asks.filter((q) => q.booking_id === b.id)} tr={tr} lang={lang} back={here} summary="btn sm" now={now} />
+    </div>); };
 
   /** A technician's day in words: day off, the free windows within their hours, or no hours set; and that they take no new jobs
    *  on that day yet (the office still sees them free, and may still give them a visit). */
@@ -182,32 +190,17 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         <input id="bd-day" className="inp" type="date" name="day" defaultValue={r.key} required style={{ width: 'auto' }} />
         <button className="btn ghost sm">{tr('Open')}</button>
       </form>
-      {/* what the assign form did, or why it could not: here, because its card moves to another column or day */}
-      <div id="said" style={{ scrollMarginTop: 80 }}>
-        {sp.error && <div className="err" role="alert" style={{ marginBottom: 12 }}>{tr(sp.error)}</div>}
-        <Saved id={sp.saved} company={co.id} kept={sp.kept === '1'} />
-      </div>
+      <CardSaid {...away} at={now} />
       <p className="mu sm" style={{ marginTop: 0 }}>{tr(jobs.length === 1 ? '{n} job' : '{n} jobs', { n: jobs.length })} · {tr('{a} of {b} technicians online', { a: people.filter((t) => t.onTeam && online(t)).length, b: people.filter((t) => t.onTeam).length })}{late.length ? <> · <b className="late-t">{tr('Late now: {n}', { n: late.length })}</b></> : null} · {tr('updates every 30 seconds')}</p>
       {/* the busy times of the team are read for the next 15 days (lib/office teamPlan): "Free 9:00 AM–5:00 PM" of a later day may not be all */}
       {plan.length > 0 && r.end.getTime() > plan[0].until && <p className="mu xs" style={{ marginTop: -6 }}>{tr('More than two weeks ahead: the technicians’ own visits and calendars may not all be here yet. The time is checked when you save a visit.')}</p>}
 
-      {noTech.length > 0 && <div className="card formcard" style={{ borderColor: '#F0A04B', marginBottom: 16 }}>
-        <h2 className="h3" style={{ margin: 0 }}>{tr('Waiting for a technician')}</h2>
-        {noTech.map((b) => (
-          <div key={b.id} className="list" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, gap: 6 }}>
-            <span className="sm"><Link href={`/orders/${b.id}`}>{name(b)}</Link>{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{client(b)} · {timing(b, now).clientPicks ? tr('The client picks the time and address') : b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}</span></span>
-            {assignBox(b)}
-          </div>
-        ))}
-      </div>}
-
-      {!week && (waiting ?? []).length > 0 && <div className="card formcard" style={{ marginBottom: 16 }}>
-        <h2 className="h3" style={{ margin: 0 }}>{tr('Waiting for the client to pick a time')} ({(waiting ?? []).length})</h2>
-        {(waiting ?? []).map((b: any) => (
-          <span key={b.id} className="sm" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}><Link href={`/orders/${b.id}`}>{name(b)}</Link> · {b.pro?.display_name ?? tr('Unassigned')}<br />
-            <span className="mu xs">{client(b)}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}</span></span>
-        ))}
-      </div>}
+      {/* the requests nobody has yet: each a short card with its form folded, so that the day begins on the first screen */}
+      {noTech.length > 0 && <section className="card formcard wait-box" aria-labelledby="wait-h">
+        <h2 className="h3" id="wait-h">{tr('Waiting for a technician')} ({noTech.length})</h2>
+        <div className="wait-jobs">{noTech.slice(0, 6).map(waitJob)}</div>
+        {noTech.length > 6 && <details className="more-box"><summary className="btn ghost sm">{tr('Show {n} more', { n: noTech.length - 6 })}</summary><div className="wait-jobs">{noTech.slice(6).map(waitJob)}</div></details>}
+      </section>}
 
       {!week && <div className="board">
         {people.map((t) => { const mine = jobs.filter((b) => b.pro_id === t.id); return (
@@ -216,6 +209,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
               <h2 className="h3" style={{ margin: 0 }}><Link href={`/pro/${t.slug}`}>{t.name}</Link></h2>
               <span className="xs" style={{ color: online(t) ? 'var(--ok)' : undefined }}>{online(t) ? `● ${tr('online')}${t.onlineArea ? ` · ${t.onlineArea}` : ''}` : `○ ${tr('offline')}`}</span>
             </div>
+            <TechWays id={t.id} name={t.name} phone={t.phone} chat={t.onTeam && !keepers.has(t.id)} tr={tr} />
             {!t.onTeam && <span className="badge p">{tr('Left the team: keeps the visit that was under way')}</span>}
             {t.onTeam && t.status === 'pending' && <p className="xs" style={{ margin: '0 0 6px' }}><span className="badge p">{tr('Not checked yet')}</span> {tr('The office can give them visits after NovaFides has checked their ID.')}</p>}
             {/* the hours only of somebody the office can give a visit to */}
@@ -223,6 +217,15 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
             <div className="list" style={{ gap: 8 }}>{mine.map((b) => <Job key={b.id} b={b} />)}{!mine.length && <div className="mu xs bcol-empty">{tr('No visits this day')}</div>}</div>
           </div>); })}
         {!people.length && <div className="card empty">{tr('No technicians on the team yet.')} <Link href="/business/team">{tr('Open Team')}&nbsp;→</Link></div>}
+      </div>}
+
+      {/* (these wait for the client: they are on no day yet, and there is nothing for the office to do) */}
+      {!week && (waiting ?? []).length > 0 && <div className="card formcard" style={{ marginTop: 16 }}>
+        <h2 className="h3" style={{ margin: 0 }}>{tr('Waiting for the client to pick a time')} ({(waiting ?? []).length})</h2>
+        {(waiting ?? []).map((b: any) => (
+          <span key={b.id} className="sm" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}><Link href={`/orders/${b.id}`}>{name(b)}</Link> · {b.pro?.display_name ?? tr('Unassigned')}<br />
+            <span className="mu xs">{client(b)}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}</span></span>
+        ))}
       </div>}
 
       {week && <div className="week">

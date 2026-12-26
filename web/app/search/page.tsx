@@ -1,3 +1,4 @@
+import { isValidElement } from 'react';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -17,7 +18,7 @@ import { cityOf } from '@/lib/areas';
 import { canTakeJob, licenseNeeded, priceUnit, serviceById, TRADES, usd, type Service, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { searchRanked, typoFix } from '@/lib/find-jobs';
 import { companyScores, getCompany, listPros, withBusy } from '@/lib/data';
-import { dangerOf, GAS_SERVICES, worstDanger } from '@/lib/danger';
+import { dangerOf, GAS_SERVICES, gasPlanned, worstDanger } from '@/lib/danger';
 import { ownFit } from '@/lib/find-own';
 import { holdsName, placeSaid } from '@/lib/find-typing';
 import { houseSpot } from '@/lib/house';
@@ -25,6 +26,7 @@ import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName, type Lang } from '@/lib/i18n-core';
 import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import { askReaches } from '@/lib/ask-reach';
+import { askJob, canAsk } from '@/lib/ask-who';
 import { getLoc } from '@/lib/loc';
 import { findByName, type NameHit } from '@/lib/names-index';
 import { ownPros } from '@/lib/own-pros';
@@ -83,7 +85,7 @@ function NoTrade({ q, loc, jobs, lang }: { q: string; loc: string; jobs: Service
   return (
     <section className="sec pad srch"><div className="in">
       <div className="eyebrow">{tr('Find a pro')}</div>
-      <h1 className="pt">“{q.slice(0, 60)}”</h1>
+      <h1 className="pt">{tr('“{q}”', { q: q.slice(0, 60) })}</h1>
       <div className="search-wide" style={{ marginTop: 14 }}><SearchBox initial={q} loc={loc} vision={visionEnabled()} /></div>
       <div className="card no-trade" role="status">
         <h2>{tr('No pros for this here yet.')}</h2>
@@ -152,6 +154,8 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // no gutter work): those pros are the whole answer.
   const beside = !sureJob && matches.every((m) => ownFit(sp.q!.slice(0, 80), { trade: m.name, jobs: [] }) === undefined);
   const onlyOwn = !svc && !nameCards.length && ownHits.length > 0 && (beside || noTrade), only = onlyNames || onlyOwn;
+  // No way to write a gas leak is missed: a list that begins with that job warns too, unless the words name planned gas work.
+  const warn = danger ?? (!svc && !only && GAS_SERVICES.has(matches[0]?.id ?? '') && !gasPlanned(sp.q) && !nobodyFor(sp.q) ? 'gas' : null);
   if (noTrade && !nameCards.length && !onlyOwn) return <NoTrade q={sp.q!} loc={loc.text} jobs={matches.slice(0, 3)} lang={lang} />;
   if (sp.today && !sp.f) sp.f = 'today';
   // Sort and filters: from the address, or the visitor's last choice (remembered in a cookie). A search started from the
@@ -366,6 +370,16 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         </div>); })]);
   };
   const moreLines = (n: number) => n > show && <Link className="btn ghost wrapbtn more-lines" scroll={false} href={link({ n: String(show + 20) })}>{tr('Show {n} more', { n: Math.min(20, n - show) })}</Link>;
+  // "Ask up to 3 at once" (/ask), once on the page: after the third card (or the last), when at least two of the list would get the
+  // request there. It goes on with what this page knows: the trade, the job, the words and the place.
+  const askLaw = svc ?? (sp.q ? askJob(sp.q, !scope || scope === 'other' ? 'handyman' : scope) : null), askWords = sp.q || (svc ? svcName(svc, lang) : '');
+  const askable = scope === 'other' || (sp.q && !matches.length && !svc) ? 0 : lines.filter((l) => l.team.some((c) => canAsk(c.p, askLaw) && c.p.id !== me?.id)).length;
+  const askTo = new URLSearchParams({ ...(scope ? { trade: scope } : {}), ...(svc ? { svc: svc.id } : {}), ...(askWords ? { q: askWords } : {}), ...(sp.loc ? { loc: sp.loc } : {}) });
+  const withAsk = (rows: React.ReactNode[]) => {
+    if (askable < 2) return rows; let n = 0; const third = rows.findIndex((x) => isValidElement(x) && x.type === 'div' && ++n === 3), at = third < 0 ? rows.length : third + 1;
+    return [...rows.slice(0, at), <div key="ask-many" className="card ask-many"><span className="sm">{tr('Hard to choose? Describe the job once: only the pros you tick get it, each in a chat of their own.')}</span>
+      <Link className="btn sm wrapbtn" href={`/ask${askTo.size ? `?${askTo}` : ''}`}>{tr('Ask up to 3 at once')}</Link></div>, ...rows.slice(at)];
+  };
   // One or two reviews are no star rating yet ("1 review" on the card), so the line speaks of ratings, not of reviews.
   const rated = both.some((l) => shownStars(l) != null), checked = both.some((l) => l.open && l.comes && !l.unchecked);
   const order = pickJob ? tr('To compare prices, pick a job first.') : by === 'best' ? tr(rated ? (place ? 'Good reviews first, then the nearest.' : 'Good reviews first. Add your city to see the nearest.')
@@ -428,13 +442,13 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       {/* On a phone the box folds into "Change" once a search is made (a job, words, a trade, a day or a filter), so the
           first pros show on the first screen; the bare search page keeps the full box. */}
       <SearchFold key={[svc ? svc.id : sp.q ?? '', sp.trade ?? '', loc.text ?? '', svc || sp.q || sp.trade || sp.today || sp.online || sp.f || sp.sort || sp.ask || sp.lang ? 'f' : 'o', sp.edit ?? ''].join('|')} folded={!sp.edit && Boolean(svc || sp.q || sp.trade || sp.today || sp.online || sp.f || sp.sort || sp.ask || sp.lang)} href={link({ edit: '1' })} summary={(svc ? svcName(svc, lang) : sp.q) ? [svc ? svcName(svc, lang) : sp.q, loc.text].filter(Boolean).join(' · ') : tr('Search by job, symptom or trade')}
-        head={<h1 className="pt">{only ? `“${sp.q!.slice(0, 60)}”` : spot?.p?.n ?? head.what}{head.where && !only && <span className="pt-where"> · {head.where}</span>}</h1>}
+        head={<h1 className="pt">{only ? tr('“{q}”', { q: sp.q!.slice(0, 60) }) : spot?.p?.n ?? head.what}{head.where && !only && <span className="pt-where"> · {head.where}</span>}</h1>}
         between={<>{jobLine && <p className="mu sm job-line">{jobLine}</p>}
-          {danger === 'gas' && <GasAlert t={tr} more />}
-          {(danger === 'elec' || danger === 'flood') && <DangerNote t={tr} kind={danger} />}
+          {warn === 'gas' && <GasAlert t={tr} more />}
+          {(warn === 'elec' || warn === 'flood') && <DangerNote t={tr} kind={warn} />}
           {sewer && <p className="note sm" role="note" style={{ marginTop: 8 }}>{tr('Do not run water or flush until it is cleared.')}</p>}
-          {spot?.p?.h && !danger && !sewer && <p className="note xs" style={{ marginTop: 8 }}>{spot.p.h}</p>}</>}>
-        <div className="search-wide"><SearchBox initial={svc ? svcName(svc, lang) : sp.q ?? ''} trade={svc ? null : trade} loc={loc.text} vision={visionEnabled()} shown={danger} /></div>
+          {spot?.p?.h && !warn && !sewer && <p className="note xs" style={{ marginTop: 8 }}>{spot.p.h}</p>}</>}>
+        <div className="search-wide"><SearchBox initial={svc ? svcName(svc, lang) : sp.q ?? ''} trade={svc ? null : trade} loc={loc.text} vision={visionEnabled()} shown={warn} /></div>
       </SearchFold>
       {loc.far && <p className="note xs" role="status" style={{ marginTop: 8 }}>📍 {tr('NovaFides works only in the Bay Area for now, from San Francisco to San Jose. {city} is outside it, so these pros may not travel there.', { city: loc.city ?? loc.text })}</p>}
       {fixed && !only && <p className="mu xs" style={{ marginTop: 8 }}>{tr('Showing results for “{q}”.', { q: fixed })} <Link href={link({ exact: '1' })}>{tr('Search instead for “{q}”', { q: sp.q! })}</Link></p>}
@@ -470,7 +484,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           <b>{tr('What needs doing?')}</b>
           <div className="chips jobs-row" style={{ marginTop: 10 }}>{matches.map((m) => <Link key={m.id} className="chip" href={toJob({ svc: m.id, q: keepQ, trade: null })}>{svcName(m, lang)}</Link>)}
             {DIAG[matches[0].trade] && <Link className="chip" href={toJob({ svc: DIAG[matches[0].trade], q: keepQ, trade: null })}>{tr('Not sure yet: diagnostic visit')}</Link>}</div>
-          {guess && <p className="mu xs" style={{ margin: '10px 0 0' }}>{tr('Showing {trade} pros below.', { trade: tr(TRADES[guess].name).toLowerCase() })}</p>}
+          {guess && <p className="mu xs" style={{ margin: '10px 0 0' }}>{tr('Showing below: {pros}.', { pros: tr(TRADE_PROS[guess]).toLowerCase() })}</p>}
         </div>}
         {sp.q && !matches.length && !svc && <div className="card" style={{ marginTop: 18, padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <b>{tr('We found no job and no name for “{q}”.', { q: sp.q.slice(0, 60) })}</b>
@@ -479,7 +493,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         </div>}
 
         {/* Words that match no job: the list below is everybody, under its own heading, not a list of matches. */}
-        {sp.q && !matches.length && !svc && lines.length > 0 && <h2 className="allpros">{trade ? tr('All pros: {trade}', { trade: tr(TRADES[trade].name) }) : tr('All pros on NovaFides')}</h2>}
+        {sp.q && !matches.length && !svc && lines.length > 0 && <h2 className="allpros">{trade ? tr(TRADE_PROS[trade]) : tr('All pros on NovaFides')}</h2>}
       </>}
       {!onlyNames && <>
         <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={max ? String(max) : ''} hasPrice={Boolean(svc) && (Boolean(max) || before.some((c) => c.price != null))} few={svc ? total < 2 : lines.length < 2 && ownLines.length < 2} restored={restored} counts={counts} langCounts={langCounts} priceCounts={priceCounts}
@@ -496,7 +510,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         {!svc && ownPart}
         {!svc && ownPart && lines.length > 0 && <h2 className="allpros">{scope ? tr(TRADE_PROS[scope]) : tr('All pros on NovaFides')}</h2>}
         <div className="list" style={{ marginTop: 8 }}>
-          {rowsOf(shown, by)}
+          {withAsk(rowsOf(shown, by).flat())}
           {moreLines(lines.length)}
           {more.length > 0 && <div className="card few-more"><h2>{tr('More pros for this search')}</h2>
             <span className="chips">{more.map((d) => <Link key={d.k} className="chip" href={dropLink(d.k)}>✕ {dropName(d.k)} · {nForm(d.n, lang, FORMS.more)}</Link>)}</span></div>}

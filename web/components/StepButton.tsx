@@ -8,6 +8,7 @@ import { openJobChat } from '@/app/orders/actions';
 import { newKey, otherHere } from '@/lib/drafts';
 import { LOST_PRESS } from '@/lib/careful';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
+import { sendLeaving } from '@/lib/pressed';
 import type { PriceAsk } from '@/lib/order-price';
 import { usd } from '@/lib/money';
 import { OTHER_NOW } from '@/lib/signed-out';
@@ -37,7 +38,8 @@ const noAnswer = (on: boolean) => (on ? LOST_PRESS : 'No connection: nothing was
 /**
  * The job's next step as one big button. "On my way" first asks when the pro arrives and shows the exact note the client
  * gets; then every step waits a few seconds with "Undo" before it is sent, announced in a live region. If the pro leaves
- * the page during the wait, the step goes out at once as the page closes (keepalive), so a tap is never lost.
+ * the page during the wait, the step goes out at once as the page closes (keepalive); the browser may still lose it, so it
+ * is written down first, and the next page sends what got no answer (lib/pressed.ts).
  */
 /** `priceAsk`: something about the price is open, so the step first says so once (lib/order-price stepAsk, already in the
  *  reader's language): before "Start work" the pro sends a quote, or the sum agreed in person (it goes to the client as a
@@ -45,7 +47,7 @@ const noAnswer = (on: boolean) => (on ? LOST_PRESS : 'No connection: nothing was
 /** `seenPro`: the technician the page showed (the office's page): a step from a page that is out of date (the office gave
  *  the visit to someone else meanwhile) changes nothing. */
 export default function StepButton({ id, to, label, me, seenPro, start: visit, small, priceAsk, office }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
-  /** the time of the visit on the page: "On my way" is for that one, not for a time set meanwhile */ start?: string | null;
+  /** the time of the visit on the page: every step is for that one, not for a time set meanwhile */ start?: string | null;
   priceAsk?: PriceAsk | null;
   /** a second choice beside the big one ("I am already there: start work") */
   small?: boolean;
@@ -59,24 +61,25 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
   const [told, setTold] = useState(''); // the arrival time of the first press, when this one came after a lost answer
   const [sum, setSum] = useState(priceAsk?.sum ?? ''); const [sumBusy, setSumBusy] = useState(false); const [sumSent, setSumSent] = useState(0); const sumKey = useRef({ of: '', key: '' });
   const sumsSent = useRef<string[]>([]); const sumIn = useRef<HTMLInputElement>(null);
-  const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null, ...(seenPro ? { seen_pro: seenPro } : {}), ...(to === 'on_the_way' && visit ? { seen_start: visit } : {}) }), [id, to, mins, seenPro, visit]);
+  const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null, ...(seenPro ? { seen_pro: seenPro } : {}), ...(visit ? { seen_start: visit } : {}) }), [id, to, mins, seenPro, visit]);
+  // What was pressed, as the page showed the visit then: this goes out, also when the page was drawn anew during the wait (the office has
+  // given the visit to somebody else, the client has moved it: the step was not for them, and the site refuses it).
+  const what = useRef<ReturnType<typeof body> | null>(null);
 
-  const send = useCallback(async (keepalive = false) => {
+  const alive = useRef(true); // the button is on the page
+  const send = useCallback(async (leaving = false) => {
     if (gone.current) return; gone.current = true;
     if (timer.current) clearInterval(timer.current);
-    setPhase('send'); const on = navigator.onLine;
-    try {
-      const r = await post(body(), keepalive);
-      if (r.error) { gone.current = false; fail(r.error); setPhase('idle'); return; }
-      const at = to === 'on_the_way' && r.eta ? new Date(r.eta).getTime() : 0; if (at && Math.abs(at - Date.now() - mins * 60e3) > 3 * 60e3) setTold(stamp(at, lang));
-      setPhase('sent'); seenAll(); router.refresh();
-    } catch {
-      gone.current = false; fail(noAnswer(on)); setPhase('idle');
-    }
+    setPhase('send'); const on = navigator.onLine, b = what.current ?? body();
+    const r = await (leaving ? sendLeaving(b, post, () => alive.current) : post(b).catch(() => null));
+    if (!alive.current) { if (r?.ok) router.refresh(); return; }
+    if (!r || r.error) { gone.current = false; fail(r?.error ?? noAnswer(on)); setPhase('idle'); return; }
+    const at = to === 'on_the_way' && r.eta ? new Date(r.eta).getTime() : 0; if (at && Math.abs(at - Date.now() - mins * 60e3) > 3 * 60e3) setTold(stamp(at, lang));
+    setPhase('sent'); seenAll(); router.refresh();
   }, [body, router, to, mins, lang, fail]);
 
   const start = () => {
-    setErr(''); setLeft(UNDO_S); setPhase('wait'); gone.current = false;
+    setErr(''); setLeft(UNDO_S); setPhase('wait'); gone.current = false; what.current = body();
     if (timer.current) clearInterval(timer.current);
     timer.current = setInterval(() => setLeft((s) => s - 1), 1000);
   };
@@ -104,12 +107,13 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
   };
   // refused, or no answer: the sum is there to correct or to send again (the locked card let go of the focus)
   useEffect(() => { if (!sumBusy && err) sumIn.current?.focus(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sumBusy]);
-  const phaseRef = useRef(phase); const bodyRef = useRef(body);
-  useEffect(() => { phaseRef.current = phase; bodyRef.current = body; });
-  useEffect(() => () => {
-    if (timer.current) clearInterval(timer.current);
-    if (phaseRef.current === 'wait' && !gone.current) { gone.current = true; void post(bodyRef.current(), true).catch(() => {}); }
-  }, []);
+  // the price was agreed while the question about it stood here: there is nothing to ask any more, the button is back
+  useEffect(() => { if (phase === 'price' && !priceAsk) setPhase('idle'); }, [phase, priceAsk]);
+  const phaseRef = useRef(phase); useEffect(() => { phaseRef.current = phase; });
+  useEffect(() => { alive.current = true; return () => {
+    alive.current = false; if (timer.current) clearInterval(timer.current);
+    if (phaseRef.current === 'wait' && !gone.current && what.current) { gone.current = true; void sendLeaving(what.current, post, () => false).then((r) => { if (r?.ok) router.refresh(); }); }
+  }; }, [router]);
 
   const note = t('{a} is on the way: arriving in about {b} min, around {c}.', { a: me, b: mins, c: stamp(Date.now() + mins * 60e3, lang) });
   const waitText = to === 'on_the_way' ? t(office ? 'Sending the note to the client in {n} s…' : 'Telling the client you are on the way in {n} s…', { n: Math.max(0, left) })

@@ -1,29 +1,64 @@
 // An active gas leak is an emergency, not a job to price: words for it in English, Spanish and Russian.
 // Planned gas work ("gas line for a stove", "seismic gas valve") is not matched and opens the normal search.
 const norm = (s: string) => s.toLowerCase().replace(/[’‘`]/g, "'").replace(/ё/g, 'е').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ');
+// People type it in a hurry: "пахнит газам", "i smel gaz", "gas leek", "guele a gas". The usual mistakes are put right before
+// anything else is read, so "не пахнит газом" and "cant smel gas" are no alarm either. A mistake that is a word of its own stays
+// what it is: "small gas grill", "sell a gas stove", "order a gas range", "manguera de hule para gas".
+const GAS_SPELL: [RegExp, string][] = [
+  [/\bga+[sz]+-?(?=(?:lines?|pipes?|le+c?k|lea+k|sme+l|odou?r|oder|stove|range|valve|meter|hose)[a-z]{0,3}\b)/g, 'gas '], [/\bga+z+\b|\bga+s{2,}\b|\bgaas\b/g, 'gas'],
+  [/\bs(?:me+l+e?|e+ml+e?|mle+l*)(?:s|ed|t|ing?)?\b/g, 'smell'], [/\b(?:le+c?k+|leac+k+|laek|liek)(?=(?:s|ed|ing?|y|age)?\b)/g, 'leak'],
+  [/\b(?:od+[aeo]u?r|odr|ordor)(?=s?\b)/g, 'odor'], [/\brot+(?:[eio]ng?|ed) eg+s?\b/g, 'rotten eggs'], [/\bpropan[eo]?\b|\bpropain\b/g, 'propane'],
+  [/\b(?:[gj]?h?uel+[ea]n?|wel+e|hule(?= a (?:gas|propane)))\b/g, 'huele'], [/\bh?ol+o?r+(?:es|cito)?\b/g, 'olor'], [/\bfuja(?=s?\b)/g, 'fuga'], [/\bexcape(?=s?\b)/g, 'escape'],
+  [/(^|[^а-я])(?:п[ао]хн(?:[еияю][тд]ь?|ут|т)|пахен?т)(?![а-я])/g, '$1пахнет'], [/(^|[^а-я])похло(?![а-я])/g, '$1пахло'], [/(^|[^а-я])в[ао]н[яие][еиюя]?[тд]ь?(?![а-я])/g, '$1воняет'], [/(^|[^а-я])з[ао]п[ао]х(?=(?:а|у|е|и|ов|ом|л[аои])?(?![а-я]))/g, '$1запах'],
+  [/(^|[^а-я])ут(?:[еия]ч+ь?к|ек)(?=(?:а|и|у|е|ои|ою)(?![а-я]))/g, '$1утечк'], [/(^|[^а-я])утик(?=а[а-я]+)/g, '$1утек'], [/(^|[^а-я])т[еи]ч[ео]т(?![а-я])/g, '$1течет'], [/(^|[^а-я])ш[ыие]п[еи]т(?![а-я])/g, '$1шипит'], [/(^|[^а-я])травет(?![а-я])/g, '$1травит'], [/чу[фв]?ств/g, 'чувств'],
+];
+const spelled = (t: string) => GAS_SPELL.reduce((x, [r, to]) => x.replace(r, to), t);
+// A few words may stand between the smell and the gas ("smells really bad like gas", "пахнет на кухне газом"), but none that
+// says what else it is ("smells like burnt food near the gas stove", "пахнет не газом").
+const NOT_GAS_EN = "(?!(?:not|no|isn't|doesn't|burn\\w*|smok\\w+|plastic|rubber|food|paint|sewer|sewage|septic|drain|dog|cat|mold)\\b)";
+const GAS_PART_EN = '(?:line|pipe|valve|meter|stove|cooktop|range|oven|furnace|heater|water heater|dryer|grill|fireplace|hose|tank|fitting|burner)s?';
+const GAS_BROKE_EN = '(?:burst|broke|broken|ruptured|cracked|punctured|damaged|severed)';
+const NOT_GAS_ES = '(?!(?:no|sin|humo|plastico|drenaje|cano|caneria|comida|pintura)\\b)';
+const GAS_PIPE_ES = '(?:tubo|tuberia|cano|linea|manguera)s?', GAS_PART_ES = '(?:tubo|tuberia|cano|linea|manguera|valvula|llave|medidor|tanque|cilindro|estufa|horno|conexion|regulador|toma)s?';
+const SMELLS_RU = '(?:пахнет|пахло|пахнуть|запахло|воняет|воняло|завоняло|попахива[а-я]+|припахива[а-я]+|подванива[а-я]+|пованива[а-я]+|смердит)';
+const REEKS_RU = '(?:несет|несло|прет|перло|тянет|тянуло|потянуло|разит|отдает)'; // they carry and pull things too: only with "газом"
+const NOT_GAS_RU = '(?!(?:не|ни|и|а|но|(?:выхлоп|канализ|гар|горел|жарен|краск|еды)[а-я]*)(?![а-я]))';
+const BY_GAS_RU = 'га[зс](?:[оа]м|ами)(?![а-я])', GAS_PIPE_RU = '(?:труб|шланг|кран|вентил|баллон|счетчик|редуктор|магистрал)[а-я]*', GAS_MACHINE_RU = '(?:плит|духовк|колонк|кот[её]?л|печ)[а-я]*';
+const GAS_BROKE_RU = '(?:прорва|порва|сорва|лопну|пробил|пробит|перебил|перебит|поврежд|повреди|треснул)[а-я]*';
 const GAS = [
   // English
-  /\bsmell(s|ed|ing)?( of| like)? (natural gas|gas|propane|methane)\b/, /\b(gas|propane) (smell|odou?r|leak(?!ing water)|is leaking(?! water)|leaking(?! water)|hiss)/,
+  new RegExp(`\\b(?:smell|smelly|stinks?|stinking|stank|reeks?|reeking|whiff|scent|odor)(?: ${NOT_GAS_EN}(?!gas\\b)[a-z']+){0,4} (?:natural |propane |lp |raw )?(?:gas|propane|methane)\\b`),
+  /\b(gas|propane) (?:like |type )?(smell|odor|fumes|leak(?!ing water)|is leaking(?! water)|leaking(?! water)|hiss)/, new RegExp(`\\bgas ${GAS_PART_EN} (?:${NOT_GAS_EN}[a-z']+ ){0,2}(?:smell|stinks?)\\b(?! (?:(?:a|bit|little|so|very|really|kind|sort|of) )*(?:like|of|must|mold|mildew|dust|burn|smok|damp|stale|old|new|fish|metal|hot|paint|food))`),
   /\b(?:gas|propane) (?:line|pipe|valve|meter|stove|range|oven|furnace|heater|dryer|hose|tank|fitting)s? (?:is |are |has a |has )?(?:leak(?!ing water)|leaking(?! water)|hissing|hiss)/,
-  /\bleak (?:in|from|at|on) (?:the |my |our |a )?gas (?:line|pipe|valve|meter|stove|range|oven|hose|fitting)/, /\bodou?r of (?:natural )?gas\b/,
-  /\bleak(ing|s)? gas\b(?! water heater)/, /\bhiss(ing)? (sound )?(from|of|near)? ?(the )?gas\b/, /\brotten eggs?\b/, /\b(sulfur|sulphur) (smell|odou?r)\b/, /\bsmell(s|ed|ing)?( of| like)? (sulfur|sulphur)\b/,
+  /\bleak (?:in|from|at|on) (?:the |my |our |a )?gas (?:line|pipe|valve|meter|stove|range|oven|hose|fitting)/, /\bleak(ing|s|y)? (?:of )?(?:natural |propane )?gas\b(?! (?:tankless |hot )?water heater)/, /\bhiss(ing)? (sound )?(from|of|near)? ?(the )?gas\b/,
+  /\brotten eggs?\b/, /\b(sulfur|sulphur) (smell|odor)\b/, /\bsmell( of| like)? (sulfur|sulphur)\b/, /\bgas (?:is |was |keeps |has been |started )?(?:escap(?:es|ed|ing)|coming (?:out|from)|comes out|came out|seep(?:s|ing))\b/, /\b(?:house|home|apartment|kitchen|room|garage|basement|closet|place|air) (?:is |was )?(?:full of|filled with|filling with) (?:natural )?gas\b/,
+  // a gas pipe that broke: the water warning ("close the main water valve") would be the wrong one
+  new RegExp(`\\b(?:${GAS_BROKE_EN}|hit|struck|nicked|cut into|cut through|drilled into|drilled through) (?:the |a |my |our )?gas (?:line|pipe|main|hose)\\b`), new RegExp(`\\bgas (?:line|pipe|main|hose) (?:is |was |got |has |just )*${GAS_BROKE_EN}\\b`),
   // Spanish (accents are removed first)
-  /\bhuele (mucho |muy fuerte |fuerte )?a gas\b/, /\bhuelo (a )?gas\b/, /\bolor (fuerte |intenso )?a gas\b/, /\bse (me |nos |le )?estan? (escapando|saliendo|fugando) (el )?gas\b/,
-  /\bfuga de gas\b/, /\bescape de gas\b/, /\bse (me |nos |le |te )?(sale|escapa|fuga) (el )?gas\b/, /\b(?:sale|salia|esta saliendo) gas\b/, /\bhuevos? podridos?\b/,
+  new RegExp(`\\bhuele(?: ${NOT_GAS_ES}[a-z]+){0,4} (?:h?a|al|como)(?: puro| mucho)? (?:gas|propane)\\b`), /\bhuel[eo] (?:h?a |mucho )?(?:gas|propane)\b/, /\b(?:oler|olia|olio|olemos|oliendo)(?: [a-z]+){0,2} (?:h?a )?(?:gas|propane)\b/,
+  new RegExp(`\\b(?:olor|apest[a-z]+|hiede|peste|tufo)(?: ${NOT_GAS_ES}(?!quemad)[a-z]+){0,5} (?:gas|propane)\\b`), /\bse (me |nos |le )?estan? (escapando|saliendo|fugando|tirando) (el )?gas\b/, /\bfugas? (?:de |del |d )?(?:gas|propane)\b/, /\bescapes? (?:de |del |d )?gas\b/,
+  /\bse (me |nos |le |te )?(sale|escapa|fuga|tira) (el )?gas\b/, /\b(?:sale|salia|esta saliendo|tira|esta tirando|pierde|bota) (?:mucho )?gas\b/, /\bgas se (?:me |nos |le )?(?:esta )?(?:sale|saliendo|escapa|escapando|fuga|fugando)\b/, /\bhuevos? podridos?\b/,
+  new RegExp(`\\bfugas? (?:en|de|por) (?:el |la |mi |un |una )?${GAS_PART_ES} (?:de |del )?gas\\b`), new RegExp(`\\b${GAS_PART_ES} (?:de|del) gas (?:[a-z]+ ){0,3}(?:fugas?|fugando)\\b(?! de agua)`),
+  new RegExp(`\\b(?:${GAS_PART_ES}|calentador|boiler|secadora|cocina) (?:de|a) gas (?:[a-z]+ ){0,2}huele(?! (?:a|como) )`), new RegExp(`\\bhuele (?:muy )?(?:mal|raro|feo|fuerte) (?:el |la |mi )?(?:${GAS_PART_ES}|calentador|boiler|secadora|cocina) (?:de|a) gas\\b`),
+  new RegExp(`\\b${GAS_PIPE_ES} (?:de|del) gas (?:[a-z]+ ){0,2}(?:rot[oa]|rompio|revent[a-z]+|perforad[oa])\\b`), new RegExp(`\\b(?:revent[a-z]+|rompi[a-z]*|perfor[a-z]+|rot[oa]) (?:el |la |un |una |mi )?${GAS_PIPE_ES} (?:de|del) gas\\b`),
   // Russian (ё is read as е; "не пахнет газом", "не идёт газ" are joined into one word first and do not match)
-  /(?:^|[^а-я])пахнет (?:природным )?газом/, /(?:^|[^а-я])пахнет газ/, /запах (?:природного )?газа/, /запах газ/, /утечк[аиуе] (?:природного )?газа/,
-  /(?:^|[^а-я])газ (шипит|пахнет|утекает|травит|идет)/, /(?:^|[^а-я])(?:утекает|идет) газ(?![а-я])/, /(?:^|[^а-я])(?:травит|шипит|пропуска\S*) газ(?:ов[а-я]*)?(?![а-я])/,
-  /(?:^|[^а-я])газов\S* (?:кран|труб\S*|счетчик\S*|баллон\S*|шланг\S*|вентил\S*|плит\S*|колонк\S*) (?:травит|пропуска(?:ет|ют|л|ла|ло|ли)?(?![а-я])(?! (?:вод|воздух)))/, /(?:^|[^а-я])газом (?:пахнет|воняет|несет)/,
-  /(?:^|[^а-я])(?:воняет|несет) газом/, /тухл\S* яиц/,
+  new RegExp(`(?:^|[^а-я])${SMELLS_RU}(?:,? ${NOT_GAS_RU}[а-я]+){0,3},? га[зс](?:[оа]м|ами|а|у)?(?![а-я])`), new RegExp(`(?:^|[^а-я])${REEKS_RU}(?: ${NOT_GAS_RU}[а-я]+){0,3} ${BY_GAS_RU}`), new RegExp(`(?:^|[^а-я])${BY_GAS_RU}(?:(?:,? ${NOT_GAS_RU}[а-я]+){0,3},? ${SMELLS_RU}|(?: [а-я]+)? ${REEKS_RU})(?![а-я])`),
+  new RegExp(`(?:^|[^а-я])(?:${SMELLS_RU}|запах[а-я]*)(?: ${NOT_GAS_RU}[а-я]+){0,3} газов[а-я]* (?:${GAS_PIPE_RU}|${GAS_MACHINE_RU})`), new RegExp(`(?:^|[^а-я])газов[а-я]* (?:${GAS_PIPE_RU}|${GAS_MACHINE_RU})(?: ${NOT_GAS_RU}[а-я]+){0,2} ${SMELLS_RU}(?! (?!чем-то)[а-я]+(?:ом|ем|ью|ами|ями|ои|еи)(?![а-я]))`),
+  new RegExp(`(?:^|[^а-я])запах(?:а|у|ом|и)?(?: ${NOT_GAS_RU}[а-я]+){0,2} газ(?:а|ом|у)?(?![а-я])`), new RegExp(`(?:^|[^а-я])(?:утечк|протечк)[а-я]*(?: (?!вод)[а-я]+){0,2} газ(?:а|у|ом)?(?![а-я])`), new RegExp(`(?:^|[^а-я])утечк[а-я]*(?: (?!вод)[а-я]+)? газов[а-я]* (?:${GAS_PIPE_RU}|плит)`), /(?:^|[^а-я])газов[а-я]* утечк/,
+  /чувств[а-я]+(?: [а-я]+)? газ(?![а-я])/, /(?:^|[^а-я])(?:чую|чуем|ощущаю|ощущаем)(?: [а-я]+)? газ(?![а-я])/, /(?:^|[^а-я])(?:надыша|отрави|отравл)[а-я]* (?:[а-я]+ )?газом/,
+  /(?:^|[^а-я])газ (?:сильно |немного |постоянно |где-то )?(шипит|пахнет|утекает|травит|идет|течет|вытекает|выходит(?! (?:дорог|дешев|на |в ))|просачивается|сочится)/, /(?:^|[^а-я])(?:утекает|идет|течет|вытекает|выходит|просачивается|сочится) газ(?![а-я])(?! (?:колонк|котел|котл))/, /(?:^|[^а-я])(?:травит|шипит|пропуска\S*) газ(?:ов[а-я]*)?(?![а-я])/,
+  /(?:^|[^а-я])газов\S* (?:кран|труб\S*|счетчик\S*|баллон\S*|шланг\S*|вентил\S*|плит\S*|колонк\S*) (?:травит|пропуска(?:ет|ют|л|ла|ло|ли)?(?![а-я])(?! (?:вод|воздух)))/,
+  new RegExp(`(?:^|[^а-я])газов[а-я]* ${GAS_PIPE_RU} (?:[а-я]+ )?(?:течет|${GAS_BROKE_RU})(?! вод)`), new RegExp(`(?:^|[^а-я])(?:течет|${GAS_BROKE_RU}) (?:[а-я]+ )?газов[а-я]* ${GAS_PIPE_RU}`), /(?:тухл|протух|гнил)\S* я[ие]?ц/,
+  /\b(?:pa(?:h|kh|x)n[ei]t|von[yi]?a[ye]*t) (?:[a-z]+ ){0,2}ga[sz](?:om|am)?\b|\bzapa(?:h|kh|x) ga[sz]a?\b|\but[ei]chk[aiu] ga[sz]a?\b/, // in Latin letters: "pahnet gazom"
 ];
-const GAS_NOT_RU = /(^|[^а-я])не (?=(?:пахнет|воняет|несет|идет|утекает|пропуска|травит|шипит))/g; // "не пахнет газом" is joined: no leak
+const GAS_NOT_RU = /(^|[^а-я])не (?=(?:пахнет|пахло|пахнуть|запахло|воняет|воняло|несет|прет|тянет|идет|течет|выходит|утекает|пропуска|травит|шипит|чувств|чую|ощуща))/g; // "не пахнет газом" is joined: no leak
 // A gas or carbon-monoxide alarm going off is an emergency too ("CO alarm going off", "suena el detector de gas",
 // "датчик газа постоянно пищит"); one that is not going off ("not going off", "no suena", "не сработал") is not.
 const GAS_DEVICE_EN = '(?:natural gas|gas|methane|propane|co|carbon monoxide)(?: line| pipe)?(?: leak)? (?:detector|sensor|alarm|monitor|detection system)s?';
 const ON_EN = '(?:(?:found|finds|detected|is showing|showing|shows|showed) an? (?:gas )?leak|won\'?t stop(?! chirp)|will not stop(?! chirp)|doesn\'?t stop(?! chirp)|does not stop(?! chirp)|keeps going off|going off|goes off|went off|gone off|beep(?:s|ing|ed)?|buzz(?:es|ing|ed)?|sounding|sounded|alarming|triggered|activated|ringing|blaring|screaming|detected|is detecting|detecting)';
 const GAS_DEVICE_ES = '(?:detector|alarma|sensor)(?:es|s)? de (?:fugas? de )?(?:gas|monoxido)';
 const ON_ES = '(?:suena|suenan|sonar|sono|sonaron|sonando|pita|pitan|pitar|pito|pitando|se activo|se activaron|se disparo|se dispararon|se ha activado|se han activado|se ha disparado|se han disparado|se prendio|se encendio|activad[oa]s?|detecto)';
-const GAS_DEVICE_RU = '(?:газов\\S* (?:датчик|сигнализац|сигнализатор)\\S*|(?:датчик|сигнализац|сигнализатор|газоанализатор)\\S*(?: утечки)?(?: угарного| природного)? газа|(?:датчик|сигнализац|сигнализатор)\\S* (?:со|co)(?![а-яa-z])|газоанализатор\\S*)';
+const GAS_DEVICE_RU = '(?:газов\\S* (?:датчик|сигнализац|сигнализатор)\\S*|(?:датчик|сигнализац|сигнализатор|газоанализатор)\\S*(?: утечки| протечки)?(?: угарного| природного)? газа|(?:датчик|сигнализац|сигнализатор)\\S* (?:со|co)(?![а-яa-z])|газоанализатор\\S*)';
 const ON_RU = '(?:сработал\\S*|срабатывает(?![а-я])|пищит(?![а-я])|пищат(?![а-я])|запищал\\S*|звенит(?![а-я])|зазвенел\\S*|орет(?![а-я])|воет(?![а-я])|завыл\\S*|гудит(?![а-я])|загудел\\S*|сигналит(?![а-я])|сигналят(?![а-я])|подает (?:звуковои )?сигнал\\S*|подают (?:звуковои )?сигнал\\S*|(?:начал|стал)\\S* (?:пищать|звенеть|сигналить|выть|гудеть)|не (?:перестает|прекращает) (?:пищать|звенеть|сигналить|выть|гудеть))';
 const GAS_NOT = [
   new RegExp(`\\b(?:not|never|isn'?t|wasn'?t|didn'?t|doesn'?t|won'?t|don'?t|hasn'?t|haven'?t|hadn'?t|stopped|quit)(?: (?!stop)[a-z]+)? ${ON_EN}`, 'g'), // "won't stop beeping" is still beeping
@@ -32,6 +67,9 @@ const GAS_NOT = [
   new RegExp(`((?:^|[^а-я]))не (?=${ON_RU})`, 'g'), // joined into one word: "несработал" is no alarm
   // no leak found, no gas smell ("the test found no leaks", "didn't find a leak", "no gas smell", "no huele a gas", "утечка не обнаружена")
   /\bno (?:gas |propane )?leaks? (?:was |were )?(?:found|detected)\b|\b(?:found|finds|showed|shows|showing|detected) no (?:gas )?leaks?\b|\b(?:didn'?t|did not|doesn'?t|does not|hasn'?t|has not) (?:find|show|detect)(?: an?| any)?(?: gas)?(?: leaks?)?\b|\bno (?:gas|propane) (?:smell|odou?r)\b|\bno (?:smell|odou?r) of (?:natural )?(?:gas|propane)\b|\b(?:don'?t|do not|doesn'?t|does not|can'?t|cannot|didn'?t|did not) smell(?: like| of)? (?:any )?(?:natural )?(?:gas|propane)\b|\bno huele a gas\b|\bsin (?:olor a gas|fugas?)\b|\bno (?:se )?(?:encontr|detect)\w* (?:ninguna )?fugas?\b|(?:^|[^а-я])(?:утечк\S* (?:газа )?не (?:обнаружен|выявлен|найден)\S*|не (?:нашл|нашел|обнаружил|выявил)\S*(?: утечк\S*)?(?: газа)?|без утечк\S*)/g,
+  // the smell or the leak said not to be there in other words: "not a gas leak", "no hay olor a gas", "no sale gas", "запаха газа нет", "нет утечки"
+  /\b(?:no|not|not a|isn'?t a|never|no longer) (?:natural )?(?:gas|propane) (?:leaks?|smell|odor)\b|\b(?:not|never|no longer|stopped) smell(?: like| of)? (?:any )?(?:natural )?(?:gas|propane)\b|\bno (?:hay|es|tiene|siento|se siente|percibo|detecto) (?:una? |ningun[ao]? |el |la )?(?:olor|fugas?|escapes?)(?: (?:a|de|del) (?:gas|propane))?\b|\bno (?:me |se |le )?(?:huele|huelo|sale|tira|pierde|escapa) (?:nada )?(?:a |el |de )?(?:gas|propane)\b/g,
+  /(^|[^а-я])(?:(?:нет|нету|без|никакого|не было) (?:[а-я]+ )?(?:запаха|утечки|утечек)(?: газа)?|не (?:чувств|чу[юе]|ощуща|слыш)[а-я]* (?:[а-я]+ )?(?:запах[а-я]* )?(?:газ[ау]?|газом)|запах[а-я]*(?: газа)? (?:нет|нету|не (?:чувств|ощуща|слышн|было)[а-я]*)|утеч[а-я]*(?: газа)? (?:нет|нету|не было)|перестал[а-я]* (?:пахнуть|вонять)(?: газом)?)(?![а-я])/g,
 ];
 const GAS_ALARM_ON = [
   new RegExp(`\\b${GAS_DEVICE_EN}(?:'s)?(?:,? [a-z']+){0,4},? ${ON_EN}\\b`), /\b(?:natural gas|gas|co|carbon monoxide|methane|propane) (?:leak )?(?:was |is |has been )?detected\b/,
@@ -41,7 +79,7 @@ const GAS_ALARM_ON = [
 ];
 // Installing, replacing or buying a gas sensor is planned work ("install a gas leak sensor"): with such a word the sensor's name
 // is taken out before the leak words are read. Without one ("gas leak detector found a leak") the leak words still count.
-const GAS_SENSOR = /\b(natural gas|gas|propane|methane)( line| pipe)?( leak)? (detector|sensor|alarm|monitor)s?\b|\b(gas|propane)( leak)? detection systems?\b|систем\S* (?:контроля|обнаружения|защиты от) утечк\S* газа|\b(detector|alarma|sensor)(es|s)? de (fugas? de )?gas\b|(газов\S* )?(датчик|сигнализатор|сигнализац|газоанализатор)\S*( утечки)?( газа)?/g;
+const GAS_SENSOR = /\b(natural gas|gas|propane|methane)( line| pipe)?( leak)? (detector|sensor|alarm|monitor)s?\b|\b(gas|propane)( leak)? detection systems?\b|систем\S* (?:контроля|обнаружения|защиты от) (?:утечк|протечк)\S* газа|\b(detector|alarma|sensor)(es|s)? de (fugas? de )?gas\b|(газов\S* )?(датчик|сигнализатор|сигнализац|газоанализатор)\S*( утечки| протечки)?( газа)?/g;
 const GAS_PLANNED = /\b(install\w*|replac\w*|mount\w*|set up|setup|buy\w*|new|add|adding|recommend\w*|price|cost|quote|upgrade\w*|hardwir\w*|hard-wir\w*|put in|swap\w*)\b|\bhow much\b|\b(?:need|needs|needed|want|wants|looking for)(?: to (?:install|replace|buy|get|add|put in))? (?:a |an |new |another |some )*(?=(?:natural gas|gas|propane|methane|co|carbon monoxide)(?: line| pipe)?(?: leak)? (?:detector|sensor|alarm|monitor|detection system))|\b(?:necesito|necesita|necesitamos|busco|buscamos|quiero)(?: (?:un|una|unos|unas|nuevo|nueva))* (?=(?:detector|alarma|sensor)(?:es|s)? de)|\b(instalar|instalacion|cambiar|cambio|reemplaz\w*|poner|colocar|comprar|nuev[oa]s?|montar|presupuesto|precio|cuanto (cuesta|vale|cobran))\b|(?:^|[^а-я])(?:установ|постав|замен|поменя|монтаж|подключ|купить|покупк|нужен|нужна|нужны|новы|нова|подобрать|цена|стоимост|сколько стоит)/;
 // A leak test of a new gas line is planned work too.
 const GAS_TEST = /\b(?:gas|propane) (?:line |pipe |tank )?(?:leak|pressure) (?:test|testing|check|inspection)s?\b|\b(?:prueba|inspeccion) de (?:fugas? de )?gas\b|опрессовк\S*( газ\S*)?|проверк\S* (?:герметичност\S*|на утечк\S*)( газ\S*)?/g;
@@ -65,7 +103,7 @@ const GAS_WATER_SMELL = new RegExp([
 ].join(''), 'g');
 /** True when the words describe a gas leak happening now. */
 export const gasDanger = (text: string | null | undefined) => {
-  const t = norm(text ?? ''); if (t.length <= 2) return false;
+  const t = spelled(norm(text ?? '')); if (t.length <= 2) return false;
   const said = GAS_NOT.reduce((x, r, i) => x.replace(r, i === 3 ? '$1не' : ' '), t).replace(/ {2,}/g, ' ');
   if (GAS_ALARM_ON.some((r) => r.test(said))) return true;
   // "calentador de agua" is a water heater: its smell is not the water's
@@ -77,6 +115,16 @@ export const gasDanger = (text: string | null | undefined) => {
 };
 /** The gas-leak service itself: its page and its search results always show the warning first. */
 export const GAS_SERVICES = new Set(['gas-leak-detection-and-repair']);
+// A search that begins with that job warns too, so that no way to write a leak is missed ("gas problem", "проблема с газом"),
+// unless its words name planned gas work, a pro, a bill or a machine that only does not start.
+const GAS_WORK = new RegExp([
+  '\\b(?:install|replac|chang|swap|upgrad|mov(?:e|ing)|extend|relocat|run|cap|connect|hook|convert|test|check|inspect|certif|permit|repair|fix|servic|price|cost|quote|estimate|bill|account|station|meter|pressure|valve|shut|turn|pilot|ignit|light|start|work|heat|detect|sensor|alarm|plumb|technic|contract|handym|fireplace|furnace|boiler|tankless|dryer|grill|tank|fitter)[a-z]*\\b',
+  '\\b(?:new|add|adding|pro|pros|how much|no gas|sin gas|no hay gas)\\b',
+  '\\b(?:instal|cambi|reemplaz|nuev|poner|coloc|conect|mover|agreg|preci|cuant|cuest|cobra|presupuest|revis|prueb|inspec|medidor|recib|factur|permis|cilindr|valvul|llave|cerr|cort|abri|apag|prend|enciend|sirv|funcion|presion|calentador|secador|asador|parrill|tanque|tecnic|plomer|gasfit|gasist|maestr|repar|arregl)[a-z]*\\b',
+  '(?:^|[^а-я])(?:не (?:работа|зажига|гор|включа|грее|идет)|нет газ|без газа|установ|постав|став|замен|помен|меня|подключ|подсоед|провест|провод|проклад|перенес|перенос|вывест|вывод|протян|заглуш|отключ|включ|выключ|перекр|провер|опресс|повер|свар|врез|счетчик|колонк|котел|котл|боилер|водонагр|камин|цен|стоим|стоит|сколько|нов|давлен|мастер|специалист|газовщик|техник|сантехник|клапан|датчик|разреш|квитанц|оплат|ремонт|почин|обслуж|услуг|балл?он|оборудов)',
+].join('|'));
+/** Words of planned gas work, of a gas pro, of a bill: no leak is meant. */
+export const gasPlanned = (text: string | null | undefined) => GAS_WORK.test(spelled(norm(text ?? '')));
 
 // Sparks, smoke, a burning smell or water at outlets and wires: a fire or shock risk. Planned work ("smoke detector",
 // "spark plug", "arc-fault breaker", "chimney") and a burnt-out bulb ("foco quemado", "el foco se quemó") are taken out first.

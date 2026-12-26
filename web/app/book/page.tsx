@@ -27,7 +27,7 @@ import { makeT, svcName } from '@/lib/i18n-core';
 import { officeBookable } from '@/lib/office';
 import { startChat } from '@/app/messages/actions';
 import Icon from '@/components/Icon';
-import { ourFile } from '@/lib/photos';
+import { ourFile, ownPhotoUrl } from '@/lib/photos';
 import { read } from '@/lib/read';
 import { postById } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
@@ -35,6 +35,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { getLoc } from '@/lib/loc';
 import { bookKey, picsKey } from '@/lib/drafts';
 import { ownPriceWords } from '@/lib/order-price';
+import { ownWords } from '@/lib/request-frame';
 import { showStars } from '@/lib/levels';
 
 type SP = Promise<Record<string, string | undefined>>;
@@ -109,13 +110,18 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const guest = isLive() && !meNow;
   // "Book again": the address of that job comes back, read only from the client's own job (an admin's session reads
   // every address, so the client is checked here too). A draft typed in this tab still wins (the field is marked).
-  const fromId = meNow && mode !== 'estimate' && sp.from && /^[0-9a-f-]{36}$/i.test(sp.from) ? sp.from : null;
-  let againAddr = '';
+  const follows = mode !== 'estimate' && sp.from && /^[0-9a-f-]{36}$/i.test(sp.from) ? sp.from : ''; // (also before the sign-in: the draft has its name from it)
+  const fromId = meNow && follows ? follows : null;
+  // "Pick another time" of a request that came to nothing: what the client wrote in it comes back too (their words, the quick
+  // answers, the photos), for the same job. A finished job is another story each time: only its address.
+  let againAddr = '', before = { words: '', qa: '', photos: [] as string[] };
   if (meNow && fromId) {
     const sb = await supabaseServer();
-    againAddr = (read(await sb.from('booking_address').select('address, booking:bookings!inner(client_id)').eq('booking_id', fromId).eq('booking.client_id', meNow.id).maybeSingle()) as { address?: string } | null)?.address
-      // a job from before the addresses were kept apart (0074) still has its address on the job itself
-      ?? (read(await sb.from('bookings').select('address').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()) as { address?: string } | null)?.address ?? '';
+    const [at, b] = await Promise.all([sb.from('booking_address').select('address, booking:bookings!inner(client_id)').eq('booking_id', fromId).eq('booking.client_id', meNow.id).maybeSingle(),
+      sb.from('bookings').select('address, status, notes, photos').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()]).then(([a, c]) => [read(a) as { address?: string } | null, read(c)] as const);
+    // (a job from before the addresses were kept apart, 0074, still has its address on the job itself)
+    againAddr = at?.address ?? b?.address ?? '';
+    if (b?.status === 'cancelled') before = { ...ownWords(b.notes ?? ''), photos: ((b.photos ?? []) as string[]).filter((u) => ownPhotoUrl(u, meNow.id)).slice(0, 6) };
   }
   // The phone the client gave with their last visit comes back the same way (only from their own orders), else the one of
   // their account: that one the pro reads after the yes also when this field is left empty.
@@ -239,12 +245,12 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
       {!noForm && <BookForm off={Boolean(demo)} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
-        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), ...(meNow ? { as: meNow.id } : {}), key: randomUUID() }}
+        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(follows ? { from: follows } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), ...(meNow ? { as: meNow.id } : {}), key: randomUUID() }}
         summary={{ mode, to: name, office: pro?.company?.name, own: tr(ownPriceWords('client', Boolean(pro?.company))), svc: chosen, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
           urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
           services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])), ...(pro ? {} : { days: Object.fromEntries(askDays.map(([v]) => [v, prefLabel(v, new Date().toISOString(), tr)])) }) }}
-        guest={guest} askName={askName} lastPhone={lastPhone} lastAddress={againAddr} keepsPhone={Boolean(accPhone)} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
+        guest={guest} askName={askName} lastPhone={lastPhone} lastAddress={againAddr} lastWords={before.words} keepsPhone={Boolean(accPhone)} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div key="what" className="card step">
           <h2><i>1</i>{tr('What needs doing')}</h2>
@@ -256,11 +262,12 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           </select>}
           {pro?.minJob ? <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
           {/* "The price above is for one": not said of a number that is only the pro's smallest job. */}
-          <SvcQuestions initial={svc?.id} priced={priced.filter((id) => price(id) !== pro?.minJob && !onPhoto(id))} />
-          <AskText pro={notePro} className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} />
+          <SvcQuestions initial={svc?.id} given={before.qa} priced={priced.filter((id) => price(id) !== pro?.minJob && !onPhoto(id))} />
+          <AskText pro={notePro} className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} {...(before.words ? { defaultValue: before.words, 'data-prefill': '1' } : {})} />
+          {(before.words || before.photos.length > 0) && <span className="mu xs">{tr('What you wrote in that request is filled in. Change what is different now.')}</span>}
           {/* "I smell gas" typed here: what to do first comes up at once, before a visit is asked for. */}
           <DangerWatch names="notes" />
-          <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} tabKey={picsKey(bookKey((pro ?? company)!.slug, estimate))} />
+          <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} given={before.photos} tabKey={picsKey(bookKey((pro ?? company)!.slug, estimate, follows))} />
           <span className="mu xs">{tr('Best: the whole place, the problem up close, and the label with the brand. No faces or house numbers, please.')}</span>
         </div>
 

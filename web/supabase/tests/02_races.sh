@@ -889,7 +889,7 @@ vals=""; for n in 1 2 3 4 5 6 7 8 9 a b; do
   vals="$vals${vals:+, }('70000000-0000-0000-0000-000000000b0$n', '$CL30', '$T30', '$CO18', 'faucet-replacement', 'done', 'office', 200, '30 Race St, San Mateo, CA 94401', now() - interval '7 days' + interval '$((16#$n)) hours', now() - interval '6 days')"
 done
 q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T30', 'ae-thirty', 'Ari Thirty', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T30', 'technician') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at, done_at) values $vals;" >/dev/null
-[ "$(q "select count(*) || ' ' || max(id::text) from public.bookings b where b.status = 'done' and b.client_confirmed_at is null and b.done_at < now() - interval '5 days' and not exists (select 1 from public.problems p where p.booking_id = b.id and p.status = 'open')")" = "11 $J30P" ] \
+[ "$(q "select count(*) || ' ' || max(id::text) from public.bookings b where b.status = 'done' and b.client_confirmed_at is null and b.done_at < now() - interval '5 days' and not exists (select 1 from public.problems p where p.booking_id = b.id and (p.status = 'open' or p.resolved_at > now() - interval '5 days'))")" = "11 $J30P" ] \
   || fail "could not write the jobs for case 30 (or other jobs wait for the self-confirm)"
 rm -f "${T:?}"/*.pid
 # A third session holds the log of job steps a moment: the self-confirm holds its first ten jobs and waits at the first
@@ -1632,3 +1632,99 @@ grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine t
 grep -q 'ERROR' "$T/w" "$T/x" && fail "the decision or the closing failed: $(cat "$T/w" "$T/x")"
 for x in "$UF" "$UG"; do [ "$(q "select string_agg(status || ' ' || coalesce(copy, '-') || ' ' || cardinality(photos), ',') || ' ' || (select count(*) from public.removed_things where author_id = '$x' and body <> '') from public.user_reports where target_id = '$x'")" = 'closed - 0 0' ] || fail "the words of a closed account stayed after the decision: $(q "select status || ' ' || coalesce(copy, '-') from public.user_reports where target_id = '$x'")"; done
 echo "ok  an account is closed at the moment a report about it is decided: one waits for the other, and nothing of the words stays, whichever comes first (0109, 0112)"
+
+# 54) the administrator stops a pro's page at the moment the pro sends a quote: the quote waits and is refused; the other way round, the
+# stop waits for the quote and closes it with the others. Before, the quote read the page as it was a moment ago and stayed open with a
+# pro nobody vouches for: the client pressed "Accept" and nobody came (0109)
+rm -f "${T:?}"/*.pid
+q "delete from public.quotes where pro_id = '$MIKE' and status = 'sent';" >/dev/null
+MIKE_WAS=$(q "select status from public.pros where id = '$MIKE'"); L54='[{"kind":"labor","label":"Work","amount":180}]'
+B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, address, starts_at) values ('$UC', '$MIKE', 'faucet-replacement', 'confirmed', 'client', '54 Race St, San Mateo, CA 94401', $(at 12 8)) returning id;")
+[ -n "$B" ] && [ "$MIKE_WAS" = verified ] || fail "could not make the visit for case 54 (the page is $MIKE_WAS)"
+{ me a; as "$UE"; echo "begin; select public.refuse_check('pro', '$MIKE', 'The photo is of somebody else'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; echo "select public.send_quote('$C51', 'New sink', '$L54');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the quote did not wait for the stop of the page:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "stopping the page failed: $(cat "$T/w")"
+grep -q 'page stopped' "$T/x" || fail "a page that was just stopped sent a quote: $(cat "$T/x" "$T/y")"
+[ "$(q "select (select status from public.bookings where id = '$B') || ',' || (select count(*) from public.quotes where pro_id = '$MIKE' and status = 'sent')")" = 'cancelled,0' ] || fail "a quote or the visit of a stopped page stayed open"
+for how in "select public.send_quote('$C51', 'New sink', '$L54');" "select public.send_agreed_sum('$B', 'New faucet', 240, '50000000-0000-0000-0000-0000000005fb');"; do
+  rm -f "${T:?}"/*.pid
+  q "set session_replication_role = replica; update public.pros set status = 'verified' where id = '$MIKE'; delete from public.refusals where pro_id = '$MIKE'; update public.bookings set status = 'confirmed' where id = '$B';" >/dev/null
+  { me a; as "$MIKE"; echo "begin; $how select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+  held a
+  { me b; mid a; as "$UE"; echo "select public.refuse_check('pro', '$MIKE', 'The photo is of somebody else');"; } | $P >"$T/y" 2>"$T/x" &
+  waited a b "the stop did not wait for the quote:" "$T/x"
+  wait || true
+  grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+  grep -q 'ERROR' "$T/w" "$T/x" && fail "the quote or the stop failed: $(cat "$T/w" "$T/x")"
+  [ "$(q "select (select status from public.bookings where id = '$B') || ',' || (select string_agg(distinct status, '+') from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > now() - interval '1 minute') || ',' || (select status from public.pros where id = '$MIKE')")" = 'cancelled,closed,suspended' ] \
+    || fail "a quote that was on its way stayed open after the stop: $(q "select string_agg(title || ' ' || status, ',') from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > now() - interval '1 minute'")"
+done
+q "set session_replication_role = replica; update public.pros set status = 'verified' where id = '$MIKE'; delete from public.refusals where pro_id = '$MIKE'; delete from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > now() - interval '2 minutes';" >/dev/null
+echo "ok  a page is stopped at the moment its pro sends a quote or a sum: it is refused, or closed with the others (0109)"
+
+# 55) the same picture goes into a post and to the photos of a client's job at the same moment, from two tabs: one waits for the other and is
+# refused, whichever comes first. Before, each looked before the other was done, and a photo of a home stood in a post. Two posts with the same
+# two pictures in another order do not wait for each other for good (0109)
+rm -f "${T:?}"/*.pid
+q "set session_replication_role = replica; update public.bookings set status = 'done', done_at = now(), starts_at = now() - interval '3 days' where id = '$B'; delete from public.posts where pro_id = '$MIKE';" >/dev/null # (three posts a day at most)
+pic() { echo "https://x.supabase.co/storage/v1/object/public/photos/$MIKE/$1"; }
+post() { echo "insert into public.posts (pro_id, body, photos) values ('$MIKE', 'Look at this one', array['$(pic "$1")'${2:+, '$(pic "$2")'}]);"; }
+home() { echo "insert into public.pro_photos (pro_id, booking_id, url, kind) values ('$MIKE', '$B', '$(pic "$1")', 'after');"; }
+{ me a; as "$MIKE"; echo "begin; $(post race55a-hdm-1-a-20x20.jpg) select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; home race55a-hdm-1-a-20x20.t.jpg; } | $P >/dev/null 2>"$T/x" &
+waited a b "the photo of the job did not wait for the post:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the post failed: $(cat "$T/w")"
+grep -q 'a photo of your own page' "$T/x" || fail "a picture that is just being posted became a photo of a job: $(cat "$T/x")"
+rm -f "${T:?}"/*.pid
+{ me a; as "$MIKE"; echo "begin; $(home race55b-hdm-1-a-20x20.jpg) select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; post race55c-hdm-1-a-20x20.jpg race55b-hdm-1-a-20x20.jpg; } | $P >/dev/null 2>"$T/x" &
+waited a b "the post did not wait for the photo of the job:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the photo of the job failed: $(cat "$T/w")"
+grep -q 'a photo of a client' "$T/x" || fail "a photo of a client's home was posted: $(cat "$T/x")"
+rm -f "${T:?}"/*.pid
+{ me a; as "$MIKE"; echo "begin; $(post race55d-hdm-1-a-20x20.jpg race55e-hdm-1-a-20x20.jpg) select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; post race55e-hdm-1-a-20x20.jpg race55d-hdm-1-a-20x20.jpg; } | $P >/dev/null 2>"$T/x" &
+waited a b "the second post did not wait for the first:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "two posts with the same pictures: $(cat "$T/w" "$T/x")"
+[ "$(q "select (select count(*) from public.posts where pro_id = '$MIKE' and body = 'Look at this one') || ',' || (select count(*) from public.pro_photos where booking_id = '$B')")" = '3,1' ] || fail "the posts or the photo of case 55 are not as they should be"
+q "delete from public.posts where pro_id = '$MIKE' and body = 'Look at this one'; delete from public.pro_photos where booking_id = '$B';" >/dev/null
+echo "ok  a picture goes into a post and to the photos of a job at the same moment: one waits for the other and is refused, whichever comes first (0109)"
+
+# 56) the administrator writes to somebody, or warns them, at the moment they close the account: the words wait and are refused (the journal
+# said "sent" about a note nobody got); the other way round, the closing waits, and the note goes with the account (0112)
+UH=00000000-0000-0000-0000-000000000401; UI=00000000-0000-0000-0000-000000000402; UJ=00000000-0000-0000-0000-000000000403
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UH', 'uh56@t.co', '{\"full_name\": \"Leo One\"}'), ('$UI', 'ui56@t.co', '{\"full_name\": \"Leo Two\"}'), ('$UJ', 'uj56@t.co', '{\"full_name\": \"Leo Three\"}') on conflict do nothing; delete from public.admin_log where admin_id = '$UE';" >/dev/null
+for x in "$UH admin_write" "$UI admin_warn"; do set -- $x; rm -f "${T:?}"/*.pid
+  { me a; as "$1"; echo "begin; select public.delete_my_account(); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+  held a
+  { me b; mid a; as "$UE"; echo "select public.$2('$1', 'Please call us about your order');"; } | $P >"$T/y" 2>"$T/x" &
+  waited a b "$2 did not wait for the closing of the account:" "$T/x"
+  wait || true
+  grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+  grep -q 'ERROR' "$T/w" && fail "the closing failed: $(cat "$T/w")"
+  grep -q 'not found' "$T/x" || fail "$2 was sent to a closed account: $(cat "$T/x")"
+done
+rm -f "${T:?}"/*.pid
+{ me a; as "$UE"; echo "begin; select public.admin_write('$UJ', 'Please call us about your order'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$UJ"; echo "select public.delete_my_account();"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the closing of the account did not wait for the words:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the words or the closing failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select (select count(*) from public.admin_log where admin_id = '$UE' and action in ('Message sent', 'Warning sent')) || ',' || (select count(*) from public.notifications where user_id in ('$UH', '$UI', '$UJ') and (body like 'NovaFides writes%' or body like 'A warning%'))")" = '1,0' ] \
+  || fail "the journal or the notes of closed accounts are not as they should be: $(q "select (select string_agg(action || ' ' || target, ',') from public.admin_log where admin_id = '$UE') || '; ' || (select count(*) from public.notifications where user_id in ('$UH', '$UI', '$UJ'))")"
+echo "ok  the administrator writes to somebody who is closing the account: the words are refused, or were there before (0112)"

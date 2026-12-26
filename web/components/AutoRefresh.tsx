@@ -2,20 +2,26 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { hasSignal } from '@/lib/signal';
-/** Asks for the page's data again every `seconds` while the tab is in sight, and at once when somebody comes back to it later.
- *  Without a connection the page stays as it is (lib/signal). */
-export default function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
+
+const BACK_MS = 5000, CALM_MS = 120e3;
+/** Asks for the page's data again every `seconds` while the tab is in sight (0: not by itself), and at once when somebody comes back to
+ *  it. Without a connection the page stays as it is (lib/signal). `calm`: not while something is being typed or picked there: a form that
+ *  has nothing to do any more would go from under the fingers. */
+export default function AutoRefresh({ seconds = 30, calm }: { seconds?: number; calm?: boolean }) {
   const router = useRouter();
   useEffect(() => {
-    let here = true, asking = false, last = Date.now();
+    let here = true, asking = false, last = Date.now(), typed = 0;
+    const busy = () => calm && Date.now() - typed < CALM_MS;
     const look = async () => {
-      if (asking || document.visibilityState !== 'visible') return;
+      if (asking || document.visibilityState !== 'visible' || busy()) return;
       asking = true; const ok = await hasSignal(); asking = false;
-      if (here && ok) { last = Date.now(); router.refresh(); }
+      if (here && ok && !busy()) { last = Date.now(); router.refresh(); }
     };
-    const back = () => { if (Date.now() - last > seconds * 1000) look(); };
-    const t = setInterval(look, seconds * 1000); document.addEventListener('visibilitychange', back);
-    return () => { here = false; clearInterval(t); document.removeEventListener('visibilitychange', back); };
-  }, [router, seconds]);
+    const back = () => { if (Date.now() - last > BACK_MS) void look(); };
+    const shown = (e: PageTransitionEvent) => { if (e.persisted) back(); }, input = () => { typed = Date.now(); };
+    const t = seconds ? setInterval(look, seconds * 1000) : undefined;
+    document.addEventListener('visibilitychange', back); window.addEventListener('pageshow', shown); document.addEventListener('input', input, true);
+    return () => { here = false; clearInterval(t); document.removeEventListener('visibilitychange', back); window.removeEventListener('pageshow', shown); document.removeEventListener('input', input, true); };
+  }, [router, seconds, calm]);
   return null;
 }

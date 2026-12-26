@@ -11,4 +11,6 @@ export const nameForms = (text: string, lang: Lang): string => {
   if (lang === 'ru') for (const [re, one, two] of RU) text = text.replace(new RegExp(`${re.source}(участник(?= NovaFides)|бывший клиент)`, 'gi'), (_, a, b, w) => `${a}${b} ${/^у/i.test(w) ? one : two}`);
   return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
 };
+/** The first name, for lines that call people by it ("Ken is waiting for your reply"); the site's own words stay whole. '' = no name. */
+export const firstShown = (name: string | null | undefined, tr: T, /** the name stands inside a sentence */ lang?: Lang): string => { const n = (name ?? '').trim(); return OURS.has(n) ? (lang ? nameInText(n, tr, lang) : tr(n)) : n.split(/\s+/)[0]; };
 export const shownName = (name: string | null | undefined, tr: T, none = 'NovaFides member'): string => { const n = (name ?? '').trim() || none; return OURS.has(n) || n === none ? tr(n) : n; };

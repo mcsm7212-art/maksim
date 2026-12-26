@@ -24,6 +24,16 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   const [info, setInfo] = useState<string | null>(null); const [sentAt, setSentAt] = useState(0); const [sends, setSends] = useState(0);
   const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const lock = useRef(false); // one send or check at a time, also between fast taps
+  // What is missing in this part is said by the page itself, beside its field, from the first press on: the browser's own bubble
+  // speaks the language of the browser, not of the page.
+  const [tried, setTried] = useState(false);
+  const lack = {
+    name: (name.match(/\p{L}/gu) ?? []).length < 2 && 'Please write your name: the pro sees it.',
+    email: !email.trim() ? 'Please enter your email: the code and the answer of the pro come to it.' : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && 'This does not look like an email address. Check it and try again.',
+    agree: !agree && 'Please agree to the Terms of Use and Privacy Policy.',
+  };
+  const quiet = (e: React.FormEvent) => e.preventDefault(); // no bubble (Enter in a field asks the browser to check the form)
+  const say = (k: keyof typeof lack) => tried && step === 'form' && lack[k] ? { note: <span className="err" id={`guest-${k}`}>{t(lack[k])}</span>, has: { 'aria-invalid': true, 'aria-describedby': `guest-${k}` } as const } : { note: null, has: {} };
   // The step of the code, as it is after a send. It is kept in this tab: the person goes to the mail program for the code, and the
   // phone may load the page again. (The box "I agree" was ticked before the code was sent.)
   const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: loginNext }); setEmail(x.email); setName(x.name ?? ''); setSends(x.n); setSentAt(x.at); setAgree(true); setMany(false); setStep('code'); };
@@ -36,11 +46,10 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   const send = async () => {
     const f = form(); if (!f) return; setMsg(null);
     // the rest of the form first: the person sees what is missing before any email is sent
-    const bad = [...f.elements].find((el) => !(el as HTMLInputElement).classList?.contains('ghost-req') && 'checkValidity' in el && !(el as HTMLInputElement).checkValidity()) as HTMLInputElement | undefined;
+    const bad = [...f.elements].find((el) => !box.current?.contains(el) && 'checkValidity' in el && !(el as HTMLInputElement).checkValidity()) as HTMLInputElement | undefined;
     if (bad) { bad.reportValidity(); return; }
-    if ((name.match(/\p{L}/gu) ?? []).length < 2) { setMsg(t('Please write your name: the pro sees it.')); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setMsg(t('Please enter your email: the code and the answer of the pro come to it.')); return; }
-    if (!agree) { setMsg(t('Please agree to the Terms of Use and Privacy Policy.')); return; }
+    setTried(true); const first = (['name', 'email', 'agree'] as const).find((k) => lack[k]);
+    if (first) { box.current?.querySelector<HTMLElement>(`[data-guest="${first}"]`)?.focus(); return; }
     await sendCode(false);
   };
   const sendCode = async (again: boolean) => {
@@ -67,18 +76,20 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   };
   // Signed in: the name typed here goes with the form (kept if the account had no name yet).
   if (signed) return <div ref={box} hidden><input type="hidden" name="g_name" value={name} /></div>;
+  const lacks = { name: say('name'), email: say('email'), agree: say('agree') };
   return (
     <div ref={box} className="card step guest-step guest-wait">
       <h3><i>✉</i>{t('How to reach you')}</h3>
       <span className="mu sm">{t('No password and no separate sign-up page: we email you a 6-digit code, you type it here and the request is sent. When the pro answers, a link to the answer comes to this email.')}</span>
       <div className="row2">
-        <label className="f">{t('Your name')}<input className="inp" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} value={name} onChange={(e) => setName(e.target.value)} data-guest="name" /></label>
-        <label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} readOnly={step === 'code'} onChange={(e) => { setEmail(e.target.value); setMany(false); }} data-guest="email" /></label>
+        <div className="guest-f"><label className="f">{t('Your name')}<input className="inp" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} value={name} onChange={(e) => setName(e.target.value)} onInvalid={quiet} {...lacks.name.has} data-guest="name" /></label>{lacks.name.note}</div>
+        <div className="guest-f"><label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} readOnly={step === 'code'} onChange={(e) => { setEmail(e.target.value); setMany(false); }} onInvalid={quiet} {...lacks.email.has} data-guest="email" /></label>{lacks.email.note}</div>
       </div>
-      <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-guest="agree" />
+      <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} {...lacks.agree.has} data-guest="agree" />
         <span><Phrase text={t('I am 18 or older and agree to the {terms} and the {privacy}.')} parts={{ terms: <a href="/terms" target="_blank">{t('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{t('Privacy Policy')}</a> }} /></span></label>
-      {/* holds the form back until the email is confirmed */}
-      <input className="ghost-req" tabIndex={-1} aria-hidden required defaultValue="" />
+      {lacks.agree.note}
+      {/* holds the form back until the email is confirmed; Enter in any field is a press on the button of this part (then: to the code) */}
+      <input className="ghost-req" tabIndex={-1} aria-hidden required defaultValue="" onInvalid={(e) => { quiet(e); if (step === 'code') box.current?.querySelector<HTMLElement>('.code-step input')?.focus(); else if (!busy) void send(); }} />
       {msg && step !== 'code' && <div className="err" role="alert">{msg}</div>}
       {step === 'code'
         ? <GuestCode email={email.trim()} sentAt={sentAt} busy={busy} msg={msg} info={info} cta={t('Confirm and send')}

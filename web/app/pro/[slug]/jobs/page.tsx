@@ -13,6 +13,7 @@ import { jobWords } from '@/lib/job-name';
 import { howMany, moreHref } from '@/lib/more';
 import { takesVisits } from '@/lib/pro-price';
 import { read } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -53,7 +54,7 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
               {j.before_urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /><small>{tr('Before')}</small></a>)}
               {j.after_urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /><small>{tr('After')}</small></a>)}
             </div>}
-            {j.review && <blockquote className="jh-rev">“{j.review}”<span className="mu xs"> · {j.author}</span></blockquote>}
+            {j.review && <blockquote className="jh-rev">“{j.review}”<span className="mu xs"> · {shownName(j.author, tr)}</span></blockquote>}
           </article>); })}
         {!jobs.length && <div className="card empty">{tr(pro.isDemo ? 'This is an example profile: it has no real jobs.' : 'No finished jobs yet. The first ones appear here right after they are done.')}</div>}
       </div>

@@ -10,6 +10,7 @@ import { ownPhotoUrl } from '@/lib/photos';
 import { CITIES } from '@/lib/areas';
 import { miles, nameAt } from '@/lib/geo';
 import { jobStepError } from '@/lib/orders';
+import { SITE_PERSON_ERROR } from '@/lib/claim-errors';
 import { badText, cleanWordsError } from '@/lib/clean-words';
 import { cleanName, NO_NAME } from '@/lib/first-name';
 import { SIGNED_OUT } from '@/lib/signed-out';
@@ -232,7 +233,7 @@ export async function saveMyName(_p: S, f: FormData): Promise<S> {
   const phone = f.has('phone') ? s(f, 'phone').replace(/[^\d+() .-]/g, '').trim().slice(0, 30) : undefined;
   if (phone !== undefined && s(f, 'phone').trim() && !(/^(\D*\d){10,15}\D*$/.test(phone))) return { error: 'Write the phone with its area code, or leave it empty.' };
   const { error } = await (await supabaseServer()).from('profiles').update({ full_name: name, ...(phone !== undefined ? { phone: phone || null } : {}) }).eq('id', me.id);
-  if (error) return { error: AGAIN };
+  if (error) return { error: /site name/.test(error.message) ? SITE_PERSON_ERROR : AGAIN };
   revalidatePath('/account');
   return { ok: 'Saved.' };
 }

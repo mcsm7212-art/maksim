@@ -30,6 +30,15 @@ export const isFrame = (body: string) => body.startsWith(`📋 ${HEAD.estimate}`
 const ANSWERS = new Map<string, readonly [string, string]>(Object.values(SVC_QUESTIONS).flatMap((qs) => qs.flatMap(([q, opts]) => opts.map((o) => [`${q} ${o}`, [q, o]] as const))));
 const answer = (l: string, tr: T) => { const a = ANSWERS.get(l); return a ? `${tr(a[0])} ${tr(a[1])}` : l; };
 
+/** The same words apart, as the form of a request holds them ("Pick another time" fills it in again): what the client typed, and the quick
+ *  answers under it. Without the line of the phone, which has a field of its own. */
+export function ownWords(notes: string): { words: string; qa: string } {
+  if (isFrame(notes)) return { words: '', qa: '' };
+  const lines = notes.split('\n').filter((l) => !l.startsWith('📞')); let n = lines.length;
+  while (n > 0 && ANSWERS.has(lines[n - 1])) n--;
+  return { words: lines.slice(0, n).join('\n').trim(), qa: lines.slice(n).join('\n') };
+}
+
 /** What the client wrote with a visit (bookings.notes): their words as written, the quick answers in the reader's language. */
 export const notesText = (notes: string, tr: T, lang: Lang): string => (isFrame(notes) ? frameText(notes, tr, lang) : notes.split('\n').map((l) => answer(l, tr)).join('\n'));
 

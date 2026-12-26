@@ -21,15 +21,17 @@ async function who(next: string) { if (!isLive()) return null; const me = await 
 /** What the database refused, in kind words: a phone or a rude word in the text, a block between the two, the daily limit. */
 const refused = (m: string) => openRefusal(m) ?? (/lounge: pick a day/.test(m) ? 'Pick today or a later day, up to 6 months ahead.' : null) ?? blockedSay(m) ?? (/limit/.test(m) ? 'You reached today’s limit. Try again tomorrow.' : 'Could not send. Please try again.');
 
-export async function askQuestion(_p: S, f: FormData): Promise<S> {
+/** `keep`: a refused question sent before the page's script was there: the form opens again with its words. */
+type Asked = { error?: string; keep?: { title: string; body: string; trade: string; city: string } } | undefined;
+export async function askQuestion(_p: Asked, f: FormData): Promise<Asked> {
   const me = await writer(); if (!me) return gone();
-  const title = str(f, 'title', 140), body = str(f, 'body');
-  if (title.length < 5) return { error: 'Write your question in a few words.' };
-  const bad = openTextError(title, body); if (bad) return { error: bad };
-  const trade = TRADES.includes(str(f, 'trade')) ? str(f, 'trade') : null;
+  const title = str(f, 'title', 140), body = str(f, 'body'), city = str(f, 'city', 60), trade = TRADES.includes(str(f, 'trade')) ? str(f, 'trade') : null;
+  const no = (error: string): Asked => ({ error, keep: { title, body, trade: trade ?? '', city } });
+  if (title.length < 5) return no('Write your question in a few words.');
+  const bad = openTextError(title, body); if (bad) return no(bad);
   const photos = f.getAll('q_photo').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 4);
-  const { data, error } = await (await supabaseServer()).from('questions').insert({ user_id: me.id, title, body, trade, city: str(f, 'city', 60) || null, photos }).select('id').single();
-  if (error) return { error: refused(error.message) };
+  const { data, error } = await (await supabaseServer()).from('questions').insert({ user_id: me.id, title, body, trade, city: city || null, photos }).select('id').single();
+  if (error) return no(refused(error.message));
   revalidatePath('/questions');
   redirect(`/questions/${data.id}`);
 }
@@ -46,7 +48,7 @@ export async function deleteQuestion(_p: S, f: FormData): Promise<S> {
 export async function answerQuestion(_p: S, f: FormData): Promise<S> {
   const q = str(f, 'question');
   const me = await writer(); if (!me) return gone();
-  if (!me.pro || me.pro.status !== 'verified') return { error: 'Only verified pros can answer.' };
+  if (!me.pro || me.pro.status !== 'verified') return { error: 'Only pros approved by NovaFides can answer.' };
   const body = str(f, 'body');
   if (body.length < 2) return { error: 'Write your answer first.' };
   const bad = openTextError(body); if (bad) return { error: bad };

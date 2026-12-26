@@ -10,8 +10,9 @@ export type Row = { kind: InvLine['kind']; description: string; qty: string; pri
  *  after a reload or a look at another page. Every open form writes a place of its own, so two tabs with the same bill never write over
  *  each other. With the lines go the account that wrote them, the agreed price they were written for, and the bill they are for: the
  *  save key (a new one), or the draft with its edit number. `was`: the words of the presses that got no answer, a save that had
- *  arrived all the same is known by them. `took`: the words of other forms these go on from (markOf). `tab`, `time`: where and when. */
-export type Kept = { uid: string; rows: Row[]; rate: string; note: string; pay: string; due: string; seen: number | null; key?: string; bill?: string; rev?: number; was?: BillWords[]; took?: string[]; tab: string; time: number };
+ *  arrived all the same is known by them. `from`: where they began: one name for all that is typed on from there, also in another tab that
+ *  went on from it; "Start over" begins anew. `took`: the words of other forms these go on from (markOf). `tab`, `time`: where and when. */
+export type Kept = { uid: string; rows: Row[]; rate: string; note: string; pay: string; due: string; seen: number | null; key?: string; bill?: string; rev?: number; was?: BillWords[]; from?: string; took?: string[]; tab: string; time: number };
 /** Where words stand in this browser, and as which text (another tab may have typed since it was read). */
 export type Place = { place: string; raw: string | null };
 /** `m`: what they are known by (markOf). `old`: the draft was changed since they were typed, in another tab or by a teammate: they are shown
@@ -28,12 +29,15 @@ const whole = (raw: string | null, uid: string): Kept | null => {
   let d: Kept | null; try { d = JSON.parse(raw ?? 'null'); } catch { return null; }
   return d && d.uid === uid && Array.isArray(d.rows) && d.rows.length > 0 && d.rows.length <= MAX_LINES && d.rows.every((r) => INV_KINDS.includes(r?.kind) && [r.description, r.qty, r.price].every((x) => typeof x === 'string'))
     && [d.rate, d.note, d.pay, d.due].every((x) => typeof x === 'string') && (d.seen === null || typeof d.seen === 'number') && (d.was === undefined || (Array.isArray(d.was) && d.was.every((w) => Array.isArray(w?.items))))
-    && (d.took === undefined || (Array.isArray(d.took) && d.took.every((x) => typeof x === 'string'))) ? d : null;
+    && (d.from === undefined || typeof d.from === 'string') && (d.took === undefined || (Array.isArray(d.took) && d.took.every((x) => typeof x === 'string'))) ? d : null;
 };
-/** What the words of a form are known by: what they say, and the bill they are for. The same words in another tab, or in the same one after a
- *  reload, are the same; typed on, they are others. */
-const markOf = (k: Pick<Kept, 'rows' | 'rate' | 'note' | 'pay' | 'due' | 'key' | 'bill'>): string =>
-  fingerprint(JSON.stringify([k.bill ?? k.key?.slice(0, 32) ?? '', k.rows.map((r) => [r.kind, r.description, r.qty, r.price]), k.rate, k.note, k.pay, k.due]));
+/** What the words of a form say, and for which bill. */
+const says = (k: Pick<Kept, 'rows' | 'rate' | 'note' | 'pay' | 'due' | 'key' | 'bill'>): string =>
+  JSON.stringify([k.bill ?? k.key?.slice(0, 32) ?? '', k.rows.map((r) => [r.kind, r.description, r.qty, r.price]), k.rate, k.note, k.pay, k.due]);
+/** What they are known by: what they say, and where they began. The same words in another tab that went on from them, or in the same one after
+ *  a reload, are the same; typed on they are others, and so are the very same ones typed again after "Start over": those are not over when
+ *  that other tab saves what it made of the first ones. */
+const markOf = (k: Parameters<typeof says>[0] & Pick<Kept, 'from'>): string => fingerprint(`${says(k)} ${k.from ?? ''}`);
 /** Words that are over (settle), the newest first: a form that still says them in another tab, or that comes back out of the history of the
  *  browser, does not keep them any more. */
 const overs = (): string[] => { try { const x: unknown = JSON.parse(unsent.getItem(OVER) ?? '[]'); return Array.isArray(x) ? x.filter((m): m is string => typeof m === 'string') : []; } catch { return []; } };
@@ -81,9 +85,14 @@ export function stay(own: Place, uid: string): Place {
 export const marksAt = (at: Place, uid: string): string[] => { const k = whole(at.raw, uid); return k ? [markOf(k)] : []; };
 /** These words are over: they are on the site now, or the pro dropped them. Those typed on since stay. */
 export function settle(uid: string, marks: string[]) { if (marks.length) { setOvers([...marks, ...overs()]); clear(uid, marks); } }
-/** Takes these words away for good, if they still are the ones that were read here, and the ones they go on from. */
+/** Takes these words away for good, if they still are the ones that were read here, wherever this browser has them, and the ones they go on
+ *  from. */
 export function drop(k: Held): boolean {
-  try { if (unsent.getItem(k.place) !== k.raw) return false; settle(k.uid, [k.m, ...(k.took ?? [])]); return true; } catch { return false; }
+  try {
+    const it = whole(unsent.getItem(k.place), k.uid); if (!it || unsent.getItem(k.place) !== k.raw) return false;
+    const same = unsent.keys(PLACE).flatMap((place) => { const x = whole(unsent.getItem(place), k.uid); return x && says(x) === says(it) ? [markOf(x)] : []; });
+    settle(k.uid, [...same, ...(k.took ?? [])]); return true;
+  } catch { return false; }
 }
 
 /** A line with neither words nor a price is no line. */
@@ -106,7 +115,7 @@ function held(uid: string, booking: string): Held[] {
   return all.filter((k) => own(k) || !took.has(k.m)).sort((a, b) => own(b) - own(a) || (b.time || 0) - (a.time || 0));
 }
 /** Two forms may say the same: it is shown once. */
-const once = (all: Held[]) => all.filter((k, i) => all.findIndex((x) => x.m === k.m) === i);
+const once = (all: Held[]) => all.filter((k, i) => all.findIndex((x) => says(x) === says(k)) === i);
 /** The bill these words are for: the draft they were typed into, else the last one their form has made. `made`: the job's bills, the newest
  *  first. */
 type Bill = Pick<Made, 'id' | 'key'>;

@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
+import Press from '@/components/Press';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { usd } from '@/lib/catalog';
 import { licenseOf } from '@/lib/license-of';
 import { minBars } from '@/lib/pro-price';
-import { read } from '@/lib/read';
+import { counted, read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { clockText, pacificToday, shortDay } from '@/lib/time';
 import { isLive } from '@/lib/supabase/config';
@@ -39,7 +40,7 @@ export default async function Contact() {
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Who can contact me')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/contact');
   const sb = await supabaseServer();
-  const [p, blocks, pro, given, hood] = await Promise.all([
+  const [p, blocks, pro, given, hood, days] = await Promise.all([
     sb.from('profiles').select('email_notify, quiet_from, quiet_to, notes_off').eq('id', me.id).maybeSingle().then((r) => read<any>(r)),
     // named as I know them: a pro I met only as a neighbor stays "Ken T." (0111)
     sb.rpc('blocked_people').then((r) => read<{ id: string; name: string | null; since: string }[] | null>(r)),
@@ -47,6 +48,8 @@ export default async function Contact() {
     // the number that only the pro's own clients see
     me.pro ? sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
     sb.from('neighbor_settings').select('open').eq('user_id', me.id).maybeSingle().then((r) => read<any>(r)),
+    // with no working day clients see no open time
+    me.pro ? sb.from('availability_rules').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).then(counted) : 0,
   ]);
   const emailOn = p?.email_notify ?? true; const quiet = p?.quiet_from != null && p?.quiet_to != null;
   const office = me.companies.filter((c) => c.role !== 'technician');
@@ -62,7 +65,7 @@ export default async function Contact() {
       <p className="mu">{tr(me.pro ? 'Clients write to you from your page and about the visits they asked you for. Who else can write to you, you choose here.'
         : hood?.open ? 'Pros and companies you contacted yourself can write to you. Neighbors in your circle can too, because you turned Neighbors on.' : 'Only pros and companies you contacted yourself can write to you.')}</p>
       {/* the same rule for everybody who hires (database: shares_booking) */}
-      {!me.pro && <p className="mu">{tr('Your email is not shown to anyone on the site. A pro or a company sees your full name and phone only after they confirm your visit, or if you write them yourself.')}</p>}
+      {!me.pro && <p className="mu">{tr('Other people on the site do not see your email. A pro or a company sees your full name and phone only after they confirm your visit, or if you write them yourself.')}</p>}
 
       <div className="list" style={{ marginBottom: 18 }}>
         {me.pro && <>
@@ -70,7 +73,7 @@ export default async function Contact() {
         {me.pro.status === 'suspended' ? <Row title={tr('New jobs')} value={tr('Clients do not see your page now')} href="/account#check" go={tr('Why, and what to do')} />
         : <Row title={tr('New jobs')} value={pro?.accepting === false && !(pro?.paused_until && pro.paused_until <= pacificToday())
           ? `${tr('Paused: clients can write, but cannot book')}${pro?.paused_until ? ` · ${tr('back on {date}', { date: shortDay(pro.paused_until, lang) })}` : ''}`
-          : barred ? tr(licenseOf(pro).license ? 'Clients cannot book you now: your smallest job is {sum}, and a handyman takes only jobs under $1,000' : 'Clients cannot book you now: your smallest job is {sum} and needs a license', { sum: usd(Number(pro.min_job)) }) : tr('Open: clients can book and write')} href={barred ? '/account/work#terms' : '/account/work'} />}
+          : barred ? tr(licenseOf(pro).license ? 'Clients cannot book you now: your smallest job is {sum}, and a handyman takes only jobs under $1,000' : 'Clients cannot book you now: your smallest job is {sum} and needs a license', { sum: usd(Number(pro.min_job)) }) : tr(days ? 'Open: clients can book and write' : 'Clients can write, but cannot pick a time until you set your working days')} href={barred ? '/account/work#terms' : days ? '/account/work' : '/account/work#hours'} />}
         <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : given?.phone && pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" go={pro?.public_phone || given?.phone ? undefined : tr('Add a number')} />
         <Row title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: usd(Number(pro.min_job)) }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
         <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: messages from other pros are off' : pro?.colleague_chat === 'contacts' ? 'Only my friends and pros I asked to be friends' : 'Any verified pro can message me')} href="/friends?tab=friends#messages" />
@@ -79,10 +82,10 @@ export default async function Contact() {
       </div>
 
       <h2 className="h3">{tr('Email notifications')}</h2>
-      <ActionForm action={setEmailNotify} className="card bk" style={{ marginBottom: 10 }}>
+      <div style={{ marginBottom: 10 }}><Press action={setEmailNotify} className="card bk">
         <span><b>✉ {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr(emailSays(emailOn))}</span></span>
         <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
-      </ActionForm>
+      </Press></div>
       {/* kept after saving: the two boxes show the hours that were saved, as the title does */}
       <ActionForm action={setQuiet} className="card formcard" style={{ marginBottom: 18 }} keep okText>
         <b>🌙 {tr('Quiet hours')}{quiet ? `: ${H(p!.quiet_from!)} – ${H(p!.quiet_to!)}` : `: ${tr('off')}`}</b>
@@ -108,8 +111,8 @@ export default async function Contact() {
       <h2 className="h3" id="blocked">{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h2>
       <div className="list">
         {(blocks ?? []).map((b) => ({ ...b, name: shownName(b.name, tr) })).map((b) => (
-          <ActionForm key={b.id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.id} />
-            <span><b>{b.name}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm" aria-label={`${tr('Unblock')}: ${b.name}`}>{tr('Unblock')}</button></ActionForm>))}
+          <Press key={b.id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.id} />
+            <span><b>{b.name}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm" aria-label={`${tr('Unblock')}: ${b.name}`}>{tr('Unblock')}</button></Press>))}
         {!(blocks ?? []).length && <div className="card empty">{tr('Nobody is blocked. You can block a person in any chat, on their page, or when you report what they wrote.')}</div>}
       </div>
     </div></section>
