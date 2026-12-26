@@ -21,7 +21,8 @@ export default function LaterWords({ order, not, photos, told }: { order: string
     has('phone') && ['Phone', d.phone],
   ] as (false | [string, string])[]).filter((x): x is [string, string] => Boolean(x && x[1]));
   const pics = has('photos') ? d.photos.filter((u) => !photos.includes(u)) : [];
-  if (!rows.length && !pics.length) return null;
+  const gone = has('photos') && Boolean(d.lost);
+  if (!rows.length && !pics.length && !gone) return null;
   const say = told ? rows : rows.filter(([k]) => k !== 'Address' && k !== 'Phone');
   const copy = async () => { try { await navigator.clipboard.writeText(say.map(([k, v]) => `${t(k)}: ${v}`).join('\n')); setDone(true); setTimeout(() => setDone(false), 4000); } catch { /* the words stand here to be marked by hand */ } };
   return (
@@ -30,6 +31,7 @@ export default function LaterWords({ order, not, photos, told }: { order: string
       {rows.length > 0 && <dl className="inv-facts">{rows.map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd className="user-text" style={{ whiteSpace: 'pre-wrap' }}>{v}</dd></div>)}</dl>}
       {pics.length > 0 && <div className="later-pics">{pics.map((u, i) => <img key={u} src={u} alt={t('Photo {n}', { n: i + 1 })} width={72} height={72} />)}
         <span className="mu xs">{t('These photos are not in the request: send them in the chat.')}</span></div>}
+      {gone && <span className="sm">{t('Photos you added after that did not come back with the page, and this request does not have them: send them in the chat.')}</span>}
       {say.length < rows.length && <span className="sm">{t('The address and the phone are hidden until the visit is confirmed, so they are not copied. Write them in the chat after that, or cancel this request and send a new one.')}</span>}
       {say.length > 0 && <button type="button" className="btn ghost sm wrapbtn" style={{ alignSelf: 'flex-start' }} onClick={copy}>{done ? `✓ ${t('Copied: paste it into the chat')}` : `⧉ ${t('Copy it for the chat')}`}</button>}
       <span className="sr-only" role="status">{done ? t('Copied: paste it into the chat') : ''}</span>

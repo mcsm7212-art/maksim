@@ -239,6 +239,7 @@ revoke all on function public.approve_check(text, uuid, text, text, timestamptz,
 grant execute on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text) to authenticated;
 
 -- (last text: 0109) "Do not approve", "Refuse again" and "Stop this page", by what stood on the card like an approval.
+drop function if exists public.refuse_check(text, uuid, text);
 drop function if exists public.refuse_check(text, uuid, text, text);
 create or replace function public.refuse_check(p_kind text, who uuid, why text, seen text default null, refused timestamptz default null, asked text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$

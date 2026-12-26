@@ -9042,6 +9042,22 @@ select pg_temp.ok(pg_temp.refused($q$select public.answer_job_photos(pg_temp.bJ(
 select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)], array['https://x.supabase.co/a1.jpg', 'https://x.supabase.co/a2.jpg']); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'and beside another photo it stays private too: ' || pg_temp.shotsJ(1));
 select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)], array['https://x.supabase.co/a1.jpg', 'https://x.supabase.co/a3.jpg']); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg+a', 'a yes to the file that stands there counts');
 select public.hide_job_photos(pg_temp.bJ(1)); reset role; select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg- a3.jpg-', 'a no takes all of them off (0109)');
+-- a file that a record shows is never another picture under the same address (asked by the rule of the storage, 0110)
+create function pg_temp.freeJ(n int, names text[]) returns text language sql stable as $$ select string_agg(case when public.photo_name_free(pg_temp.pJ(n) || '/' || x) then 'free' else 'taken' end, ' ' order by i) from unnest(names) with ordinality u(x, i) $$;
+grant execute on function pg_temp.freeJ(int, text[]) to authenticated;
+select pg_temp.act(pg_temp.pJ(2)::text); select pg_temp.ok(pg_temp.freeJ(2, array['avatar-1-abcde.webp', 'work-hdm-1-abcde-20x20.jpg', 'work-hdm-1-abcde-20x20.t.jpg', 'request-1-abcde.jpg']) = 'free free free free', 'a new photo may take its name (0109)');
+reset role; create temp table wasJ as select url from public.pro_photos where id = pg_temp.bJ(20); create temp table faceJ as select photo_url from public.pros where id = pg_temp.pJ(2);
+set session_replication_role = replica;
+update public.pros set photo_url = 'https://x.supabase.co/storage/v1/object/public/photos/' || id || '/avatar-1-abcde.webp' where id = pg_temp.pJ(2);
+update public.pro_photos set url = 'https://x.supabase.co/storage/v1/object/public/photos/' || pg_temp.pJ(2) || '/work-hdm-1-abcde-20x20.jpg' where id = pg_temp.bJ(20);
+update public.bookings set photos = array['https://x.supabase.co/storage/v1/object/public/photos/' || pg_temp.pJ(1) || '/request-1-abcde.jpg'] where id = pg_temp.bJ(1);
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.pJ(2)::text); select pg_temp.ok(pg_temp.freeJ(2, array['avatar-1-abcde.webp', 'work-hdm-1-abcde-20x20.jpg', 'work-hdm-1-abcde-20x20.t.jpg', 'work-hdm-1-abcde-20x20.m.jpg', 'avatar-1-abcd.webp', 'request-1-abcde.jpg']) = 'taken taken taken taken free free', 'the face, the work photo and its copies stay what they were (0109)');
+select pg_temp.ok(pg_temp.freeJ(1, array['request-2-abcde.jpg']) = 'taken', 'nobody writes into the folder of somebody else (0109)');
+select pg_temp.act(pg_temp.pJ(1)::text); select pg_temp.ok(pg_temp.freeJ(1, array['request-1-abcde.jpg', 'request-2-abcde.jpg']) = 'taken free', 'nor does the photo of a request change after it was sent (0109)');
+reset role; set session_replication_role = replica;
+update public.pros set photo_url = (select photo_url from faceJ) where id = pg_temp.pJ(2); update public.pro_photos set url = (select url from wasJ) where id = pg_temp.bJ(20); update public.bookings set photos = '{}' where id = pg_temp.bJ(1);
+set session_replication_role = origin;
 
 -- 2. a job of three days that began yesterday
 select pg_temp.ok(public.visit_last_day(pg_temp.slot(3, 8), null) = pg_temp.slot(3, 8) and public.visit_last_day(pg_temp.slot(3, 8), 12) = pg_temp.slot(3, 8) and public.visit_last_day(pg_temp.slot(3, 8), 34) = pg_temp.slot(4, 8)
@@ -9247,8 +9263,8 @@ select public.send_agreed_sum(pg_temp.bJ(95), 'Faucet replacement', 150, pg_temp
 select id as j_q3 from public.quotes where booking_id = pg_temp.bJ(95) and status = 'sent' \gset
 select public.withdraw_quote(:'j_q3'); select pg_temp.ok(pg_temp.refused($q$select public.send_agreed_sum(pg_temp.bJ(95), 'Faucet replacement', 150, pg_temp.bJ(77))$q$, 'sum answered:%'), 'nor one the pro has taken back in the chat (0109)');
 -- who may call what
-select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('send_request', 'send_agreed_sum', 'job_running_late') and has_function_privilege('anon', p.oid, 'execute'))
-  and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('send_request', 'send_agreed_sum', 'job_running_late') and has_function_privilege('authenticated', p.oid, 'execute')) = 3, 'one of each, for signed-in people only (0109)');
+select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('send_request', 'send_agreed_sum', 'job_running_late', 'hold_chat', 'photo_name_free') and has_function_privilege('anon', p.oid, 'execute'))
+  and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('send_request', 'send_agreed_sum', 'job_running_late', 'hold_chat', 'photo_name_free') and has_function_privilege('authenticated', p.oid, 'execute')) = 5, 'one of each, for signed-in people only (0109)');
 select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname in ('visit_meets_busy', 'invites_follow_hours', 'chat_note', 'permit_name', 'pro_photo_before')
       and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) or p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'busy_off', 'replace_week', 'refuse_check', 'last_day') and has_function_privilege('anon', p.oid, 'execute')))
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'refuse_check')) = 6, 'visitors call none of them, the inner ones nobody does, and no old version stays beside a new one (0109)');

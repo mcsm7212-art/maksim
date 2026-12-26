@@ -1,20 +1,27 @@
 'use server';
+import { createHash } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
+import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, sameBill, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
+import { LOST, refused } from '@/lib/lost';
 import { usd } from '@/lib/money';
 import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dealError } from '@/lib/text-rules';
 import { billWait } from './new/not-yet';
+import { OUT } from './new/words';
 
 /** `agreedNow`: the job's agreed price when a send was refused because it changed (the form shows it to check). `vars`: the
- *  sums the words of the error name. */
-export type InvoiceState = { error?: string; vars?: Record<string, string>; agreedNow?: number | null } | undefined;
+ *  sums the words of the error name. `bill`: the bill the error is about, when the form is not on its page. */
+export type InvoiceState = { error?: string; vars?: Record<string, string>; agreedNow?: number | null; bill?: string } | undefined;
 const CHANGED = 'This draft was changed in another tab or by a teammate after you opened it, so your changes were not saved. Open the draft again to see it as it is now.';
 const AGREED = 'The agreed price of the job changed while this page was open. Check the lines against the new price, then send again.';
+const SENT = 'This invoice was already sent, so it cannot be changed. Void it and send a new one.', CLOSED = 'This invoice is already paid or void, so it cannot be changed.';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** The save key after this one: the bill the first one made was voided, and the same form writes a new one. */
+const nextKey = (k: string) => { const h = createHash('sha256').update(k).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 const ABOVE = 'This bill is above the agreed price of the job. Say why in “Notes for the client”, then send it again.';
 
 /** What the database said, in words the pro understands (never its raw message). */
@@ -22,8 +29,8 @@ function invError(m: string): string {
   const deal = dealError(m); if (deal) return deal;
   if (m.includes('agreed price changed')) return AGREED;
   if (m.includes('above the agreed price')) return ABOVE;
-  if (m.includes('sent invoice cannot')) return 'This invoice was already sent, so it cannot be changed. Void it and send a new one.';
-  if (m.includes('paid or void') || m.includes('void invoice') || m.includes('paid invoice')) return 'This invoice is already paid or void, so it cannot be changed.';
+  if (m.includes('sent invoice cannot')) return SENT;
+  if (m.includes('paid or void') || m.includes('void invoice') || m.includes('paid invoice')) return CLOSED;
   if (m.includes('assign a technician')) return 'Assign a technician to this job before billing it.';
   if (m.includes('already has an invoice')) return 'This job already has an invoice. Open it from the job, or choose “Add another invoice for this job”.';
   if (m.includes('invalid invoice line')) return 'Check the lines: each needs a description, a quantity above 0 and a price in dollars and cents.';
@@ -67,63 +74,79 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
   const rate = Number(String(f.get('tax_rate') ?? '').replace(',', '.') || 0);
   if (!Number.isFinite(rate) || rate < 0 || rate > 15 || Math.abs(rate * 1000 - Math.round(rate * 1000)) > 1e-6) return { error: 'Sales tax is a percent from 0 to 15, like 9.375.' };
   const due = Number(f.get('due') ?? 0);
-  const row = {
+  const words: BillWords = {
     items, tax_rate: rate, due_days: (DUE_DAYS as readonly number[]).includes(due) ? due : 0,
     notes: String(f.get('notes') ?? '').trim().slice(0, 1000) || null,
     payment_instructions: String(f.get('payment') ?? '').trim().slice(0, 500) || null,
-    status: f.get('send') ? 'sent' : 'draft',
-    ...shownAgreed(f),
   };
+  const row = { ...words, status: f.get('send') ? 'sent' : 'draft', ...shownAgreed(f) };
   const sb = await supabaseServer();
-  const id = String(f.get('id') ?? '');
-  let res;
-  if (id) {
-    // Only a draft is edited; a sent one stays as the client got it (the database refuses it too). And only the version
-    // this form was opened with: a change made meanwhile in another tab or by a teammate is not overwritten unseen.
-    const { data: cur } = await sb.from('invoices').select('status').eq('id', id).maybeSingle();
-    if (!cur) return { error: 'You cannot bill this job.' };
-    if (cur.status !== 'draft') return { error: 'This invoice was already sent, so it cannot be changed. Void it and send a new one.' };
-    const rev = String(f.get('rev') ?? '');
-    let upd = sb.from('invoices').update(row).eq('id', id).eq('status', 'draft');
+  const id = String(f.get('id') ?? ''); let key = UUID.test(String(f.get('key') ?? '')) ? String(f.get('key')) : null;
+  // The bill of this form: the draft it was opened for, or the one a press before this one has made, when only the answer to it was
+  // lost (one save per form: a second tap makes no second bill). One that was voided since leaves the form to a new bill.
+  type Cur = BillWords & { id: string; status: string; rev: number }; const COLS = 'id, status, rev, items, tax_rate, due_days, notes, payment_instructions';
+  const own = async (): Promise<Cur | null> => {
+    for (let turn = 0; turn < 20; turn++) {
+      if (!id && !key) return null;
+      const q = sb.from('invoices').select(COLS), a = await (id ? q.eq('id', id) : q.eq('created_by', me.id).eq('submit_key', key!)).maybeSingle();
+      if (a.error && !refused(a.error.code)) throw a.error;
+      const b = a.data as Cur | null; if (id || b?.status !== 'void') return b;
+      key = nextKey(key!);
+    }
+    return null;
+  };
+  // The words of this form's presses that got no answer: a draft that says them was saved by one of those, not by somebody else.
+  const sentBefore = (b: Cur) => { try { const was = JSON.parse(String(f.get('was') ?? '[]')) as BillWords[]; return Array.isArray(was) && was.slice(0, 9).some((w) => sameBill(b, w)); } catch { return false; } };
+  const booking = String(f.get('booking') ?? '');
+  let res, cur: Cur | null;
+  try { cur = await own(); } catch { return { error: LOST }; }
+  if (id && !cur) return { error: 'You cannot bill this job.' };
+  if (!cur) {
+    // One invoice per job, unless the pro means a second one ("Add another invoice for this job"). (Asked again when there is one:
+    // it may be this form's own first save, a moment ago.)
+    const had = f.get('another') === '1' ? null : (await sb.from('invoices').select('id').eq('booking_id', booking).neq('status', 'void').limit(1)).data;
+    // `extra`: the pro chose another invoice for this job (the database refuses a second one otherwise, also from two tabs).
+    if (!had?.length) res = await sb.from('invoices').insert({ ...row, booking_id: booking, created_by: me.id, extra: f.get('another') === '1', ...(key ? { submit_key: key } : {}) }).select('id').single();
+    if (had?.length || res?.error) try { cur = await own(); } catch { return { error: LOST }; }
+    if (had?.length && !cur) return { error: 'This job already has an invoice. Open it from the job, or choose “Add another invoice for this job”.' };
+  }
+  if (cur) {
+    const same = sameBill(cur, words), mine = same || (!id && cur.rev === 0) || sentBefore(cur), bill = id ? {} : { bill: cur.id };
+    // Only a draft is edited; a sent one stays as the client got it (the database refuses it too). It says the same: the press before
+    // this one did the work, and its page opens.
+    if (cur.status !== 'draft') {
+      if (same && cur.status !== 'void') redirect(`/invoice/${cur.id}`);
+      return { error: cur.status !== 'sent' ? CLOSED : !id || mine ? OUT : SENT, bill: cur.id };
+    }
+    // And only the version this form was opened with, or saved itself: a change made meanwhile in another tab or by a teammate is not
+    // overwritten unseen.
+    if (!id && !mine) return { error: CHANGED, ...bill };
+    const rev = mine ? String(cur.rev) : String(f.get('rev') ?? '');
+    let upd = sb.from('invoices').update(row).eq('id', cur.id).eq('status', 'draft');
     if (/^\d{1,9}$/.test(rev)) upd = upd.eq('rev', Number(rev));
     res = await upd.select('id').maybeSingle();
     if (!res.error && !res.data) {
-      const { data: now } = await sb.from('invoices').select('status').eq('id', id).maybeSingle();
-      return { error: now?.status === 'draft' ? CHANGED : 'This invoice was already sent, so it cannot be changed. Void it and send a new one.' };
+      const { data: now } = await sb.from('invoices').select('status').eq('id', cur.id).maybeSingle();
+      return { error: now?.status === 'draft' ? CHANGED : now?.status === 'sent' ? SENT : CLOSED, ...bill };
     }
-  } else {
-    const booking = String(f.get('booking') ?? '');
-    // One save per form: a retry after a lost answer (or a second tap) finds the invoice the first one made.
-    const key = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(f.get('key') ?? '')) ? String(f.get('key')) : null;
-    const again = async () => key ? (await sb.from('invoices').select('id').eq('created_by', me.id).eq('submit_key', key).maybeSingle()).data?.id as string | undefined : undefined;
-    const made = await again(); if (made) redirect(`/invoice/${made}`);
-    // One invoice per job, unless the pro means a second one ("Add another invoice for this job").
-    if (f.get('another') !== '1') {
-      const { data: had } = await sb.from('invoices').select('id').eq('booking_id', booking).neq('status', 'void').limit(1);
-      if (had?.length) {
-        const first = await again(); if (first) redirect(`/invoice/${first}`); // this form's own first save, a moment ago
-        return { error: 'This job already has an invoice. Open it from the job, or choose “Add another invoice for this job”.' };
-      }
-    }
-    // `extra`: the pro chose another invoice for this job (the database refuses a second one otherwise, also from two tabs).
-    res = await sb.from('invoices').insert({ ...row, booking_id: booking, created_by: me.id, extra: f.get('another') === '1', ...(key ? { submit_key: key } : {}) }).select('id').single();
-    if (res.error) { const first = await again(); if (first) redirect(`/invoice/${first}`); }
   }
+  if (!res) return { error: invError('') };
+  if (res.error && !refused(res.error.code)) return { error: LOST };
   if (res.error && res.error.message.includes('agreed price changed')) {
     // The form shows the new price and lets the pro check the lines against it before sending again.
-    const { data: bk } = await sb.from('bookings').select('quote_id, price_estimate').eq('id', String(f.get('booking') ?? '')).maybeSingle();
+    const { data: bk } = await sb.from('bookings').select('quote_id, price_estimate').eq('id', booking).maybeSingle();
     return { error: AGREED, ...(bk ? { agreedNow: bk.quote_id && bk.price_estimate != null ? Number(bk.price_estimate) : null } : {}) };
   }
   if (res.error && res.error.message.includes('license needed')) {
     // The refusal names the sum the rule counts, with the tax: the lines alone may be under $1,000.
-    const { data: rest } = await sb.from('invoices').select('id, total, tax').eq('booking_id', String(f.get('booking') ?? '')).neq('status', 'void');
-    const others = (rest ?? []).filter((x) => x.id !== id); const now = invoiceSums(items, rate);
+    const { data: rest } = await sb.from('invoices').select('id, total, tax').eq('booking_id', booking).neq('status', 'void');
+    const others = (rest ?? []).filter((x) => x.id !== cur?.id); const now = invoiceSums(items, rate);
     const cents = now.total + others.reduce((n, x) => n + Math.round(Number(x.total) * 100), 0);
     return { error: licenseWords(cents, now.tax > 0 || others.some((x) => Number(x.tax) > 0)), vars: { sum: usd(cents / 100) } };
   }
   if (res.error && res.error.message.includes('work has not started')) {
     // The page was opened while the job could be billed, or it is a draft from before the work: the same words as on the page.
-    const { data: bk } = await sb.from('bookings').select('status').eq('id', String(f.get('booking') ?? '')).maybeSingle();
+    const { data: bk } = await sb.from('bookings').select('status').eq('id', booking).maybeSingle();
     return { error: billWait(bk?.status) ?? invError('') };
   }
   if (res.error || !res.data) return { error: invError(res.error?.message ?? '') };

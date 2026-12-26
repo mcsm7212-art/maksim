@@ -1553,3 +1553,24 @@ grep -q 'ERROR' "$T/w" && fail "the client's yes failed: $(cat "$T/w")"
 grep -q 'quote changed' "$T/x" || fail "a corrected sum went out after the client's yes: $(cat "$T/x")"
 [ "$(q "select string_agg(to_char(total, 'FM999990') || ' ' || status, ', ' order by created_at) from public.quotes where booking_id = '$B'")" = '240 accepted' ] || fail "the accepted sum does not stand alone"
 echo "ok  the agreed sum is sent once more at the moment the client answers it: their no is heard, and after their yes no other sum goes out (0109)"
+
+# 51) the pro declines a visit with a few words at the moment a sum for it goes out from another tab: both take the chat before the job, so
+# the refusal waits, closes the visit with its new sum and says its words. Before, the refusal took the job first and the chat with its
+# message, the sum the other way round, and the database stopped one of them with "deadlock detected" (0109)
+rm -f "${T:?}"/*.pid; q "delete from public.bookings where pro_id = '$MIKE' and starts_at > now() and status <> 'done';" >/dev/null 2>&1 || true
+q "delete from public.quotes where submit_key::text like '50000000-0000-0000-0000-0000000005f_';" >/dev/null
+C51=$(q "select id from public.conversations where client_id = '$UC' and pro_id = '$MIKE' and company_id is null")
+[ -n "$C51" ] || C51=$(q "insert into public.conversations (client_id, pro_id) values ('$UC', '$MIKE') returning id;" | head -1)
+B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, address, starts_at) values ('$UC', '$MIKE', 'faucet-replacement', 'confirmed', 'client', '51 Race St, San Mateo, CA 94401', $(at 11 8)) returning id;")
+[ -n "$B" ] && [ -n "$C51" ] || fail "could not make the visit and the chat for case 51"
+# the sum's step, stopped between its two locks: the chat is held, the job is not yet
+{ me a; as $MIKE; echo "begin; select public.hold_chat('$UC'); select pg_sleep(3); select public.send_agreed_sum('$B', 'New faucet', 240, '50000000-0000-0000-0000-0000000005fa'); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; echo "select coalesce(public.decline_with_note('$B', null, 'Sorry, my van broke down.')::text, 'no words');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the refusal did not wait for the sum:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the sum or the refusal failed: $(cat "$T/w" "$T/x")"
+[ "$(tail -1 "$T/y")" = "$C51" ] || fail "the words did not go to the chat: $(cat "$T/y")"
+[ "$(q "select b.status || ',' || (select string_agg(q.status, ',') from public.quotes q where q.booking_id = b.id) || ',' || (select m.body from public.messages m where m.conversation_id = '$C51' order by m.id desc limit 1) from public.bookings b where b.id = '$B'")" = 'cancelled,closed,Sorry, my van broke down.' ] || fail "the visit, its sum or the words are not as they should be: $(q "select b.status || ',' || (select string_agg(q.status, ',') from public.quotes q where q.booking_id = b.id) from public.bookings b where b.id = '$B'")"
+echo "ok  the pro declines a visit with words at the moment a sum for it goes out from another tab: one waits for the other, nothing is stopped by the database (0109)"

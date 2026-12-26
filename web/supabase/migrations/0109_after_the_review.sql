@@ -36,6 +36,49 @@ end;
 $$;
 revoke all on function public.pro_photo_before() from public, anon, authenticated;
 
+-- May a photo be written under this name (asked by the rule of the storage, 0110)? A file that a record shows stays the picture it was:
+-- the administrator compared a face with a paper, a client agreed to a photo of their home, a post was left up after a report. Deleted
+-- and sent again under its old name it would be another picture at the same address. The big file and its smaller copies are one photo.
+create or replace function public.photo_name_free(file text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid(); part text := '/' || regexp_replace(coalesce(file, ''), '(\.[tm])?\.[a-z]+$', '') || '.';
+begin
+  if me is null or split_part(file, '/', 1) <> me::text then return false; end if;
+  return not exists (select 1 from public.pros r where r.id = me and (strpos(r.photo_url, part) > 0 or strpos(r.figure_url, part) > 0))
+    and not exists (select 1 from public.pro_photos r where r.pro_id = me and strpos(r.url, part) > 0)
+    and not exists (select 1 from public.companies r where r.owner_id = me and strpos(r.logo_url, part) > 0)
+    and not exists (select 1 from public.job_parts r where r.pro_id = me and strpos(r.photo_url, part) > 0)
+    and not exists (select 1 from public.bookings r where r.client_id = me and strpos(array_to_string(r.photos, ' '), part) > 0)
+    and not exists (select 1 from public.messages r where r.photo_url is not null and r.sender_id = me and strpos(r.photo_url, part) > 0)
+    and not exists (select 1 from public.posts r where r.pro_id = me and strpos(array_to_string(r.photos, ' '), part) > 0)
+    and not exists (select 1 from public.lounge_posts r where r.pro_id = me and strpos(array_to_string(r.photos, ' '), part) > 0)
+    and not exists (select 1 from public.questions r where r.user_id = me and strpos(array_to_string(r.photos, ' '), part) > 0)
+    and not exists (select 1 from public.client_projects r where r.client_id = me and strpos(array_to_string(r.photos, ' '), part) > 0)
+    and not exists (select 1 from public.user_reports r where r.target_id = me and strpos(array_to_string(r.photos, ' '), part) > 0)
+    and not exists (select 1 from public.removed_things r where r.author_id = me and strpos(array_to_string(r.photos, ' '), part) > 0);
+end;
+$$;
+revoke all on function public.photo_name_free(text) from public, anon;
+grant execute on function public.photo_name_free(text) to authenticated, service_role;
+-- (asked at every upload: by the person, not through the whole table)
+create index if not exists messages_own_photos on public.messages (sender_id) where photo_url is not null;
+create index if not exists questions_user_idx on public.questions (user_id, created_at desc);
+create index if not exists job_parts_pro_idx on public.job_parts (pro_id);
+create index if not exists user_reports_target_idx on public.user_reports (target_id);
+create index if not exists companies_owner_idx on public.companies (owner_id);
+-- And the lists every page asks for by their owner, so that they stay as quick with a hundred thousand rows as with a hundred.
+create index if not exists availability_rules_pro_idx on public.availability_rules (pro_id);
+create index if not exists booking_events_booking_idx on public.booking_events (booking_id);
+create index if not exists pro_photos_booking_idx on public.pro_photos (booking_id) where booking_id is not null;
+create index if not exists job_parts_booking_idx on public.job_parts (booking_id);
+create index if not exists conversations_peer_idx on public.conversations (peer_id) where peer_id is not null;
+create index if not exists conversations_company_idx on public.conversations (company_id) where company_id is not null;
+create index if not exists pros_company_idx on public.pros (company_id) where company_id is not null;
+create index if not exists quotes_client_idx on public.quotes (client_id);
+create index if not exists invoices_company_idx on public.invoices (company_id) where company_id is not null;
+create index if not exists reviews_company_idx on public.reviews (company_id) where company_id is not null;
+create index if not exists user_blocks_blocked_idx on public.user_blocks (blocked_id);
+
 -- The photos the client said yes to until now: the ones that were there when they answered. Only once, when the mark is new: from then on
 -- the client's own answers say which photos they saw.
 do $$ declare r record; begin
@@ -277,6 +320,18 @@ grant execute on function public.set_booking_status(uuid, text, timestamptz, int
 
 drop function if exists public.decline_with_note(uuid, timestamptz, text);
 
+-- Takes the caller's chat with this client until the end of the step: a chat comes before its job in every step that needs both (send_quote,
+-- send_agreed_sum). A refusal with words took the job first and the chat with its message: at the moment of a sum for the same visit, sent
+-- from another tab, each of the two waited for the other, and the database stopped one of them.
+create or replace function public.hold_chat(p_client uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform 1 from public.conversations c where c.client_id = p_client and c.pro_id = auth.uid() and c.peer_id is null for update;
+end;
+$$;
+revoke all on function public.hold_chat(uuid) from public, anon;
+grant execute on function public.hold_chat(uuid) to authenticated, service_role;
+
 create or replace function public.decline_with_note(b_id uuid, seen timestamptz, note text, seen_status text default null) returns uuid
 language plpgsql security invoker set search_path = public as $$
 declare st text; cl uuid; pr uuid; c uuid; words text := left(btrim(coalesce(note, '')), 1000);
@@ -284,6 +339,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('decline:' || b_id::text, 0));
   select b.status, b.client_id, b.pro_id into st, cl, pr from public.bookings b where b.id = b_id;
   if st = 'cancelled' then return null; end if;
+  if words <> '' and pr = auth.uid() then perform public.hold_chat(cl); end if;
   perform public.set_booking_status(b_id, 'cancelled', seen, null::int, null::uuid, seen_status);
   if words = '' or pr is distinct from auth.uid() then return null; end if;
   -- the status read above may be old by now: set_booking_status may have waited for another step on the job (the
@@ -1632,49 +1688,6 @@ end;
 $$;
 revoke all on function public.replace_week(jsonb) from public, anon;
 grant execute on function public.replace_week(jsonb) to authenticated, service_role;
-
--- (last text: 0103) `seen`: the state the admin's page showed. A profile approved in another tab meanwhile is not stopped by an old one.
-drop function if exists public.refuse_check(text, uuid, text);
-
-create or replace function public.refuse_check(p_kind text, who uuid, why text, seen text default null) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; boss uuid; r jsonb; tail text;
-begin
-  if not public.is_admin() then raise exception 'not allowed'; end if;
-  if char_length(t) < 3 then raise exception 'refusal: say why'; end if;
-  t := left(t, 500);
-  if p_kind = 'pro' then
-    select status, display_name into was, nm from public.pros where id = who for no key update;
-    if was is null then raise exception 'refusal: not found'; end if;
-    if seen is not null and seen <> was then raise exception 'refusal: decided meanwhile'; end if;
-    update public.pros set status = 'suspended', online_until = null where id = who;
-    insert into public.refusals (pro_id, reason) values (who, t) on conflict (pro_id) do update set reason = excluded.reason, at = now(), again_at = null, again_words = null;
-    r := public.stop_visits(who, null);
-  elsif p_kind = 'company' then
-    select status, name, owner_id into was, nm, boss from public.companies where id = who for no key update;
-    if was is null then raise exception 'refusal: not found'; end if;
-    if seen is not null and seen <> was then raise exception 'refusal: decided meanwhile'; end if;
-    update public.companies set status = 'suspended' where id = who;
-    insert into public.refusals (company_id, reason) values (who, t) on conflict (company_id) do update set reason = excluded.reason, at = now(), again_at = null, again_words = null;
-    r := public.stop_visits(null, who);
-  else raise exception 'refusal: not found';
-  end if;
-  tail := case when (r ->> 'closed')::int > 0 then ' Your open visits are closed and their clients know.' else '' end;
-  perform public.notify(case when p_kind = 'pro' then who else boss end,
-    case when p_kind = 'pro' and was = 'verified' then format('NovaFides stopped your page: %s.', t)
-         when p_kind = 'pro' then format('Your profile was not approved: %s.', t)
-         when was = 'verified' then format('NovaFides stopped the page of your company: %s.', t)
-         else format('Your company was not approved: %s.', t) end || tail,
-    case when p_kind = 'pro' then '/pro' else '/business' end);
-  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(),
-    case when p_kind = 'pro' then case when was = 'verified' then 'Pro stopped' else 'Pro not approved' end
-         else case when was = 'verified' then 'Company stopped' else 'Company not approved' end end, left(nm, 200), t);
-  return r;
-end;
-$$;
-
-revoke all on function public.refuse_check(text, uuid, text, text) from public, anon;
-grant execute on function public.refuse_check(text, uuid, text, text) to authenticated, service_role;
 
 -- (last text: 0082) `ids`: the notes that stood unread when the page began to read its content. A message written while the page was
 -- being read keeps its note, and so do all of them when the page could not be shown (the page marks them after its content came).

@@ -8,6 +8,7 @@ import { canRead, uploadBlob } from '@/lib/upload';
 import { isLive } from '@/lib/supabase/config';
 import Figure from './Figure';
 import { useT } from './I18n';
+import { unsent } from '@/lib/drafts';
 
 const Arrow = ({ dir }: { dir: 'l' | 'r' }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={dir === 'l' ? { transform: 'scaleX(-1)' } : undefined}>
@@ -87,12 +88,12 @@ export default function FigureField({ name, initialFigure, initialPhoto, accent,
   useEffect(() => {
     if (!draftKey) return;
     try {
-      const d = JSON.parse(localStorage.getItem(draftKey) ?? 'null') as { figure: string | null; photo: string; accent: string | null; gone?: boolean } | null;
+      const d = JSON.parse(unsent.getItem(draftKey) ?? 'null') as { figure: string | null; photo: string; accent: string | null; gone?: boolean } | null;
       if (d?.gone) remove();
       else if (d?.photo) {
         setFig({ view: d.figure, url: d.figure }); setAva({ view: d.photo, url: d.photo });
         if (d.accent) onAccent(d.accent); onChange?.({ figure: d.figure, photo: d.photo });
-      } else if (d) localStorage.removeItem(draftKey); // a draft without a new photo: older pages kept the saved one like this
+      } else if (d) unsent.removeItem(draftKey); // a draft without a new photo: older pages kept the saved one like this
     } catch { /* no draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -104,7 +105,7 @@ export default function FigureField({ name, initialFigure, initialPhoto, accent,
     if (!draftKey) return; const b = base.current;
     if (fig.url === b.figure && ava.url === b.photo && gone === b.gone) return;
     // Only uploaded addresses are kept (local previews die with the page).
-    try { if (gone || fig.url || ava.url) localStorage.setItem(draftKey, JSON.stringify(gone ? { gone } : { figure: fig.url, photo: ava.url, accent: fig.url ? accent : null })); } catch { /* storage off */ }
+    try { if (gone || fig.url || ava.url) unsent.setItem(draftKey, JSON.stringify(gone ? { gone } : { figure: fig.url, photo: ava.url, accent: fig.url ? accent : null })); } catch { /* storage off */ }
   }, [draftKey, fig.url, ava.url, accent, gone]);
   return (
     <div className="figfield">

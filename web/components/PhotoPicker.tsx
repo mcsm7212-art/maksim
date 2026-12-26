@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { isLive } from '@/lib/supabase/config';
 import { canRead, shrink, uploadClosedPhotos, uploadEach, type Up } from '@/lib/upload';
 import { MEDIUM_PX } from '@/lib/photo-info';
-import { draftOwner, dropForeign, onCameIn } from '@/lib/drafts';
+import { dropForeign, onCameIn, unsent, writer } from '@/lib/drafts';
 import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
@@ -19,8 +19,8 @@ const asFile = (x: string) => new File([Uint8Array.from(atob(x.slice(x.indexOf('
 export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, tabKey, restore, lazy, saved, disabled, closed }: {
   name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[], urls: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
   /** The photos of a form that is not sent yet stay in this tab under this key (sessionStorage) and come back after a reload: the
-   *  addresses of those that went up, and a small copy of each one that waits here for the sign-in (`lazy`: a guest goes to the mail
-   *  program for the code, and the phone loads the page again). Those that cannot come back are said here, and the picker is marked
+   *  addresses of those that went up, and a small copy of each one that waits here: for the sign-in (`lazy`: a guest goes to the mail
+   *  program for the code, and the phone loads the page again), or because it did not go up. Those that cannot come back are said here, and the picker is marked
    *  `data-lost`, so the form does not go without them by itself. The form takes the key away once it was sent. */
   tabKey?: string;
   /** Addresses of photos that went up earlier and come back with the form's own draft (a form that keeps everything in one place). */
@@ -58,7 +58,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   };
   const keepCopy = async (f: File) => { if (tabKey) try { copies.current.set(f, await asText(await shrink(f, MEDIUM_PX, 0.75))); keepTab(); } catch { /* one of the lost ones, if the page is loaded again */ } };
   useEffect(() => {
-    if (!tabKey) return; tabOn.current = true; owner.current = draftOwner(); dropForeign(tabKey); // (not one's own: forgotten)
+    if (!tabKey) return; tabOn.current = true; owner.current = writer(); dropForeign(tabKey); // (not one's own: forgotten)
     try {
       const d = JSON.parse(sessionStorage.getItem(tabKey) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null;
       const waiting = (d?.pics ?? []).map((x) => { const file = asFile(x); copies.current.set(file, x); return { url: '', preview: URL.createObjectURL(file), file }; });
@@ -92,13 +92,13 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   const loaded = useRef(false);
   useEffect(() => {
     if (!draftKey) return;
-    try { const urls = JSON.parse(localStorage.getItem(draftKey) ?? '[]') as string[]; if (Array.isArray(urls) && urls.length) set(urls.filter((u) => typeof u === 'string' && u.startsWith('http')).slice(0, max).map((u) => ({ url: u, preview: u }))); } catch { /* no draft */ }
+    try { const urls = JSON.parse(unsent.getItem(draftKey) ?? '[]') as string[]; if (Array.isArray(urls) && urls.length) set(urls.filter((u) => typeof u === 'string' && u.startsWith('http')).slice(0, max).map((u) => ({ url: u, preview: u }))); } catch { /* no draft */ }
     loaded.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!draftKey || !loaded.current) return;
-    try { const urls = items.map((i) => i.url).filter(Boolean); if (urls.length) localStorage.setItem(draftKey, JSON.stringify(urls)); else localStorage.removeItem(draftKey); } catch { /* storage off */ }
+    try { const urls = items.map((i) => i.url).filter(Boolean); if (urls.length) unsent.setItem(draftKey, JSON.stringify(urls)); else unsent.removeItem(draftKey); } catch { /* storage off */ }
   }, [items, draftKey]);
   useEffect(() => {
     if (restore?.length && !itemsRef.current.length) set(restore.slice(0, max).map((u) => ({ url: u, preview: u })));
@@ -116,6 +116,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   // "Uploading…" sent the form without the photo, and a second pick while the first was going was forgotten).
   const jobs = useRef(new Set<Promise<void>>());
   const fails = useRef(0); // uploads that failed so far (a plain form that waited for them does not send after one)
+  const drops = useRef(0); // photos that left the list so far without having gone up (the same for a form that calls nfFlush)
   async function pick(list: FileList | null) {
     if (!list?.length) return;
     // A one-photo picker takes a new photo once the last one is up (its input waits meanwhile): a photo that went up
@@ -149,10 +150,12 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       // by the tile itself, into the list as it is now: a tile removed meanwhile stays removed, a newer pick stays
       const next = now.flatMap((i) => { const x = of(i); return !x ? [i] : x.url ? [{ ...i, url: x.url, file: undefined, up: false }] : x.why !== 'read' && retry ? [{ ...i, failed: true, up: false }] : []; });
       if (!lost.length) { if (uploading) set(next); return; }
-      fails.current += 1;
+      fails.current += 1; if (lost.some((x) => x!.why === 'read' || !retry)) drops.current += 1;
       tell(files.filter((_, k) => got[k]?.why === 'read' && now.includes(added[k])), lost.some((x) => x!.why === 'out') ? tRef.current(SIGNED_OUT) : lost.some((x) => x!.why === 'other') ? tRef.current(OTHER_NOW) : '',
         lost.some((x) => x!.why === 'send') ? tRef.current(retry ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.') : '');
       set(max === 1 && !next.length ? before : next);
+      // They wait for the next press: a small copy of each stays in this tab, so that a reload on a bad line does not lose them.
+      for (const i of next) if (i.failed && i.file && !copies.current.has(i.file)) void keepCopy(i.file);
     })();
     jobs.current.add(job);
     try { await job; } finally { jobs.current.delete(job); setBusy(jobs.current.size > 0); }
@@ -195,9 +198,12 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   useEffect(() => {
     const form = root.current?.closest('form') as (HTMLFormElement & { nfFlush?: () => Promise<void> }) | null; if (!form) return;
     form.nfFlush = async () => {
+      const had = drops.current;
       // Until nothing waits: a photo picked or removed while this runs counts (the list is read again each round).
       for (;;) {
         while (jobs.current.size) await Promise.all([...jobs.current]);
+        // One that was on its way at the press could not be taken: the form does not go without it in silence (the message stands).
+        if (drops.current !== had) throw new Error('photo left out');
         const wait = itemsRef.current.filter((i) => i.file && !i.url);
         if (!wait.length) break;
         const got = await upload(wait.map((i) => i.file!));

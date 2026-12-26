@@ -6,6 +6,15 @@ import { FORMS, nForm, type Lang, type T } from './i18n-base';
 
 export type InvKind = 'labor' | 'material' | 'fee' | 'discount';
 export type InvLine = { kind: InvKind; description: string; qty: number; price: number };
+/** What a bill says to its client, as its form sends it and as the site keeps it. */
+export type BillWords = { items: InvLine[]; tax_rate: number | string | null; due_days: number | null; notes: string | null; payment_instructions: string | null };
+/** Do two of them say the same? Field by field: the database gives the parts of a line back in an order of its own, and a form sends
+ *  its line breaks in another way than it holds them. */
+export const sameBill = (a: BillWords, b: BillWords): boolean => {
+  const say = (x: string | null | undefined) => (x ?? '').replace(/\r\n?/g, '\n').trim(), n = (x: unknown) => Number(x ?? 0), one = (l: InvLine) => [l.kind, say(l.description), n(l.qty), Math.abs(n(l.price))].join('\n');
+  return a.items.length === b.items.length && a.items.every((l, i) => one(l) === one(b.items[i])) && n(a.tax_rate) === n(b.tax_rate) && n(a.due_days) === n(b.due_days)
+    && say(a.notes) === say(b.notes) && say(a.payment_instructions) === say(b.payment_instructions);
+};
 export const INV_KINDS: InvKind[] = ['labor', 'material', 'fee', 'discount'];
 export const KIND_LABEL: Record<InvKind, string> = { labor: 'Labor', material: 'Material', fee: 'Fee', discount: 'Discount / credit' };
 /** When the invoice is due: on receipt, or so many days after it is sent ("net 7/15/30"). */

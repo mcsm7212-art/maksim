@@ -14,6 +14,8 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import InvoiceForm from './InvoiceForm';
+import KeptBill from './KeptBill';
+import type { Made } from './kept';
 import { billWait } from './not-yet';
 
 export const generateMetadata = titled('Invoice');
@@ -38,7 +40,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   // goes to the order, where the bills stand.
   if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
   const [jobInvs, acc, last] = await Promise.all([
-    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at, submit_key').eq('booking_id', b.id).order('created_at', { ascending: false }).then(read),
+    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at, submit_key, rev, items, tax_rate, due_days, notes, payment_instructions').eq('booking_id', b.id).order('created_at', { ascending: false }).then(read),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
     sb.from('quotes').select('title, lines, total').eq('booking_id', b.id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
     // How to pay and the tax rate come from this author's last invoice of the same side: the same company's jobs, or
@@ -48,6 +50,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       .eq('created_by', me.id).order('created_at', { ascending: false }).limit(1).maybeSingle().then(read),
   ]);
   const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id && x.status !== 'void');
+  const made = (x: any): Made => ({ key: x.submit_key ?? null, id: x.id, status: x.status, rev: x.rev, words: { items: x.items, tax_rate: x.tax_rate, due_days: x.due_days, notes: x.notes, payment_instructions: x.payment_instructions } });
   const title = jobName(acc ? { ...b, quote: acc } : b, lang, tr('Service visit'));
   const proWords = [acc?.title, b.quote?.title, b.photo?.title, b.own_job].some((x) => x?.trim() === title); // written by the pro, in English
   const client = b.client?.full_name || b.client_name || tr('Client');
@@ -71,7 +74,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
             {b.status !== 'cancelled' && <span className="mu sm">{tr('When the work begins, mark it on the page of the job. “Create invoice” opens there.')}</span>}</>}
           {others.length > 0 && <><b>{tr(others.length === 1 ? 'This job already has an invoice:' : 'This job already has invoices:')}</b>
             <ul className="list" style={{ margin: 0, paddingLeft: 18 }}>
-              {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {tr(STATUS[x.status] ?? x.status)}</li>)}
+              {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {tr(STATUS[x.status] ?? x.status)}<KeptBill uid={me.id} booking={b.id} bill={made(x)} /></li>)}
             </ul></>}
           {wait ? <div className="chips"><Link className="btn sm" href={`/orders/${b.id}`}>{tr('Back to the job')}</Link></div>
             : <><span className="mu sm">{tr('To change a sent invoice, void it and send a new one. A second invoice is for separate work on the same job.')}</span>
@@ -103,7 +106,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       {head}
       {wait && <p className="note sm" role="status">{tr(b.status === 'cancelled' ? wait : 'The work has not started yet. You can change this draft now and send the bill once it has.')}{' '}<Link href={`/orders/${b.id}`}>{tr('Back to the job')}</Link></p>}
-      <InvoiceForm uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={(jobInvs ?? []).flatMap((x: any) => x.submit_key ?? [])} another={!inv && others.length > 0} initial={initial}
+      <InvoiceForm uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={(jobInvs ?? []).map(made)} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
         agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }} />

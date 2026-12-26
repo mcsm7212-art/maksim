@@ -1,7 +1,7 @@
 'use client';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onCameIn, otherHere, pageFor, signedOut } from '@/lib/drafts';
+import { formUid, onCameIn, otherHere, pageFor, signedOut } from '@/lib/drafts';
 import { hasSignal } from '@/lib/signal';
 import { signedInUid } from '@/lib/today-offline';
 import { useT } from './I18n';
@@ -15,15 +15,16 @@ import { useT } from './I18n';
 export default function OtherAccount({ uid }: { uid: string }) {
   const t = useT(), path = usePathname(), at = useSearchParams().toString(), router = useRouter();
   const [other, setOther] = useState(false), [mixed, setMixed] = useState(false), [out, setOut] = useState(false); const on = other || mixed || out;
-  const made = useRef({ path, at, uid }), box = useRef<HTMLDialogElement>(null);
-  const see = useCallback(() => { setOther(otherHere()); setOut(signedOut()); }, []);
+  const made = useRef({ path, at, uid }), box = useRef<HTMLDialogElement>(null), asked = useRef(''); // who was in at the last press here, or came in since
+  const see = useCallback(() => { asked.current ||= signedInUid(); setOther(otherHere()); setOut(signedOut()); }, []);
   useEffect(() => {
     const was = made.current, same = was.path === path; // (another page: the forms of the one before are gone)
     if (uid) { if (same && was.uid && was.uid !== uid) setMixed(true); made.current = { path, at, uid }; see(); return; }
     // The header around the page was made for a guest. What stands on the page is an account's all the same when it is drawn again
     // after a sign-in ran out (the words in it are still that person's), or opened after somebody signed in, in another tab maybe
-    // (the server made it for them): it is guarded like one, and the header is made again.
-    const now = signedInUid(), fresh = !same || was.at !== at, whose = (same && was.uid) || (fresh ? now : '');
+    // (the server made it for them): it is guarded like one, and the header is made again. A slow page is theirs also when they
+    // have signed out before it came: it is of the account its form names, else of the one who was in when it was asked for.
+    const now = signedInUid(), fresh = !same || was.at !== at, whose = (same && was.uid) || (fresh ? formUid() ?? (asked.current || now) : '');
     made.current = { path, at, uid: whose }; pageFor(whose); see();
     if (!fresh || !now) return; let gone = false;
     const id = setTimeout(() => { void hasSignal().then((ok) => { if (ok && !gone) router.refresh(); }); }, 1200);
@@ -34,8 +35,10 @@ export default function OtherAccount({ uid }: { uid: string }) {
     // (the word of another tab comes with the press of "Sign out" there, some moments before the site has answered it)
     let ids: number[] = []; const said = () => { see(); ids.forEach(clearTimeout); ids = [1500, 6000].map((ms) => window.setTimeout(see, ms)); };
     const off = onCameIn((x) => { if (!made.current.uid) made.current = { ...made.current, uid: x }; }); // a guest confirmed a code on this page
+    const ask = () => { asked.current = signedInUid(); };
+    document.addEventListener('click', ask, true); window.addEventListener('popstate', ask);
     window.addEventListener('storage', said); window.addEventListener('pageshow', see); window.addEventListener('focus', see); document.addEventListener('visibilitychange', back);
-    return () => { off(); ids.forEach(clearTimeout); window.removeEventListener('storage', said); window.removeEventListener('pageshow', see); window.removeEventListener('focus', see); document.removeEventListener('visibilitychange', back); };
+    return () => { off(); ids.forEach(clearTimeout); document.removeEventListener('click', ask, true); window.removeEventListener('popstate', ask); window.removeEventListener('storage', said); window.removeEventListener('pageshow', see); window.removeEventListener('focus', see); document.removeEventListener('visibilitychange', back); };
   }, [see]);
   // Over everything, and nothing under it can be reached. (A browser without <dialog>: the styles alone cover the page.)
   const show = () => { try { if (box.current && !box.current.open) box.current.showModal(); } catch { box.current?.querySelector('button')?.focus(); } };

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from './I18n';
 import { emptyJob, ownLicense, ownNeedsLicense, ownProblem } from '@/app/join/own-jobs';
 import { badText, ENGLISH_ONLY, notEnglish } from '@/lib/clean-words';
+import { unsent } from '@/lib/drafts';
 
 type Row = { name: string; price: string; cat: string };
 /** A job in the editor: its category by a fixed key (cid; -1: none), so renaming a category never moves another's jobs. */
@@ -46,7 +47,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   const catsRef = useRef(cats); catsRef.current = cats;
   useEffect(() => {
     try {
-      const d = JSON.parse(localStorage.getItem(draftKey) ?? 'null') as Saved | Row[] | null;
+      const d = JSON.parse(unsent.getItem(draftKey) ?? 'null') as Saved | Row[] | null;
       const v = Array.isArray(d) ? load(d, catsRef.current.map((c) => c.name)) : d && Array.isArray(d.rows) ? load(d.rows, Array.isArray(d.cats) ? d.cats : []) : null;
       if (v) { setItems(v.items); setCats(v.cats); }
     } catch { /* none */ }
@@ -55,7 +56,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   const save = (r: Item[], c: Cat[]) => {
     setItems(r); setCats(c);
     const d: Saved = { rows: r.map((x) => ({ name: x.name, price: x.price, cat: nameOf(x.cid, c), ci: c.findIndex((y) => y.id === x.cid) })), cats: c.map((y) => y.name) };
-    try { localStorage.setItem(draftKey, JSON.stringify(d)); } catch { /* storage off */ }
+    try { unsent.setItem(draftKey, JSON.stringify(d)); } catch { /* storage off */ }
   };
   const set = (r: Item[]) => save(r, cats);
   // The rows as the form sends them (each job with its category's name).

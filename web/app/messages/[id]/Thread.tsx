@@ -15,6 +15,7 @@ import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import { sendMessage } from '../actions';
 import { sentAt } from '@/lib/time';
 import QuoteCard, { type QuoteView } from '@/components/QuoteCard';
+import { unsent } from '@/lib/drafts';
 
 // Links to NovaFides pages (a pro sent by a friend) open here; any other text stays plain.
 const SITE_LINK = /(https:\/\/(?:www\.)?novafides\.pro(?:\/[^\s]*)?)(?=\s|$)/g;
@@ -37,9 +38,9 @@ type Msg = { id: number; body: string; photo: string | null; mine: boolean; /** 
 type Sent = { text: string; photos: string[]; at: number };
 type Draft = { text?: string; photos?: string[]; sending?: Sent };
 const asDraft = (v: string | null): Draft | null => { try { return JSON.parse(v || 'null') as Draft | null; } catch { return null; } };
-const readDraft = (k: string): Draft | null => { try { return asDraft(localStorage.getItem(k)); } catch { return null; } };
+const readDraft = (k: string): Draft | null => { try { return asDraft(unsent.getItem(k)); } catch { return null; } };
 const saveDraft = (k: string, d: Draft) => {
-  try { if ((d.text ?? '').trim() || d.photos?.length) localStorage.setItem(k, JSON.stringify(d)); else localStorage.removeItem(k); } catch { /* storage full or off */ }
+  try { if ((d.text ?? '').trim() || d.photos?.length) unsent.setItem(k, JSON.stringify(d)); else unsent.removeItem(k); } catch { /* storage full or off */ }
 };
 // What is left of the text once `sent` went out: words typed after pressing Send stay; a text changed in the middle stays whole.
 const restOf = (cur: string, sent: string) => (!sent.trim() ? cur : cur === sent ? '' : cur.startsWith(sent) ? cur.slice(sent.length).trimStart() : cur);

@@ -3,7 +3,7 @@ import { useActionState, useEffect, useRef } from 'react';
 import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
 import { careful } from '@/lib/careful';
-import { draftOwner, dropForeign, onCameIn } from '@/lib/drafts';
+import { dropForeign, onCameIn, writer } from '@/lib/drafts';
 import { sendKeeping } from '@/lib/keep-form';
 import { ASK_LETTERS } from '../ask/limits';
 
@@ -28,7 +28,7 @@ export default function CallForm({ id, action, children }: { id: string; action:
     try { sessionStorage.setItem(key, JSON.stringify({ ...kept, _uid: owner.current })); } catch { /* storage off */ }
   };
   useEffect(() => {
-    const f = ref.current; if (!f) return; let kept: Record<string, unknown> = {}; owner.current = draftOwner(); dropForeign(key);
+    const f = ref.current; if (!f) return; let kept: Record<string, unknown> = {}; owner.current = writer(); dropForeign(key);
     try { kept = JSON.parse(sessionStorage.getItem(key) ?? '{}') ?? {}; } catch { /* a broken draft is replaced */ }
     // typed, ticked or put back by the browser before this script ran: that stays
     const all = fields(f); const moved = new Set(all.filter((el) => isTick(el) && el.checked !== el.defaultChecked).map((el) => el.name));

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useT } from './I18n';
 import { nonLatin, notEnglish } from '@/lib/clean-words';
+import { unsent } from '@/lib/drafts';
 
 type Saved = Record<string, string | boolean>;
 const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
@@ -11,8 +12,8 @@ const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
 };
 const PARTS = ['_photo', '_custom', '_map', '_work', '_trade'];
 /** Deletes a draft and its parts (photo, own services, map, work photos). */
-const clearDraft = (key: string) => { try { for (const k of ['', ...PARTS]) localStorage.removeItem(key + k); } catch { /* storage off */ } };
-const readParts = (key: string) => Object.fromEntries(PARTS.map((p) => { try { return [p, localStorage.getItem(key + p)]; } catch { return [p, null]; } }));
+const clearDraft = (key: string) => { try { for (const k of ['', ...PARTS]) unsent.removeItem(key + k); } catch { /* storage off */ } };
+const readParts = (key: string) => Object.fromEntries(PARTS.map((p) => { try { return [p, unsent.getItem(key + p)]; } catch { return [p, null]; } }));
 const fields = (f: HTMLFormElement) => [...f.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name], textarea[name]')]
   .filter((el) => !['hidden', 'file', 'password', 'submit'].includes((el as HTMLInputElement).type));
 const isTick = (el: HTMLInputElement | HTMLTextAreaElement): el is HTMLInputElement => el.type === 'checkbox' || el.type === 'radio';
@@ -76,9 +77,9 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
   };
   const restore = () => {
     const f = form.current; if (!f) return false;
-    let data: Saved = {}; try { data = JSON.parse(localStorage.getItem(key) ?? '{}'); } catch { return false; }
+    let data: Saved = {}; try { data = JSON.parse(unsent.getItem(key) ?? '{}'); } catch { return false; }
     // Nothing typed in the form itself: a kept photo, map, work photos or own services still count as a draft.
-    if (!Object.keys(data).length) return ['_photo', '_map', '_work', '_custom'].some((k) => !['', '[]', 'null', '{"pts":null}'].includes(localStorage.getItem(key + k) ?? ''));
+    if (!Object.keys(data).length) return ['_photo', '_map', '_work', '_custom'].some((k) => !['', '[]', 'null', '{"pts":null}'].includes(unsent.getItem(key + k) ?? ''));
     const me = ++run.current; busy.current = true; touched.current.clear();
     const put = (step: 'radio' | 'tick' | 'text') => keyed(f).forEach(([k, el]) => {
       if (touched.current.has(el) || (el.type === 'radio' && touched.current.has(`radio:${el.name}`))) return; // the person's change wins
@@ -125,10 +126,10 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
         base.current = s.fields; const out: Saved = {};
         for (const [k, v] of Object.entries(snap(f))) if (s.fields[k] !== v) out[k] = v;
         try {
-          if (Object.keys(out).length) localStorage.setItem(key, JSON.stringify(out)); else localStorage.removeItem(key);
+          if (Object.keys(out).length) unsent.setItem(key, JSON.stringify(out)); else unsent.removeItem(key);
           for (const p of PARTS) {
-            const v = localStorage.getItem(key + p);
-            if (v === s.parts[p] && !(p in other.current && other.current[p] === v)) localStorage.removeItem(key + p); // not another tab's
+            const v = unsent.getItem(key + p);
+            if (v === s.parts[p] && !(p in other.current && other.current[p] === v)) unsent.removeItem(key + p); // not another tab's
           }
         } catch { /* storage off */ }
       }
@@ -142,11 +143,11 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
         return;
       }
       // A field not on screen now (not yet, or hidden for a while) keeps its draft value.
-      let prev: Saved = {}; try { prev = JSON.parse(localStorage.getItem(key) ?? '{}'); } catch { /* a broken draft is replaced */ }
+      let prev: Saved = {}; try { prev = JSON.parse(unsent.getItem(key) ?? '{}'); } catch { /* a broken draft is replaced */ }
       const on = onScreen(f); const out: Saved = {};
       for (const [k, v] of Object.entries({ ...prev, ...late.current })) if (!on(k)) out[k] = v;
       for (const [k, v] of Object.entries(snap(f))) if (base.current[k] !== v) out[k] = v; // only what the person changed
-      try { if (Object.keys(out).length) localStorage.setItem(key, JSON.stringify(out)); else localStorage.removeItem(key); } catch { /* storage full or off */ }
+      try { if (Object.keys(out).length) unsent.setItem(key, JSON.stringify(out)); else unsent.removeItem(key); } catch { /* storage full or off */ }
       check();
     };
     // A late field appeared: put its draft value in (once), unless the person already changed it.

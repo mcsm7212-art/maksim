@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { Fragment, useActionState, useEffect, useRef, useState } from 'react';
 import FormError from '@/components/FormError';
 import PageOf from '@/components/PageOf';
@@ -6,26 +7,16 @@ import { useT } from '@/components/I18n';
 import { UndoBar, useUndo } from '@/components/Undo';
 import { saveInvoice } from '../actions';
 import { sendKeeping } from '@/lib/keep-form';
-import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, licenseWords, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
+import { unsent } from '@/lib/drafts';
+import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, licenseWords, lineCents, MAX_LINES, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
+import { LOST } from '@/lib/lost';
 import { parseMoney, parseQty, usd } from '@/lib/money';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { careful } from '@/lib/careful';
-
-/** A line as typed: the quantity and the price stay text while typing ("12." is fine until the next key). */
-type Row = { kind: InvLine['kind']; description: string; qty: string; price: string };
-/** What is typed here and not on the site yet, kept in this browser as the quote form keeps its own: it comes back after a reload or
- *  a look at another page. With the lines go the account that wrote them, the agreed price they were written for, and the save key
- *  (a new bill) or the edit number (a draft) they belong to. */
-type Kept = { uid: string; rows: Row[]; rate: string; note: string; pay: string; due: string; seen: number | null; key?: string; rev?: number };
-const readKept = (at: string, uid: string): Kept | null => {
-  const d = JSON.parse(localStorage.getItem(at) ?? 'null') as Kept | null;
-  return d && d.uid === uid && Array.isArray(d.rows) && d.rows.length > 0 && d.rows.length <= MAX_LINES && d.rows.every((r) => INV_KINDS.includes(r?.kind) && [r.description, r.qty, r.price].every((x) => typeof x === 'string'))
-    && [d.rate, d.note, d.pay, d.due].every((x) => typeof x === 'string') && (d.seen === null || typeof d.seen === 'number') ? d : null;
-};
-const forget = (at: string) => { try { localStorage.removeItem(at); } catch { /* storage off */ } };
+import { emptyRow, forget, placeOf, rateOf, readKept, typedWords, waiting, type Kept, type Made, type Row } from './kept';
 
 export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest }: {
-  /** whose page this is */ uid: string; booking: string; id?: string; formKey?: string; /** the save keys of the bills this job has already */ made: string[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
+  /** whose page this is */ uid: string; booking: string; id?: string; formKey?: string; /** the bills this job has already */ made: Made[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
   /** The draft's edit number when the form was opened: a save after a change made elsewhere is refused. */
   rev?: number;
   /** The job's agreed price (from its accepted quote) and what other sent invoices of the job already billed (cents). */
@@ -36,7 +27,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   licensed: boolean; rest: { cents: number; tax: boolean };
 }) {
   const t = useT();
-  const keep = `nf_draft_bill_${id ?? booking}${another ? '_more' : ''}`;
+  const keep = `${placeOf(id ?? booking)}${another ? '_more' : ''}`;
   const [state, action, pending] = useActionState(careful(saveInvoice, () => forget(keep)), undefined); const [sends, setSends] = useState(false);
   // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
   // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
@@ -61,14 +52,19 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   const [note, setNote] = useState(notes); const [pay, setPay] = useState(payment); const [dueIn, setDueIn] = useState(String(due));
   // the form as it was opened: nothing is kept while it still says that
   const typed = JSON.stringify([rows, rate, note, pay, dueIn]); const opened = useRef(typed); const [loaded, setLoaded] = useState(false); const [back, setBack] = useState(false);
+  // The words of the presses that got no answer: one of them may have done its work, and then the bill is told by them from one a
+  // teammate changed (saveInvoice). `went`: those of the press that is on its way.
+  const [was, setWas] = useState<BillWords[]>([]); const went = useRef<BillWords | null>(null);
+  useEffect(() => { const w = went.current; went.current = null; if (w && state?.error === LOST) setWas((x) => [...x, w].slice(-6)); }, [state]);
   useEffect(() => {
     try {
-      // (a bill that is on the site by now, only the answer to its save was lost: what was typed for it is over)
-      for (const at of [`nf_draft_bill_${booking}`, `nf_draft_bill_${booking}_more`]) { const k = readKept(at, uid)?.key; if (k && made.includes(k)) forget(at); }
-      const d = readKept(keep, uid);
-      // (the draft on the site was changed meanwhile: the words of before are not put over it)
-      if (d && (id ? d.rev === rev0 : d.key)) {
-        setRows(d.rows); setRate(d.rate); setNote(d.note); setPay(d.pay); setDueIn(d.due); setSeen(d.seen); setFromDraft(false); if (!id) setKey0(d.key); setBack(true);
+      // What was typed for this draft, here or in the form that made it (the answer to that press was lost, and the pro went on typing).
+      // Into a new bill comes what was typed for it, or for one of this job's bills that was voided since. What is on the site by now is over.
+      const all = made.map((b) => ({ b, x: waiting(uid, booking, b) })), from = all.find(({ b, x }) => (id ? b.id === id : b.status === 'void' && x?.at === placeOf(b.id)))?.x;
+      const d = id ? from?.kept : readKept(keep, uid) ?? from?.kept;
+      if (d && from?.kept === d && from.at !== keep) { unsent.setItem(keep, JSON.stringify({ ...d, ...(id ? { key: undefined, rev: rev0 } : { key: key0, rev: undefined }) })); forget(from.at); }
+      if (d) {
+        setRows(d.rows); setRate(d.rate); setNote(d.note); setPay(d.pay); setDueIn(d.due); setSeen(d.seen); setFromDraft(false); if (!id && d.key) setKey0(d.key); setWas(d.was ?? []); setBack(true);
       }
     } catch { /* storage off */ }
     setLoaded(true);
@@ -77,9 +73,9 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   useEffect(() => {
     if (!loaded) return;
     if (typed === opened.current) { forget(keep); return; }
-    try { localStorage.setItem(keep, JSON.stringify({ uid, rows, rate, note, pay, due: dueIn, seen, ...(id ? { rev: rev0 } : { key: key0 }) } satisfies Kept)); } catch { /* storage off */ }
+    try { unsent.setItem(keep, JSON.stringify({ uid, rows, rate, note, pay, due: dueIn, seen, ...(id ? { rev: rev0 } : { key: key0 }), ...(was.length ? { was } : {}) } satisfies Kept)); } catch { /* storage off */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed, seen, loaded]);
+  }, [typed, seen, loaded, was]);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const add = (kind: InvLine['kind'], description = '') => setRows([...rows, { kind, description, qty: '1', price: '' }]);
   // a removed line can be put back for 8 seconds (an empty one is simply gone)
@@ -98,7 +94,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   };
   // What each line says is wrong, as the server will say it: nothing is dropped or cut without a word.
   const checks = rows.map((r) => {
-    const q = parseQty(r.qty), p = parseMoney(r.price), empty = !r.description.trim() && (!r.price.trim() || p === 0);
+    const q = parseQty(r.qty), p = parseMoney(r.price), empty = emptyRow(r);
     return {
       empty, q, p,
       badQty: !empty && (!(q > 0) || q > 1000 || !twoDecimals(q)),
@@ -108,7 +104,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
       noName: !r.description.trim() && p > 0,
     };
   });
-  const rateN = Number(rate.replace(',', '.') || 0);
+  const rateN = rateOf(rate);
   const badRate = !Number.isFinite(rateN) || rateN < 0 || rateN > 15 || Math.abs(rateN * 1000 - Math.round(rateN * 1000)) > 1e-6;
   const lines = rows.map((r, i) => ({ ...r, q: checks[i].q, p: checks[i].p })).filter((_, i) => !checks[i].empty && !checks[i].badQty && !checks[i].badPrice);
   const sums = invoiceSums(lines.map((l) => ({ kind: l.kind, qty: l.q, price: l.p })), badRate ? 0 : rateN);
@@ -127,13 +123,14 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   const jobSum = sums.total + rest.cents; const noLic = !licensed && sums.total > 0 && jobSum >= 100000;
   const noPay = !pay.trim() && sums.total > 0;
   return (
-    <form action={action} onSubmit={(e) => { setSends((e.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'send'); sendKeeping(e, action); }} className="list">
+    <form action={action} onSubmit={(e) => { went.current = typedWords({ rows, rate, note, pay, due: dueIn }); setSends((e.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'send'); sendKeeping(e, action); }} className="list">
       <PageOf uid={uid} />
       <input type="hidden" name="booking" value={booking} />
       {id && <input type="hidden" name="id" value={id} />}
       {id && rev0 != null && <input type="hidden" name="rev" value={rev0} />}
       {another && <input type="hidden" name="another" value="1" />}
       {key0 && <input type="hidden" name="key" value={key0} />}
+      {was.length > 0 && <input type="hidden" name="was" value={JSON.stringify(was)} />}
       {/* the lines on the page are the ones that went out: nothing is changed, brought back or begun anew until the answer is here */}
       <fieldset className="bare" disabled={pending} aria-busy={pending || undefined}>
       {back && <div className="note xs draft-note" role="status">↺ {t('We kept what you typed before. It is not on the site yet: press “Save draft” or “Send to client”.')} <button type="button" className="linkbtn xs" onClick={() => { forget(keep); window.location.reload(); }}>{t('Start over')}</button></div>}
@@ -212,7 +209,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
       </div>
       </fieldset>
       {/* the refusal named a sum: said again below with the sum as it is now */}
-      {state?.error && (state.vars ? !noLic && <div className="err" role="alert">{t(state.error, state.vars)}</div> : <FormError error={state.error} className="err" />)}
+      {state?.error && (state.vars ? !noLic && <div className="err" role="alert">{t(state.error, state.vars)}</div> : <div><FormError error={state.error} className="err" />{state.bill && <> <Link className="sm" href={`/invoice/${state.bill}`}>{t('Open the invoice')} →</Link></>}</div>)}
       {noLic && <div className="err sm" role="status">{t(licenseWords(jobSum, sums.tax > 0 || rest.tax), { sum: usd(jobSum / 100) })}</div>}
       {deal && <div className="err" role="alert">{t(DEAL_WHY[deal])}</div>}
       {why && <span className="err xs" role="status">{t(why)}</span>}

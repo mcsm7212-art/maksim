@@ -25,18 +25,23 @@ const open = (f: Blob) => bitmap(f).catch(() => { throw new Unread(); });
 export const canRead = (f: File): Promise<boolean> => (f.type.startsWith('image/') ? open(f).then((b) => { b.close(); return true; }, () => false) : Promise.resolve(false));
 
 /** In a dead spot the browser waits for many minutes, and the form with it: after this long an upload counts as failed. */
-const within = <T,>(p: Promise<T>, ms = 180_000) => new Promise<T>((ok, bad) => { const id = setTimeout(() => bad(new Error('no answer')), ms); p.then(ok, bad).finally(() => clearTimeout(id)); });
+class Silent extends Error {}
+const within = <T,>(p: Promise<T>, ms = 180_000) => new Promise<T>((ok, bad) => { const id = setTimeout(() => bad(new Silent()), ms); p.then(ok, bad).finally(() => clearTimeout(id)); });
+/** Who is signed in, asked before anything goes up; null: no answer in half a minute. */
+const whoIs = (sb: Sb) => within(sb.auth.getUser(), 30_000).catch(() => null);
 
 /** Uploads file by file, in their order: one that cannot be read or sent does not hold the others back. */
 async function each(files: File[], one: (sb: Sb, uid: string, f: File) => Promise<string>): Promise<Up[]> {
   if (!isLive() || !files.length) return [];
   const sb = supabaseBrowser();
-  const { data: { user }, error: e0 } = await sb.auth.getUser();
+  const r = await whoIs(sb); if (!r) return files.map(() => ({ why: 'send' as const }));
+  const { data: { user }, error: e0 } = r;
   if (!user) { const why = e0?.name === 'AuthRetryableFetchError' ? 'send' as const : 'out' as const; return files.map(() => ({ why })); } // no line is not "signed out"
   if (notMine(user.id)) return files.map(() => ({ why: 'other' as const }));
-  const out: Up[] = [];
+  const out: Up[] = []; let silent = false; // one got no answer at all: the others of this round do not wait as long, each in its turn
   for (const f of files) {
-    try { if (!f.type.startsWith('image/')) throw new Unread(); out.push({ url: await within(one(sb, user.id, f)) }); } catch (e) { out.push({ why: e instanceof Unread ? 'read' : 'send' }); }
+    if (silent) { out.push({ why: 'send' }); continue; }
+    try { if (!f.type.startsWith('image/')) throw new Unread(); out.push({ url: await within(one(sb, user.id, f)) }); } catch (e) { silent = e instanceof Silent; out.push({ why: e instanceof Unread ? 'read' : 'send' }); }
   }
   return out;
 }
@@ -119,10 +124,11 @@ export async function addCopies(url: string): Promise<string | null> {
 /** Uploads one ready-made image (e.g. a transparent WebP cutout) without re-encoding. Returns its public URL. */
 export async function uploadBlob(blob: Blob, prefix: string, ext = 'webp'): Promise<string> {
   const sb = supabaseBrowser();
-  const { data: { user } } = await sb.auth.getUser();
+  const r = await whoIs(sb); if (!r) throw new Error(SAY.send);
+  const user = r.data.user;
   if (!user) throw new Error(SIGNED_OUT); if (notMine(user.id)) throw new Error(OTHER_NOW);
   const path = `${user.id}/${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-  const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: blob.type || `image/${ext}` });
+  const { error } = await within(sb.storage.from('photos').upload(path, blob, { contentType: blob.type || `image/${ext}` })).catch(() => ({ error: true }));
   if (error) throw new Error(SAY.send);
   return sb.storage.from('photos').getPublicUrl(path).data.publicUrl;
 }

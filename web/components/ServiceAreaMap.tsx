@@ -4,6 +4,7 @@ import type { LayerGroup, Map as LMap } from 'leaflet';
 import { useEffect, useRef, useState } from 'react';
 import { findPlace, townAt } from '@/app/geo-actions';
 import { useT } from './I18n';
+import { unsent } from '@/lib/drafts';
 
 type Pt = [number, number]; // [lat, lng]
 const BAY: Pt = [37.55, -122.2];
@@ -33,14 +34,14 @@ export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnl
   // Keep the drawn area in this browser until the form is saved: it survives a reload or a language switch.
   useEffect(() => {
     if (!draftKey || readOnly) return;
-    try { const d = JSON.parse(localStorage.getItem(draftKey) ?? 'null') as { pts: Pt[] | null } | null; if (d && (d.pts === null || (Array.isArray(d.pts) && d.pts.length >= 3))) { fitted.current = false; setPts(d.pts); } } catch { /* no draft */ }
+    try { const d = JSON.parse(unsent.getItem(draftKey) ?? 'null') as { pts: Pt[] | null } | null; if (d && (d.pts === null || (Array.isArray(d.pts) && d.pts.length >= 3))) { fitted.current = false; setPts(d.pts); } } catch { /* no draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const changed = useRef(false);
   useEffect(() => {
     if (!draftKey || readOnly) return;
     if (!changed.current) { changed.current = true; return; } // the first value is what came from the page, not a change
-    try { localStorage.setItem(draftKey, JSON.stringify({ pts })); } catch { /* storage off */ }
+    try { unsent.setItem(draftKey, JSON.stringify({ pts })); } catch { /* storage off */ }
   }, [pts, draftKey, readOnly]);
 
   useEffect(() => {

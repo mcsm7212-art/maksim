@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { UndoBar, useUndo } from './Undo';
 import { sendQuote } from '@/app/orders/actions';
-import { newKey } from '@/lib/drafts';
+import { newKey, unsent } from '@/lib/drafts';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
 import { parseMoney, usd, usdShort } from '@/lib/money';
 import { dayWords, pacificToday } from '@/lib/time';
@@ -414,10 +414,10 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   // it is still that one or still carries this page's own send: a draft another tab changed meanwhile stays (Codex Part 6
   // review 30). `flying`: this page's own send on its way.
   const mine = useRef<string | null>(null); const flying = useRef<string | null>(null);
-  const keepDraft = (d: QDraft) => { const v = JSON.stringify(d); localStorage.setItem(key, v); mine.current = v; };
+  const keepDraft = (d: QDraft) => { const v = JSON.stringify(d); unsent.setItem(key, v); mine.current = v; };
   const dropDraft = (sendId?: string) => {
-    const cur = localStorage.getItem(key); const d = cur ? (JSON.parse(cur) as QDraft | null) : null;
-    if (cur != null && (cur === mine.current || (sendId != null && d?.sending?.id === sendId))) localStorage.removeItem(key);
+    const cur = unsent.getItem(key); const d = cur ? (JSON.parse(cur) as QDraft | null) : null;
+    if (cur != null && (cur === mine.current || (sendId != null && d?.sending?.id === sendId))) unsent.removeItem(key);
     mine.current = null;
   };
   const recentNow = useRef(recent); recentNow.current = recent;
@@ -449,10 +449,10 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   // every send of those 2 minutes: a list cut to its last few could lose a first send's key to sends of other forms that
   // failed meanwhile (Codex Part 6 review 40).
   const sentKey = `nf_qsent_${me}_${conv}`;
-  const writeSent = (list: Sent[]) => { try { if (list.length) localStorage.setItem(sentKey, JSON.stringify(list)); else localStorage.removeItem(sentKey); } catch { /* storage off */ } };
+  const writeSent = (list: Sent[]) => { try { if (list.length) unsent.setItem(sentKey, JSON.stringify(list)); else unsent.removeItem(sentKey); } catch { /* storage off */ } };
   const readSent = (): Sent[] => {
     try {
-      const raw = localStorage.getItem(sentKey); if (raw == null) return [];
+      const raw = unsent.getItem(sentKey); if (raw == null) return [];
       const v = JSON.parse(raw) as Sent[];
       const list = Array.isArray(v) ? v.filter((x) => x && typeof x.id === 'string' && typeof x.form === 'string' && typeof x.at === 'number'
         && typeof x.last === 'number' && Date.now() - x.last < 120000) : [];
@@ -465,10 +465,10 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   useEffect(() => {
     seen.current = new Set(recentNow.current.map((q) => q.key ?? '').filter(Boolean));
     try {
-      const raw = localStorage.getItem(key); mine.current = raw;
+      const raw = unsent.getItem(key); mine.current = raw;
       let d = JSON.parse(raw || 'null') as QDraft | null; let s: Sending | undefined = d?.sending;
       if (d && s) {
-        if (arrivedFor(s, recentNow.current)) { localStorage.removeItem(key); mine.current = null; d = null; }
+        if (arrivedFor(s, recentNow.current)) { unsent.removeItem(key); mine.current = null; d = null; }
         else if (!(Date.now() - (s.last ?? s.at) < 120000)) { delete d.sending; s = undefined; keepDraft(d); }
       }
       if (d) {
@@ -496,7 +496,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       if (!open || empty) dropDraft();
       else {
         // the mark of a send goes on only for this page's own send on its way (or the restored one it still waits for)
-        const was = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null;
+        const was = JSON.parse(unsent.getItem(key) || 'null') as QDraft | null;
         // (also when the form is back to just what a send of the last 2 minutes from any tab sent (the shared list) and its
         // quote is not in the chat yet: the draft is that send's again, so it goes when the quote comes in or when the pro
         // comes back to the chat, also after this tab was closed (Codex Part 6 review 39))
@@ -534,7 +534,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       // the shared draft's mark of this send counts from its last send, which another tab may have made since (the same
       // form sent again there with the same key): while that is under 2 minutes ago this page keeps waiting with it, and
       // only a mark that is really old is removed (Codex Part 6 review 34)
-      let d: QDraft | null = null; try { d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; } catch { /* storage off */ }
+      let d: QDraft | null = null; try { d = JSON.parse(unsent.getItem(key) || 'null') as QDraft | null; } catch { /* storage off */ }
       const shared = d?.sending && d.sending.id != null && d.sending.id === p.s.id ? d.sending : undefined;
       if (shared && Date.now() - (shared.last ?? shared.at) < 120000) p.s = shared;
       else {
@@ -554,7 +554,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   // send while its quote is not in the chat (review 38).
   const send = async (p: Parameters<typeof sendQuote>[0], f: FormData) => {
     let cur: string | null = null; let d: QDraft | null = null;
-    try { cur = localStorage.getItem(key); d = cur ? (JSON.parse(cur) as QDraft | null) : null; } catch { /* storage off */ }
+    try { cur = unsent.getItem(key); d = cur ? (JSON.parse(cur) as QDraft | null) : null; } catch { /* storage off */ }
     // (a send whose quote is already in the chat is over: this same form sent now is a new quote)
     const live = (x?: Sending) => (x?.id != null && !recentNow.current.some((q) => q.key === x.id) && Date.now() - (x.last ?? x.at) < 120000 ? x : undefined);
     const form = formIs({ title, lines, ex }); const same = d != null && formIs(d) === form;

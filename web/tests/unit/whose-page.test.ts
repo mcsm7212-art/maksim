@@ -32,5 +32,17 @@ void (async () => {
   is('another account: nothing of the last one is left, and the forms of its page are not handed over', come(A, A, B), [[null, null, null, 'stays', B], [], B]);
   const foreign = (uid: string | undefined, mark: string) => { keep(); local.setItem('nf_owner', mark); tab.setItem('nf_book_pete', JSON.stringify(uid === undefined ? { notes: 'x' } : { _uid: uid })); return [d.dropForeign('nf_book_pete'), tab.getItem('nf_book_pete') !== null, tab.getItem('nf_book_pete_pics') !== null]; };
   is('a request kept in the tab: own, another’s, a guest’s, from before the marks', [foreign(A, A), foreign(A, B), foreign('', B), foreign(undefined, B)], [[false, true, true], [true, false, false], [false, true, true], [false, true, true]]);
+  // the unsent texts of this browser, for the page of this tab (an account's page that arrives late, after somebody else has come in)
+  const texts = (page: string, cookie: string, mark: string | null) => { keep(); look(page, cookie, mark); d.unsent.setItem('nf_msg_2', 'new'); d.unsent.removeItem('nf_draft_bill_1'); return [d.unsent.getItem('nf_msg_1'), local.getItem('nf_msg_2'), local.getItem('nf_draft_bill_1')]; };
+  is('the own page and a guest’s read and change them', [texts(A, whole(A), A), texts('', '', null)], [['words', 'new', null], ['words', 'new', null]]);
+  is('a page whose sign-in ran out does too', texts(A, '', A), ['words', 'new', null]);
+  is('the page of an account that is not here any more does neither', [texts(A, whole(B), B), texts(A, '', B), texts(A, '', null)], [[null, null, 'words'], [null, null, 'words'], [null, null, 'words']]);
+  // whose words are typed on a page: the account's it was made for, whoever has come in since; on a guest's page, of the one whose sign-in ran out
+  const writes = (page: string, mark: string | null) => { look(page, '', mark); return d.writer(); };
+  is('whose words are typed here', [writes(A, B), writes(A, null), writes('', A), writes('', null)], [A, A, A, '']);
+  // the form of a page names its account before anything else is known, and only while it is there
+  look('', whole(B), B); d.formFor(A); is('a form made for an account', [d.formUid(), d.pageUid(), d.otherHere(), d.writer()], [A, A, true, A]);
+  d.formFor(null); is('the form is gone', d.formUid(), null); d.pageFor(''); d.formFor(''); is('a form made for a guest', [d.formUid(), d.pageUid()], ['', '']); d.formFor(null);
   console.log(bad ? `${bad} of ${n} failed` : `${n} checks of whose page it is passed`); process.exit(bad ? 1 : 0);
 })();
+export {};

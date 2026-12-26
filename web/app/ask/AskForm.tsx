@@ -12,7 +12,7 @@ import GasAlert from '@/components/GasAlert';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import { gasDanger } from '@/lib/danger';
 import { careful } from '@/lib/careful';
-import { draftOwner, dropForeign, onCameIn, picsKey } from '@/lib/drafts';
+import { dropForeign, onCameIn, picsKey, writer } from '@/lib/drafts';
 import { ASK_LETTERS } from './limits';
 
 /** Someone who can get the request. `note`: the public facts of a pro without a contractor license, else null. */
@@ -72,7 +72,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
     try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch { /* storage off */ }
   };
   useEffect(() => {
-    const f = ref.current; if (!f) return; owner.current = draftOwner(); dropForeign(KEY); const d = readDraft();
+    const f = ref.current; if (!f) return; owner.current = writer(); dropForeign(KEY); const d = readDraft();
     // Under the same link the draft wins, also an emptied field; a new link's words, or its place, win; else the draft fills
     // what the link left empty.
     const same = d._text === base.text, fits = { text: same || !base.text, place: (d._city === base.city && d._zip === base.zip) || !(base.city || base.zip) };

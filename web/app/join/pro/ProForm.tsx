@@ -33,6 +33,7 @@ import { careful } from '@/lib/careful';
 import { knownFromForm, MAX_SKILLS, NO_UNIFORM, type Known } from '@/lib/profile-known';
 import type { LicenseInfo } from '@/lib/license-of';
 import { HOURS_WRONG, NO_DAY, weekOf } from '@/lib/week-hours';
+import { unsent } from '@/lib/drafts';
 
 /** Why the jobs that need a license wait, saved and hidden from clients: the pro's number is being checked, their license has ended, or
  *  the one of their company is not checked now. `all`: above the list, `one`: under each such job. */
@@ -87,13 +88,13 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   useEffect(() => {
     if (edit) return;
     try {
-      const n = localStorage.getItem(OWN_KEY); if (!n) return; setOwnTrade(n);
-      if ((JSON.parse(localStorage.getItem('nf_draft_pro-new') ?? '{}') as Record<string, unknown>)['trade=other']) setTrade('other');
+      const n = unsent.getItem(OWN_KEY); if (!n) return; setOwnTrade(n);
+      if ((JSON.parse(unsent.getItem('nf_draft_pro-new') ?? '{}') as Record<string, unknown>)['trade=other']) setTrade('other');
     } catch { /* storage off */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const addOwnTrade = (n: string) => { setOwnTrade(n); setTrade('other'); try { localStorage.setItem(OWN_KEY, n); } catch { /* storage off */ } };
-  const dropOwnTrade = () => { setOwnTrade(null); if (trade === 'other') setTrade('plumbing'); try { localStorage.removeItem(OWN_KEY); } catch { /* storage off */ } };
+  const addOwnTrade = (n: string) => { setOwnTrade(n); setTrade('other'); try { unsent.setItem(OWN_KEY, n); } catch { /* storage off */ } };
+  const dropOwnTrade = () => { setOwnTrade(null); if (trade === 'other') setTrade('plumbing'); try { unsent.removeItem(OWN_KEY); } catch { /* storage off */ } };
   const [uniform, setUniform] = useState(initial?.uniform ?? NO_UNIFORM);
   const [name, setName] = useState(initial?.name ?? prefill?.name ?? '');
   const [biz, setBiz] = useState(initial?.businessName ?? '');

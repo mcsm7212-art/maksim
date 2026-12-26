@@ -7,3 +7,11 @@
 drop policy if exists photos_read on storage.objects;
 create policy photos_read on storage.objects for select to authenticated
   using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- And a photo that a record shows stays the photo it was. The site gives every file a name of its own and never writes over one, but the
+-- rules let the owner of a folder do it past the site: another face beside "ID checked", another picture than the one the client agreed
+-- to. No writing over a file any more, and no new file under a name that a record shows (photo_name_free, 0109).
+drop policy if exists photos_update_own on storage.objects;
+drop policy if exists photos_write_own on storage.objects;
+create policy photos_write_own on storage.objects for insert to authenticated
+  with check (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_name_free(name));

@@ -17,7 +17,7 @@ import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode 
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
 import { keepLater, madePage } from '@/lib/book-later';
-import { bookKey, cameIn, draftOwner, dropForeign, newKey, onCameIn, picsKey } from '@/lib/drafts';
+import { bookKey, cameIn, dropForeign, newKey, onCameIn, picsKey, writer } from '@/lib/drafts';
 import PageOf from '@/components/PageOf';
 import Phrase from '@/components/Phrase';
 
@@ -54,7 +54,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const forget = () => { done.current = true; try { sessionStorage.removeItem(draftKey); sessionStorage.removeItem(picsKey(draftKey)); } catch { /* storage off */ } };
   const t = useT(); const lang = useLang();
   // A request that had arrived already, and does not hold what the form says now: that is kept for its page (lib/book-later).
-  const later = (order: string, get: (k: string) => string, photos: string[]) => keepLater(order, owner.current, get('svc') === OTHER ? t('Not in the list: described by you') : summary.services[get('svc')]?.name ?? t('Described by you'), get, photos);
+  const later = (order: string, get: (k: string) => string, photos: string[], lost = false) => keepLater(order, owner.current, get('svc') === OTHER ? t('Not in the list: described by you') : summary.services[get('svc')]?.name ?? t('Described by you'), get, photos, lost);
   const [state, action, pending] = useActionState(careful(createBooking, (to, f) => {
     const id = /^\/orders\/([0-9a-f-]{36})\?sent=was/.exec(to)?.[1]; if (id) later(id, (k) => String(f.get(k) ?? ''), f.getAll('photo_url').map(String));
     forget();
@@ -166,8 +166,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const r = await askSite<{ made: Made | null }>('/api/order-of', { key: d._key, photos: shots, form: Object.fromEntries(KEEP.map((k) => [k, d[k] ?? ''])) }); if (left()) return true;
     const o = r?.made;
     if (o && here && o.state === 'here') {
-      if (!press) await flush().catch(() => {}); // (photos that wait here still go along)
-      if (o.not.length) later(o.id, (k) => d[k] ?? '', urls());
+      // Photos that wait here still go along. When they cannot go up, the form keeps them and says so: the next press asks once more.
+      if (!press) { const up = await flushOk(); if (left()) return true; if (!up) { unsure.current = true; free(); return true; } }
+      if (o.not.length) later(o.id, (k) => d[k] ?? '', urls(), Boolean(f.querySelector('[data-lost]')));
       forget(); router.replace(madePage(o)); return true;
     }
     // The order was called off, is done or days old, or was for another job: what is written here now is a new request. The words,
@@ -189,7 +190,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const draft = useRef<Record<string, string> | null>(null); const [restore, setRestore] = useState(0);
   useEffect(() => {
     const f = ref.current; if (!f) return; let left = false;
-    owner.current = draftOwner(); dropForeign(draftKey); // (what another account wrote here is forgotten)
+    owner.current = writer(); dropForeign(draftKey); // (what another account wrote here is forgotten)
     let d: Record<string, string> = {}; try { d = JSON.parse(sessionStorage.getItem(draftKey) ?? '{}'); } catch { /* none */ }
     if (!d || typeof d !== 'object') d = {};
     // The same request goes on under its key; the job of another link is another request.

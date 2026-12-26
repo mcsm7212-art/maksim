@@ -8,10 +8,12 @@ export const BOOK_KEY = /^nf_book_/;
 /** The draft of one booking form (`who`: the slug of the pro or the company), and beside it its photos (components/PhotoPicker). */
 export const bookKey = (who: string, estimate: boolean) => `nf_book_${who}${estimate ? '_e' : ''}`;
 export const picsKey = (draft: string) => `${draft}_pics`;
+/** Marks in this tab that "Sign out" was pressed here, until the next page (components/SignOut, components/DraftOwner). */
+export const LEFT = 'nf_left';
 /** Whose account this browser is in: '' for a guest, and still the account after a sign-in that only ran out (components/DraftOwner,
  *  components/SignOut). */
 export const draftOwner = (): string => { try { return localStorage.getItem('nf_owner') ?? ''; } catch { return ''; } };
-/** What a form keeps in this tab carries the account whose page it was (`_uid`: draftOwner() when the page was opened; a guest's
+/** What a form keeps in this tab carries the account whose page it was (`_uid`: writer() when the page was opened; a guest's
  *  belongs to whoever signs in next). Somebody else is here now, signed in in another tab maybe: the draft and its photos are
  *  forgotten, and the answer is true. */
 export function dropForeign(key: string): boolean {
@@ -21,9 +23,14 @@ export function dropForeign(key: string): boolean {
   } catch { return false; }
 }
 // Whose page stands in this tab: the account it was made for, '' for a guest, null while nobody has said it (components/DraftOwner).
-let page: string | null = null;
+let page: string | null = null, form: string | null = null;
 export const pageUid = (): string | null => page;
 export const pageFor = (uid: string) => { page = uid; };
+/** The form of a page says for whom the server made it (components/PageOf): for sure, and before its drafts are read. null: no such form. */
+export const formFor = (uid: string | null) => { form = uid; if (uid) page = uid; };
+export const formUid = (): string | null => form;
+/** Whose words are typed on this page: the account's it was made for; on a guest's page, of the one whose sign-in ran out here, if any. */
+export const writer = (): string => page || draftOwner();
 /** Who is here now: the account of the site's sign-in cookie, else the one whose sign-in ran out here last. */
 const here = () => signedInUid() || draftOwner();
 /** Another account has signed in in this browser since this page was made: nothing is sent from it (components/OtherAccount covers it). */
@@ -32,6 +39,15 @@ export const otherHere = (): boolean => { const now = here(); return Boolean(pag
  *  only ran out leaves the mark; a browser that keeps no marks cannot tell, and nothing is said). Asked again when a page comes
  *  back from the browser's history, or into view. */
 export const signedOut = (): boolean => { try { return Boolean(page) && !localStorage.getItem('nf_owner') && !signedInUid(); } catch { return false; } };
+/** The unsent texts of this browser (localStorage, DRAFT_KEY), for the page of this tab. The page of an account that is not here any more
+ *  (a slow one: somebody else signed in, in another tab, while it was on its way) neither reads nor changes them: they are the next
+ *  person's by now. Named as in Storage; one that is switched off throws here as well. */
+const mine = () => !otherHere() && !signedOut();
+export const unsent = {
+  getItem: (k: string): string | null => (mine() ? localStorage.getItem(k) : null),
+  setItem: (k: string, v: string) => { if (mine()) localStorage.setItem(k, v); },
+  removeItem: (k: string) => { if (mine()) localStorage.removeItem(k); },
+};
 /** Somebody has signed in: with a new page (components/DraftOwner), or in the middle of this one (a guest's code). What another
  *  account left unsent in this browser is forgotten, and the forms of a guest's page keep their drafts for this one from now on
  *  (not those of a page that was another account's until now: the words in them are still that person's). */

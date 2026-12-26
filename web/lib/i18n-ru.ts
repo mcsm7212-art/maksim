@@ -5728,5 +5728,11 @@ const RU: Record<string, string> = {
 "This sum is not open any more: the client said no to it, or it was taken back in the chat. If you agree on it now, press the button again: it goes out as a new quote.": "Эта сумма больше не ждёт ответа: клиент отказался от неё или её отозвали в чате. Если теперь вы о ней договорились, нажмите кнопку ещё раз: она уйдёт новой сметой.",
 "Checking whether your last request has arrived…": "Проверяем, дошла ли ваша последняя заявка…",
 "The address and the phone are hidden until the visit is confirmed, so they are not copied. Write them in the chat after that, or cancel this request and send a new one.": "Адрес и телефон скрыты до подтверждения визита, поэтому не копируются. Напишите их в чате после подтверждения или отмените эту заявку и отправьте новую.",
+"This invoice has already gone out without your last changes. If the client needs them, void it and create a new one: what you typed will be there.": "Этот счёт уже ушёл клиенту без ваших последних изменений. Если они нужны клиенту, отмените этот счёт и выставьте новый: всё, что вы ввели, будет там.",
+"What you typed is not in this invoice yet.": "Того, что вы ввели, в этом счёте ещё нет.",
+"Open it with your changes": "Открыть с вашими изменениями",
+"Drop these changes": "Удалить эти изменения",
+"Open the invoice": "Открыть счёт",
+"Photos you added after that did not come back with the page, and this request does not have them: send them in the chat.": "Фото, которые вы добавили после этого, не вернулись вместе со страницей, и в этой заявке их нет: отправьте их в чате.",
 };
 export default RU;

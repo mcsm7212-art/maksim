@@ -14,6 +14,7 @@ import { sendKeeping } from '@/lib/keep-form';
 import { careful } from '@/lib/careful';
 import { pacificParts } from '@/lib/time';
 import Phrase from '@/components/Phrase';
+import { unsent } from '@/lib/drafts';
 
 const BASES = [['dark', 'Dark'], ['graphite', 'Graphite'], ['light', 'Light'], ['teal', 'Deep teal']] as const;
 const BG: Record<string, string> = { dark: '#0C0C0E', graphite: '#1F2024', light: '#F4F1EC', teal: '#101C21' };
@@ -33,8 +34,8 @@ async function logoColor(file: File): Promise<string | null> {
 }
 
 // The parts of the draft that components/FormDraft does not read from the fields: the trade (a list) and the logo.
-const kept = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-const keep = (k: string, v: string | null) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage off */ } };
+const kept = (k: string) => { try { return unsent.getItem(k); } catch { return null; } };
+const keep = (k: string, v: string | null) => { try { if (v) unsent.setItem(k, v); else unsent.removeItem(k); } catch { /* storage off */ } };
 
 export default function CompanyForm({ uid, initial: I }: { /** whose page this is */ uid?: string; initial?: CompanyInitial }) {
   const edit = Boolean(I); const tt = useT();

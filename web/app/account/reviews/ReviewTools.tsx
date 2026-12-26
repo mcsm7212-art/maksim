@@ -10,15 +10,16 @@ import { MOST } from '@/lib/more';
 import { momentClock } from '@/lib/time';
 import { sendKeeping } from '@/lib/keep-form';
 import { useAnswer } from '@/components/useAnswer';
+import { unsent } from '@/lib/drafts';
 
 export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: string | null }) {
   const [state, action, pending] = useAnswer(replyToReview); const tt = useT(); const lang = useLang();
   const [text, setText] = useState('');
   // the unsaved reply stays in this browser (a reload or leaving the page does not lose it) until it is posted
   const key = `nf_draft_review_${review}`;
-  useEffect(() => { try { const d = localStorage.getItem(key); if (d) setText(d); } catch { /* storage off */ } }, [key]);
-  useEffect(() => { if (state?.ok) try { localStorage.removeItem(key); } catch { /* storage off */ } }, [state, key]);
-  const change = (v: string) => { setText(v); try { if (v.trim()) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* storage off */ } };
+  useEffect(() => { try { const d = unsent.getItem(key); if (d) setText(d); } catch { /* storage off */ } }, [key]);
+  useEffect(() => { if (state?.ok) try { unsent.removeItem(key); } catch { /* storage off */ } }, [state, key]);
+  const change = (v: string) => { setText(v); try { if (v.trim()) unsent.setItem(key, v); else unsent.removeItem(key); } catch { /* storage off */ } };
   // Nothing offered for changing the review, no pressure (same check as the database, 0078); then the tone.
   const deal = reviewDeal(text);
   const hint = deal ? DEAL_WHY[deal] : text.length > 15 ? toneCheck(text) : null;
