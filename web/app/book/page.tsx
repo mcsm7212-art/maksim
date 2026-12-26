@@ -28,6 +28,7 @@ import { officeBookable } from '@/lib/office';
 import { startChat } from '@/app/messages/actions';
 import Icon from '@/components/Icon';
 import { ourFile } from '@/lib/photos';
+import { read } from '@/lib/read';
 import { postById } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -59,7 +60,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // "I have the same problem": the work example the client started from.
   const [refKind, refId] = (sp.ref ?? '').split(':');
   const refPost = refKind === 'post' && refId ? await postById(refId) : null;
-  const refRow = refKind === 'photo' && refId && isLive() ? (await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id, title, price, permit, pro_id').eq('id', refId).maybeSingle()).data : null;
+  const refRow = refKind === 'photo' && refId && isLive() ? read(await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id, title, price, permit, pro_id').eq('id', refId).maybeSingle()) : null;
   // Only a photo of this same pro counts, and not one of a job the pro turned off (the database drops it too): the page
   // then says the job is off and the request carries no photo.
   const refMine = refRow && pro && refRow.pro_id === pro.id ? refRow : null;
@@ -112,9 +113,9 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   let againAddr = '';
   if (meNow && fromId) {
     const sb = await supabaseServer();
-    againAddr = ((await sb.from('booking_address').select('address, booking:bookings!inner(client_id)').eq('booking_id', fromId).eq('booking.client_id', meNow.id).maybeSingle()).data as { address?: string } | null)?.address
+    againAddr = (read(await sb.from('booking_address').select('address, booking:bookings!inner(client_id)').eq('booking_id', fromId).eq('booking.client_id', meNow.id).maybeSingle()) as { address?: string } | null)?.address
       // a job from before the addresses were kept apart (0074) still has its address on the job itself
-      ?? ((await sb.from('bookings').select('address').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()).data as { address?: string } | null)?.address ?? '';
+      ?? (read(await sb.from('bookings').select('address').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()) as { address?: string } | null)?.address ?? '';
   }
   // The phone the client gave with their last visit comes back the same way (only from their own orders), else the one of
   // their account: that one the pro reads after the yes also when this field is left empty.
@@ -154,7 +155,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // What would be refused after the whole form is said before it: a pro this client blocked, the client's own page or
   // company, a company nobody of which can come now (the rule of its page: lib/office.ts). Then there is no form.
   const db = isLive() ? await supabaseServer() : null;
-  const iBlocked = Boolean(db && meNow && pro && (await db.from('user_blocks').select('blocked_id').eq('user_id', meNow.id).eq('blocked_id', pro.id).maybeSingle()).data);
+  const iBlocked = Boolean(db && meNow && pro && read(await db.from('user_blocks').select('blocked_id').eq('user_id', meNow.id).eq('blocked_id', pro.id).maybeSingle()));
   const mine = Boolean(meNow && (pro ? meNow.id === pro.id || meNow.companies.some((c) => c.id === pro.company?.id) : meNow.companies.some((c) => c.id === company!.id)));
   const nobody = Boolean(db && company && !(await officeBookable(db, company.id)));
   const noForm = noVisit || iBlocked || mine || nobody;

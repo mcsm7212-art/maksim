@@ -15,22 +15,52 @@
 
 -- 1. Photos of a client's home ----------------------------------------------------------------------------------------------------
 
+-- A file of the storage without what its address says about the size: "<folder>/<name>". (The big file and its smaller copies are one photo.)
+create or replace function public.photo_file(u text) returns text
+language sql immutable set search_path = public as $$
+  select regexp_replace(substring(coalesce(u, '') from '([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[^/?#]+)$'), '(\.[tm])?\.[a-z]+$', '');
+$$;
+revoke all on function public.photo_file(text) from public, anon, authenticated;
+
+-- Which visit a file was taken at. It is kept beside the records of the photos, for good: a record can be deleted, or get another file, and
+-- the picture of a client's home still lies in the pro's folder. Nobody reads or writes this list.
+create table if not exists public.job_photo_files (
+  file text primary key,
+  booking_id uuid not null, -- (no foreign key: the picture stays one of a client's home when the visit is gone)
+  at timestamptz not null default now()
+);
+alter table public.job_photo_files enable row level security;
+revoke all on public.job_photo_files from public, anon, authenticated;
+insert into public.job_photo_files (file, booking_id, at)
+  select distinct on (public.photo_file(f.url)) public.photo_file(f.url), f.booking_id, f.created_at from public.pro_photos f
+   where f.booking_id is not null and public.photo_file(f.url) is not null order by public.photo_file(f.url), f.created_at
+  on conflict (file) do nothing;
+
 -- (last text: 0103) The mark "agreed" is written by the client's answer only (answer_job_photos), whatever a page sends. And a photo of a
--- visit stays with that visit: taken off it past the forms, or shown a second time as a work photo of the pro's own page, it would be
--- open to everybody without the client's yes.
+-- visit stays with that visit: taken off it past the forms, brought to the visit of somebody else who says yes to it, or shown a second time
+-- as a work photo of the pro's own page, it would be open to everybody without the client's yes. (Whoever uploads the same picture once more
+-- as a new file is not seen by this: the rules of the site forbid it, and the client can report it.)
 create or replace function public.pro_photo_before() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare one text := '(\.[tm])?\.[a-z]+$'; -- (the big file and its smaller copies are one photo)
+declare f text := public.photo_file(new.url); home uuid;
 begin
-  if tg_op = 'UPDATE' and auth.uid() is not null and (new.booking_id is distinct from old.booking_id or (new.kind = 'portfolio') is distinct from (old.kind = 'portfolio')) then
-    raise exception 'photos: a photo stays with the visit it was taken at';
-  end if;
-  if new.booking_id is null and auth.uid() is not null and (tg_op = 'INSERT' or new.url is distinct from old.url)
-     and exists (select 1 from public.pro_photos x where x.pro_id = new.pro_id and x.booking_id is not null and regexp_replace(x.url, one, '') = regexp_replace(new.url, one, '')) then
-    raise exception 'photos: a photo of a client''s job is not a photo of your own page';
+  if auth.uid() is not null then
+    if tg_op = 'UPDATE' and (new.booking_id is distinct from old.booking_id or (new.kind = 'portfolio') is distinct from (old.kind = 'portfolio')) then
+      raise exception 'photos: a photo stays with the visit it was taken at';
+    end if;
+    if f is not null and (tg_op = 'INSERT' or new.url is distinct from old.url) then
+      perform pg_advisory_xact_lock(hashtextextended('nf_photo:' || f, 0)); -- (the same file at the same moment in two windows)
+      select x.booking_id into home from public.job_photo_files x where x.file = f;
+      if home is not null and new.booking_id is null then raise exception 'photos: a photo of a client''s job is not a photo of your own page'; end if;
+      if home <> new.booking_id then raise exception 'photos: a photo stays with the visit it was taken at'; end if;
+      if home is null and new.booking_id is not null and exists (select 1 from public.pro_photos x where x.pro_id = new.pro_id and x.booking_id is null and public.photo_file(x.url) = f) then
+        raise exception 'photos: a photo of your own page is not a photo of this job'; -- (it is open to everybody already, whatever the client answers)
+      end if;
+    end if;
   end if;
   if new.booking_id is not null then
     if new.kind = 'portfolio' then raise exception 'photos: a photo of a client''s job is not a photo of your own page'; end if;
+    if f is not null then insert into public.job_photo_files (file, booking_id) values (f, new.booking_id) on conflict (file) do nothing; end if;
     if tg_op = 'INSERT' then new.agreed := false;
     elsif coalesce(current_setting('nf.photos_answer', true), '') <> new.booking_id::text then
       -- another file, or another visit, is another photo: the client has not seen it
@@ -85,6 +115,20 @@ end;
 $$;
 revoke all on function public.photo_may_go(text) from public, anon;
 grant execute on function public.photo_may_go(text) to authenticated, service_role;
+-- And one that waited so for the administrator while its owner closed the account: after the decision nobody holds it any more, and nobody
+-- comes back to delete it. The administrator takes it away with the decision (0110; app/admin/actions.ts), and nothing else.
+create or replace function public.photo_left_over(file text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare own text := split_part(coalesce(file, ''), '/', 1); part text := '/' || regexp_replace(coalesce(file, ''), '(\.[tm])?\.[a-z]+$', '') || '.';
+begin
+  if not public.is_admin() or own !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then return false; end if;
+  if not public.account_closed(own::uuid) then return false; end if;
+  return not exists (select 1 from public.messages r where r.photo_url is not null and r.sender_id = own::uuid and strpos(r.photo_url, part) > 0)
+    and not exists (select 1 from public.user_reports r where r.target_id = own::uuid and r.status = 'open' and strpos(array_to_string(r.photos, ' '), part) > 0);
+end;
+$$;
+revoke all on function public.photo_left_over(text) from public, anon;
+grant execute on function public.photo_left_over(text) to authenticated;
 -- (asked at every upload: by the person, not through the whole table)
 create index if not exists messages_own_photos on public.messages (sender_id) where photo_url is not null;
 create index if not exists questions_user_idx on public.questions (user_id, created_at desc);
@@ -129,7 +173,8 @@ $$;
 revoke all on function public.own_photo(text, uuid) from public, anon, authenticated;
 
 -- The arguments: the column with the writer ('' = whoever is signed in), then the columns with the photos. A photo that stood in the record
--- already may stay, so that an old record can be corrected in other ways.
+-- already may stay, so that an old record can be corrected in other ways. And a photo of a client's job (job_photo_files) goes to nobody but
+-- the people of that job and, by the writer's own hand, into a chat: not into a post, the Lounge or a question, and it is no face and no logo.
 create or replace function public.photos_own() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare n jsonb := to_jsonb(new); o jsonb; who uuid; c text; u text;
@@ -141,7 +186,11 @@ begin
     c := tg_argv[i];
     continue when n -> c is not distinct from o -> c;
     for u in select x from jsonb_array_elements_text(case when jsonb_typeof(n -> c) = 'array' then n -> c else jsonb_build_array(n -> c) end) x loop
-      if not public.own_photo(u, who) and not coalesce((o -> c) @> to_jsonb(u), false) then raise exception 'photo: not your own file'; end if;
+      continue when coalesce((o -> c) @> to_jsonb(u), false);
+      if not public.own_photo(u, who) then raise exception 'photo: not your own file'; end if;
+      if tg_table_name not in ('pro_photos', 'job_parts', 'bookings', 'messages') and exists (select 1 from public.job_photo_files x where x.file = public.photo_file(u)) then
+        raise exception 'photos: a photo of a client''s job is not a photo of your own page';
+      end if;
     end loop;
   end loop;
   return new;
@@ -1175,7 +1224,9 @@ begin
 end;
 $$;
 
--- Nothing to pay is not a debt: an old bill of $0 does not hold an account open.
+-- Nothing to pay is not a debt: an old bill of $0 does not hold an account open. And a report that is still open keeps what it is about, the
+-- words and the photos, until the team has decided: whoever was reported could close the account, and nobody would know any more for what.
+-- With the decision they go (close_reports, 0112; close_chat_report, 0111).
 
 create or replace function public.delete_my_account() returns void
 language plpgsql security definer set search_path = public, auth as $$
@@ -1209,8 +1260,8 @@ begin
   delete from public.client_projects where client_id = uid;
   -- the copies kept for reports and removed records
   update public.removed_things set body = '', photos = '{}', objection = null where author_id = uid;
-  update public.user_reports set copy = null, photos = '{}' where target_id = uid;
-  update public.user_reports set body = '' where reporter_id = uid;
+  update public.user_reports set copy = null, photos = '{}' where target_id = uid and status <> 'open';
+  update public.user_reports set body = '' where reporter_id = uid and status <> 'open';
   -- what pros wrote about this client for themselves (notes, how the client was to work with)
   delete from public.pro_client_notes where client_id = uid;
   delete from public.client_ratings where client_id = uid;

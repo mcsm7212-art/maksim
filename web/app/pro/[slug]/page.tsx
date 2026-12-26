@@ -22,7 +22,7 @@ import NoMessages from '@/components/NoMessages';
 import { startChat } from '@/app/messages/actions';
 import { LICENSE_WHY, licenseNeeded, priceUnit, serviceById, usd, tradeLabel, type Trade } from '@/lib/catalog';
 import { getPro, listPros, movedTo, openSlots } from '@/lib/data';
-import { read } from '@/lib/read';
+import { extra, read } from '@/lib/read';
 import { refusalOf } from '@/lib/refusal';
 import { signInAgain } from '@/lib/again';
 import { INSURANCE } from '@/lib/insurance';
@@ -243,7 +243,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const alsoPros = alsoMap.size ? inTurn((await listPros({ ids: [...alsoMap.keys()] })).filter((p) => lists.get(p.id) !== 'hidden'), loc.pt) : [];
   const voted = new Set<string>();
   if (me && pro.reviews.length) {
-    const { data: hv } = await (await supabaseServer()).from('review_helpful').select('review_id').in('review_id', pro.reviews.map((r) => r.id));
+    const hv = extra(await (await supabaseServer()).from('review_helpful').select('review_id').in('review_id', pro.reviews.map((r) => r.id)));
     (hv ?? []).forEach((x: { review_id: string }) => voted.add(x.review_id));
   }
   const WHY: Record<string, string> = {

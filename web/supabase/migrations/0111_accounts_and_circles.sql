@@ -84,14 +84,119 @@ begin
   select * into c from public.conversations x where x.id = r.conversation_id;
   -- a client's chat with an office has the company's name; the office itself reads the client's; a neighbor stays "Ken T."
   if c.pro_id is null and c.client_id = r.reporter_id then select co.name into office from public.companies co where co.id = c.company_id; end if;
-  perform public.notify(r.reporter_id, format('The NovaFides team answered your report about the chat with %s.',
-      coalesce(office, case when c.peer_id is not null then public.neighbor_name(r.target_id) else public.public_name(r.target_id) end)),
-    case when r.conversation_id is null then '/account/notifications' else '/messages/' || r.conversation_id end);
+  if not public.account_closed(r.reporter_id) then
+    perform public.notify(r.reporter_id, format('The NovaFides team answered your report about the chat with %s.',
+        coalesce(office, case when c.peer_id is not null then public.neighbor_name(r.target_id) else public.public_name(r.target_id) end)),
+      case when r.conversation_id is null then '/account/notifications' else '/messages/' || r.conversation_id end);
+  end if;
+  -- (closed their account while it was open, 0109: what they wrote was kept for this decision only)
+  update public.user_reports set body = '' where id = r_id and public.account_closed(reporter_id);
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'Chat report closed', 'report ' || r_id, t);
 end;
 $$;
 revoke all on function public.close_chat_report(bigint, text) from public, anon, authenticated;
 grant execute on function public.close_chat_report(bigint, text) to authenticated;
+
+-- The page of an invitation says which team the technician leaves for it. They opened two invitations, joined the first team and got visits
+-- there, and then pressed the button of the second page, which spoke of no team: the visits went back to the office, and clients were told.
+-- `leaving`: the team that page named, its id ('' = none; null: it did not say). (last texts: 0078, 0107)
+drop function if exists public.accept_invite(text);
+create or replace function public.accept_invite(invite_code text, leaving text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare inv public.company_invites; uid uuid := auth.uid(); st text; cname text; who text; old uuid; team uuid;
+begin
+  if uid is null then raise exception 'not signed in'; end if;
+  select * into inv from public.company_invites where code = invite_code for update;
+  st := public.invite_status(invite_code)->>'state';
+  if st is distinct from 'valid' then raise exception 'invite %', coalesce(st, 'missing'); end if;
+  select name into cname from public.companies where id = inv.company_id;
+  select coalesce(p.display_name, nullif(pr.full_name, ''), 'Someone') into who
+    from public.profiles pr left join public.pros p on p.id = pr.id where pr.id = uid;
+
+  if inv.role = 'manager' then
+    update public.company_invites set used_by = uid, waiting = true where code = invite_code;
+    perform public.notify(m.profile_id, format('%s accepted your manager invite to %s. Approve or decline it in the office, under Team.', who, cname), '/business#team')
+      from public.company_members m where m.company_id = inv.company_id and m.role = 'owner';
+    return inv.company_id;
+  end if;
+
+  -- Lock the profile first: two links accepted at the same moment are handled one after the other.
+  perform 1 from public.pros where id = uid for no key update;
+  if not found then raise exception 'invite needs a pro profile'; end if;
+  -- Read again with the profile held: an owner who made them a manager of another company at this very moment (the
+  -- check above read the moment before; answer_manager holds the same row) keeps them in that office, and this link
+  -- is refused as for anyone in another company office (Codex Part 6 review 9).
+  if exists (select 1 from public.company_members where profile_id = uid and role in ('owner', 'manager') and company_id <> inv.company_id) then
+    raise exception 'invite other_office';
+  end if;
+  -- The team they are on now is not the one the page spoke of: they joined it in another window, after this page was opened. Nothing is changed,
+  -- the page says it anew. (On no team any more: nothing is left behind, so the yes counts.)
+  select nullif(p.company_id, inv.company_id) into team from public.pros p where p.id = uid;
+  if leaving is not null and team is not null and team::text <> leaving then raise exception 'invite another_team'; end if;
+  -- One team at a time for a technician: leave the old one the usual way (open jobs back to its office, office told).
+  for old in select company_id from public.company_members where profile_id = uid and role = 'technician' and company_id <> inv.company_id loop
+    perform public.company_remove_member(old, uid);
+  end loop;
+  insert into public.company_members (company_id, profile_id, role) values (inv.company_id, uid, 'technician');
+  update public.company_invites set used_by = uid where code = invite_code;
+  update public.pros set company_id = inv.company_id where id = uid;
+  -- Joining a verified company with a license: jobs that waited for a license are switched on now.
+  if public.pro_license_no(uid) is not null then
+    update public.pro_services set active = true, needs_approval = false where pro_id = uid and needs_approval;
+    update public.pro_custom_services set needs_approval = false where pro_id = uid and needs_approval;
+  end if;
+  perform public.notify(m.profile_id, format('%s joined the %s team as a technician.', who, cname), '/business#team')
+    from public.company_members m where m.company_id = inv.company_id and m.role in ('owner', 'manager');
+  return inv.company_id;
+end;
+$$;
+revoke all on function public.accept_invite(text, text) from public, anon, authenticated;
+grant execute on function public.accept_invite(text, text) to authenticated;
+create or replace function public.invite_status(invite_code text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare inv public.company_invites; uid uuid := auth.uid(); cname text; mine text; other text; other_id uuid; myemail text; st text; office boolean;
+begin
+  select * into inv from public.company_invites where code = invite_code;
+  if inv.code is null then return jsonb_build_object('state', 'missing'); end if;
+  select name into cname from public.companies where id = inv.company_id;
+  select role into mine from public.company_members where company_id = inv.company_id and profile_id = uid;
+  select c.name, c.id into other, other_id from public.pros p join public.companies c on c.id = p.company_id
+   where p.id = uid and p.company_id <> inv.company_id;
+  select email into myemail from auth.users where id = uid;
+  -- One account works in one company office: the owner or a manager of another company cannot join this one.
+  select exists (select 1 from public.company_members where profile_id = uid and role in ('owner', 'manager') and company_id <> inv.company_id) into office;
+  st := case
+    when inv.waiting and inv.used_by = uid then 'waiting'
+    when mine is not null and not (mine = 'technician' and inv.role = 'manager') then 'member'
+    when inv.declined_at is not null and inv.used_by = uid then 'declined'
+    when inv.used_by is not null then 'used'
+    when inv.expires_at < now() then 'expired'
+    when office then 'other_office'
+    when inv.role = 'manager' and lower(coalesce(inv.email, '')) <> lower(coalesce(myemail, '')) then 'other_email'
+    when inv.role = 'technician' and not public.company_license_ok(inv.company_id) then 'unchecked'
+    else 'valid' end;
+  return jsonb_build_object('state', st, 'company', cname, 'role', inv.role, 'my_role', mine, 'other_company', other, 'other_id', other_id,
+                            'expires', inv.expires_at, 'has_pro', exists (select 1 from public.pros where id = uid));
+end;
+$$;
+revoke all on function public.invite_status(text) from public, anon;
+grant execute on function public.invite_status(text) to authenticated;
+
+-- A question to the neighbors goes to the circle that stood on the page: opened for one street, sent after "the whole city" was chosen in
+-- another window, it went to everybody there. The settings are held until the question is in. (No `circle`: the page did not say.)
+create or replace function public.ask_neighbors(t text, words text, circle text default null) returns uuid
+language plpgsql security invoker set search_path = public as $$
+declare s public.neighbor_settings; k uuid;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  select * into s from public.neighbor_settings where user_id = auth.uid() for update;
+  if circle is not null and circle is distinct from concat_ws('|', s.scope, s.city, case when s.scope = 'street' then s.street end) then raise exception 'neighbors: another circle'; end if;
+  insert into public.neighbor_asks (user_id, trade, body) values (auth.uid(), t, words) returning id into k;
+  return k;
+end;
+$$;
+revoke all on function public.ask_neighbors(text, text, text) from public, anon, authenticated;
+grant execute on function public.ask_neighbors(text, text, text) to authenticated;
 
 -- 3. Phone and calls, in one step ----------------------------------------------------------------------------------------------------------
 -- The page wrote the settings and the number that only clients see one after the other: when the second did not arrive, the page still

@@ -1,9 +1,8 @@
 'use server';
-import { createHash } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, sameBill, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
+import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, nextKey, sameBill, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
 import { LOST, refused } from '@/lib/lost';
 import { usd } from '@/lib/money';
 import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
@@ -19,8 +18,6 @@ export type InvoiceState = { error?: string; vars?: Record<string, string>; agre
 const AGREED = 'The agreed price of the job changed while this page was open. Check the lines against the new price, then send again.';
 const SENT = 'This invoice was already sent, so it cannot be changed. Void it and send a new one.', CLOSED = 'This invoice is already paid or void, so it cannot be changed.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** The save key after this one: the bill the first one made was voided, and the same form writes a new one. */
-const nextKey = (k: string) => { const h = createHash('sha256').update(k).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 const ABOVE = 'This bill is above the agreed price of the job. Say why in “Notes for the client”, then send it again.';
 
 /** What the database said, in words the pro understands (never its raw message). */
@@ -103,7 +100,9 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
   if (!cur) {
     // One invoice per job, unless the pro means a second one ("Add another invoice for this job"). (Asked again when there is one:
     // it may be this form's own first save, a moment ago.)
-    const had = f.get('another') === '1' ? null : (await sb.from('invoices').select('id').eq('booking_id', booking).neq('status', 'void').limit(1)).data;
+    const q = f.get('another') === '1' ? null : await sb.from('invoices').select('id').eq('booking_id', booking).neq('status', 'void').limit(1);
+    if (q?.error && !refused(q.error.code)) return { error: LOST };
+    const had = q?.data;
     // `extra`: the pro chose another invoice for this job (the database refuses a second one otherwise, also from two tabs).
     if (!had?.length) res = await sb.from('invoices').insert({ ...row, booking_id: booking, created_by: me.id, extra: f.get('another') === '1', ...(key ? { submit_key: key } : {}) }).select('id').single();
     if (had?.length || res?.error) try { cur = await own(); } catch { return { error: LOST }; }
@@ -138,7 +137,8 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
   }
   if (res.error && res.error.message.includes('license needed')) {
     // The refusal names the sum the rule counts, with the tax: the lines alone may be under $1,000.
-    const { data: rest } = await sb.from('invoices').select('id, total, tax').eq('booking_id', booking).neq('status', 'void');
+    const { data: rest, error: silent } = await sb.from('invoices').select('id, total, tax').eq('booking_id', booking).neq('status', 'void');
+    if (silent) return { error: invError('') }; // (a sum without the other bills of this job would contradict the refusal)
     const others = (rest ?? []).filter((x) => x.id !== cur?.id); const now = invoiceSums(items, rate);
     const cents = now.total + others.reduce((n, x) => n + Math.round(Number(x.total) * 100), 0);
     return { error: licenseWords(cents, now.tax > 0 || others.some((x) => Number(x.tax) > 0)), vars: { sum: usd(cents / 100) } };

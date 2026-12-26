@@ -5,6 +5,8 @@ export type InviteStatus = {
   role?: 'technician' | 'manager';
   my_role?: 'owner' | 'manager' | 'technician' | null;
   other_company?: string | null;
+  /** that company's id: the page sends it back with "Join", so that no other team is left than the one it named (accept_invite, 0111) */
+  other_id?: string | null;
   expires?: string;
   has_pro?: boolean;
 };

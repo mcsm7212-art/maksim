@@ -6,6 +6,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { signInAgain } from '@/lib/again';
 import { saveFirstName } from '@/lib/first-name';
+import { LOST_PRESS, refused } from '@/lib/lost';
 import { whyNot } from '@/lib/requests';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { blockedSay } from '@/lib/things';
@@ -98,16 +99,21 @@ export async function offerHandoff(_p: { error?: string; ok?: string } | undefin
   return { ok: 'Sent. The client decides.' };
 }
 
-export async function withdrawHandoff(f: FormData) {
-  const me = await getMe(); if (!me) return;
-  await (await supabaseServer()).rpc('withdraw_handoff', { h: String(f.get('id') ?? '') });
-  revalidatePath(`/messages/${String(f.get('conv') ?? '')}`);
+export async function withdrawHandoff(_p: { error?: string } | undefined, f: FormData): Promise<{ error?: string } | undefined> {
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const { error } = await (await supabaseServer()).rpc('withdraw_handoff', { h: String(f.get('id') ?? '') });
+  if (error) return { error: LOST_PRESS };
+  revalidatePath(`/messages/${String(f.get('conv') ?? '')}`); // (answered at the same moment: the page says how it stands)
 }
 
-export async function answerHandoff(f: FormData) {
-  const me = await getMe(); if (!me) redirect('/login?next=/messages');
+/** The client's yes or no to the colleague this page named. What the pro took back, or suggested anew, meanwhile is not answered by it. */
+export async function answerHandoff(_p: { error?: string } | undefined, f: FormData): Promise<{ error?: string } | undefined> {
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const conv = String(f.get('conv') ?? '');
-  const { data } = await (await supabaseServer()).rpc('answer_handoff', { h: String(f.get('id') ?? ''), yes: f.get('yes') === '1' });
+  const { data, error } = await (await supabaseServer()).rpc('answer_handoff', { h: String(f.get('id') ?? ''), yes: f.get('yes') === '1' });
+  if (error && !refused(error.code)) return { error: LOST_PRESS };
+  if (error?.message.includes('nothing to answer')) { revalidatePath(`/messages/${conv}`); return { error: 'The pro took this suggestion back, or it has an answer already. The chat shows how it stands now.' }; }
+  if (error) return { error: /not available any more/.test(error.message) ? 'This pro is not available.' : blockedSay(error.message) ?? 'Could not send. Please try again.' };
   if (data) redirect(`/messages/${data}`);
   revalidatePath(`/messages/${conv}`);
 }

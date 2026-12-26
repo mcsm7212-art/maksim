@@ -193,17 +193,19 @@ language sql immutable set search_path = public as $$
 $$;
 revoke all on function public.face_seen(text, text, uuid) from public, anon, authenticated;
 
--- What a decision is about, as one short mark: everything the administrator reads on the card and on the page behind it, the jobs with their
--- prices and the photos themselves, not only how many there are. A refusal written for a wrong photo or number does not close a page that was
+-- What a decision is about, as one short mark: everything the administrator reads on the card and on the page behind it, the prices and the
+-- conditions, the jobs and the photos themselves with what is written beside them, not only how many there are. (Not in it: what changes by
+-- itself, such as counters and "online now", the working hours and the colors.) A refusal written for a wrong photo or number does not close a page that was
 -- corrected meanwhile (refuse_check), and nothing is approved that nobody has looked at (approve_check). Only for the administrator, whose
 -- pages ask for it together with the card (a column "card" of the row: PostgREST reads such a function like one).
 create or replace function public.pro_card(p public.pros) returns text
 language sql stable security definer set search_path = public as $$
   select case when public.is_admin() then md5(jsonb_build_array(p.display_name, p.business_name, p.trade, p.custom_trade, p.company_id, p.license_no, p.photo_url, p.figure_url, p.area, p.bio, p.years_exp,
-    p.experience, p.skills, p.languages, p.insurance_claimed, p.service_polygon, p.base_lat, p.base_lng, p.service_radius_mi,
-    (select jsonb_agg(jsonb_build_array(s.service_id, s.price) order by s.service_id) from public.pro_services s where s.pro_id = p.id),
+    p.experience, p.skills, p.languages, p.insurance_claimed, p.service_polygon, p.base_lat, p.base_lng, p.service_radius_mi, p.tiers, p.trip_fee, p.min_job, p.urgent_ok, p.urgent_fee, p.public_phone,
+    (select jsonb_agg(jsonb_build_array(s.service_id, s.price, s.active) order by s.service_id) from public.pro_services s where s.pro_id = p.id),
     (select jsonb_agg(jsonb_build_array(s.name, s.price, s.category) order by s.name) from public.pro_custom_services s where s.pro_id = p.id),
-    (select jsonb_agg(jsonb_build_array(f.id, f.url, f.title, f.caption, f.price, f.city, f.service_id) order by f.id) from public.pro_photos f where f.pro_id = p.id and f.kind = 'portfolio'))::text) end;
+    (select jsonb_agg(jsonb_build_array(f.id, f.url, f.title, f.caption, f.price, f.city, f.service_id, f.done_month, f.duration, f.warranty, f.permit, f.materials) order by f.id)
+       from public.pro_photos f where f.pro_id = p.id and (f.kind = 'portfolio' or f.public)))::text) end;
 $$;
 revoke all on function public.pro_card(public.pros) from public, anon;
 grant execute on function public.pro_card(public.pros) to authenticated;
@@ -658,14 +660,17 @@ declare gone boolean := not removed and not exists (select 1 from public.thing(w
 begin
   with done as (
     update public.user_reports set status = 'closed', resolution = left(case when removed then 'Removed' when gone then 'Deleted by the writer' else 'Stays' end
-        || case when btrim(coalesce(note, '')) <> '' then ': ' || btrim(note) else '' end, 500)
+        || case when btrim(coalesce(note, '')) <> '' then ': ' || btrim(note) else '' end, 500),
+        -- (an account that was closed meanwhile, 0109: its words and photos were kept for this decision only)
+        copy = case when public.account_closed(target_id) then null else copy end, photos = case when public.account_closed(target_id) then '{}' else photos end,
+        body = case when public.account_closed(reporter_id) then '' else body end
      where what = w and thing_id = i and status = 'open' and (seen is null or id = any (seen)) returning reporter_id, link)
   insert into public.notifications (user_id, body, link)
     select distinct on (reporter_id) reporter_id, case when removed then 'Thank you for your report. What you reported was removed.'
       when gone then 'Thank you for your report. The writer deleted it before we looked.'
       else 'We looked at your report. It does not break the rules, so it stays on the site. You can block this person.' end,
       case when removed or gone then '/rules#community' else link end
-      from done where reporter_id is distinct from auth.uid();
+      from done where reporter_id is distinct from auth.uid() and not public.account_closed(reporter_id);
 end;
 $$;
 revoke all on function public.close_reports(text, text, boolean, text, bigint[]) from public, anon, authenticated;
@@ -674,7 +679,7 @@ revoke all on function public.close_reports(text, text, boolean, text, bigint[])
 drop function if exists public.remove_thing(text, text, text, text);
 create or replace function public.remove_thing(w text, i text, why text, words text default '', seen bigint[] default null) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare t record; r uuid; best boolean := false; name text := public.thing_name(w);
+declare t record; r uuid; best boolean := false; name text := public.thing_name(w); gone boolean;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if why is null or why not in ('rude', 'spam', 'scam', 'unsafe', 'private', 'other') then raise exception 'thing: pick a reason'; end if;
@@ -684,12 +689,13 @@ begin
   select * into t from public.thing(w, i);
   if t.author is null then raise exception 'thing: not found'; end if;
   if t.hidden then raise exception 'thing: removed already'; end if;
+  gone := public.account_closed(t.author); -- nobody is there to read a copy or a note
   if w = 'answer' then update public.questions set best_answer_id = null where best_answer_id = i::bigint; best := found; end if;
   perform public.hide_thing(w, i, true);
   insert into public.removed_things (what, thing_id, author_id, link, body, photos, reason, words, was_best)
-    values (w, i, t.author, t.link, t.body, coalesce(t.photos, '{}'), why, left(btrim(coalesce(words, '')), 500), best) returning id into r;
+    values (w, i, t.author, t.link, case when gone then '' else t.body end, case when gone then '{}' else coalesce(t.photos, '{}') end, why, left(btrim(coalesce(words, '')), 500), best) returning id into r;
   perform public.close_reports(w, i, true, words); -- (all of them: it is gone for everybody)
-  if t.author is distinct from auth.uid() then perform public.notify(t.author, format('Your %s was removed. See why.', name), '/account/removed#r-' || r); end if;
+  if t.author is distinct from auth.uid() and not gone then perform public.notify(t.author, format('Your %s was removed. See why.', name), '/account/removed#r-' || r); end if;
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'Removed: ' || name, left(public.public_name(t.author), 200), left(why || case when btrim(coalesce(words, '')) <> '' then ': ' || btrim(words) else '' end, 500));
   return r;
 end;

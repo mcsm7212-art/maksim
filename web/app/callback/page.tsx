@@ -15,6 +15,7 @@ import GuestGate from '@/components/GuestGate';
 import PageOf from '@/components/PageOf';
 import { getMe } from '@/lib/auth';
 import { takesVisits } from '@/lib/pro-price';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -38,7 +39,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
   const here = `/callback?pro=${pro.slug}${msg ? '&msg=1' : ''}`;
   // Nothing to fill in for one's own page, or for a pro I blocked (the database would refuse it at the very end).
   const mine = meNow?.id === pro.id;
-  const iBlocked = meNow && !mine && !pro.isDemo ? Boolean((await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', meNow.id).eq('blocked_id', pro.id).maybeSingle()).data) : false;
+  const iBlocked = meNow && !mine && !pro.isDemo ? Boolean(read(await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', meNow.id).eq('blocked_id', pro.id).maybeSingle())) : false;
   return (
     <section className="sec pad" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 620 }}>
       <div className="eyebrow">{msg ? tr('Message') : tr('Request a call back')}</div>

@@ -140,7 +140,7 @@ const DID = {
   changed: 'The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.', 'links-changed': '{name}: the links changed while you were looking at them, so nothing was changed. Look at the new ones.',
   renamed: 'The name is another one now: {name}. So nothing was changed. Compare the new name with the license on the CSLB site, then decide.',
   'face-changed': '{name}: the name or the photo is another one now, so nothing was changed. Compare it with the ID again, then decide.',
-  'card-changed': '{name}: the page was changed after you opened this list, so nothing was decided. It stands here as it is now: look at it, then decide.', asked: '{name}: there is a new request to look again, so nothing was changed. Read the new words, then decide.',
+  'card-changed': '{name}: the page was changed after you opened this list, so nothing was decided. The card shows it as it is now, and the link on the card opens the page with its prices and photos. Look, then decide.', asked: '{name}: there is a new request to look again, so nothing was changed. Read the new words, then decide.',
   hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: DECIDED,
   counted: 'The review counts in full now.', reduced: 'The review stays, and counts less in the rating.', 'hidden-own': 'The review is hidden. The one who wrote it got a note.',
   removed: 'It is removed. The writer got a note with your reason and may ask once to look again.', stays: 'It stays on the site. The reports are closed, and the people who sent them got a note.', gone: 'The reports are closed, and the people who sent them got a note.',
@@ -153,8 +153,8 @@ export async function didSay(sp: Record<string, string | undefined>, tr: T): Pro
   const words = DID[did as Did]; let name = '', company = '', office = false;
   if (words.includes('{name}')) {
     if (!/^[0-9a-f-]{36}$/.test(sp.who ?? '')) return null; const sb = await supabaseServer();
-    if (sp.kind === 'company') name = (await sb.from('companies').select('name').eq('id', sp.who!).maybeSingle()).data?.name ?? '';
-    else { const p = (await sb.from('pros').select('display_name, company:companies(name, status)').eq('id', sp.who!).maybeSingle()).data as any; name = p?.display_name ?? ''; office = p?.company?.status === 'verified'; company = (office && p.company.name) || ''; }
+    if (sp.kind === 'company') name = read(await sb.from('companies').select('name').eq('id', sp.who!).maybeSingle())?.name ?? '';
+    else { const p = read<any>(await sb.from('pros').select('display_name, company:companies(name, status)').eq('id', sp.who!).maybeSingle()); name = p?.display_name ?? ''; office = p?.company?.status === 'verified'; company = (office && p.company.name) || ''; }
     if (!name || (words.includes('{company}') && !company)) return null;
   }
   const num = (x?: string) => (/^\d{1,4}$/.test(x ?? '') ? Number(x) : 0); const n = num(sp.n), on = num(sp.on);

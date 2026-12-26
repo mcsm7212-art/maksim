@@ -67,7 +67,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     people([...problems.list.map(other), ...reports.list.map((r) => r.review?.client_id)]),
     offices(problems.list.map((p) => (p.reporter_id === p.booking?.client_id ? p.booking?.company_id : null))),
     openVisits([...pros.list.map((p) => p.id), ...refused.list.map((r) => r.pro?.id).filter(Boolean)], [...cos.list.map((c) => c.id), ...lapsed.list.filter((x) => x.kind === 'company').map((x) => x.id)]),
-    Promise.all(cos.list.map(async (c) => [c.id, c.license_no ? (await sb.rpc('cslb_check', { num: c.license_no, trd: c.trade })).data : null] as const)).then((x) => new Map(x)),
+    Promise.all(cos.list.map(async (c) => [c.id, c.license_no ? read(await sb.rpc('cslb_check', { num: c.license_no, trd: c.trade })) : null] as const)).then((x) => new Map(x)),
     authors.length ? sb.from('reviews').select(`client_id, ${STARS}, pro:pros(display_name)`).in('client_id', authors).then((r) => (read(r) ?? []) as any[]) : ([] as any[]),
     coveredBy([...licenses.list.map((p) => p.id), ...lapsed.list.filter((x) => x.kind === 'pro').map((x) => x.id)]),
   ]);

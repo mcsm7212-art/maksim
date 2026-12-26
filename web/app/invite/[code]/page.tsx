@@ -1,5 +1,6 @@
 import { getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import { getMe } from '@/lib/auth';
@@ -18,14 +19,19 @@ async function accept(_p: { error?: string } | undefined, form: FormData): Promi
   // What the invite is for is asked first: without that answer nothing is accepted, or the page after it would speak of another role.
   const asked = await sb.rpc('invite_status', { invite_code: code }); if (asked.error) return { error: LOST_PRESS };
   const st = asked.data as InviteStatus | null;
-  const { error } = await sb.rpc('accept_invite', { invite_code: code }); if (error && !refused(error.code)) return { error: LOST_PRESS };
+  // `leaving`: the team this page said they would leave ('' = none; not sent with an office invite, which takes nobody off a team).
+  const leaving = form.get('leaving');
+  const { error } = await sb.rpc('accept_invite', { invite_code: code, leaving: leaving === null ? null : String(leaving) }); if (error && !refused(error.code)) return { error: LOST_PRESS };
   const why = error?.message.replace(/^invite /, '');
+  // They joined another team since this page was opened: nothing is changed, and the page says anew what joining this one means.
+  if (why === 'another_team') { revalidatePath(`/invite/${code}`); return { error: ANOTHER_TEAM }; }
   // "On this team already" and "waiting for the owner": the first of two taps did it, so the second ends the same way.
   if (why && why !== 'member' && why !== 'waiting') redirect(`/invite/${code}?error=${encodeURIComponent(why)}`);
   if (st?.role !== 'manager') redirect('/account?joined=team');
   redirect(st.state === 'member' ? '/business' : '/account?joined=wait');
 }
 
+const ANOTHER_TEAM = 'Your team has changed since this page was opened. Read above what joining means now, then press the button again.';
 const ERRORS: Record<string, string> = {
   used: INVITE_PROBLEM.used,
   expired: INVITE_PROBLEM.expired,
@@ -115,6 +121,6 @@ export default async function Invite({ params, searchParams }: { params: Promise
     <p className="mu">{tr('The office of {company} sees your schedule and assigns you jobs. Your reviews and job counts stay yours.', { company })}</p>
     {me.pro && me.pro.status !== 'verified' && <p className="mu">{tr('The office can give you visits after NovaFides has checked your ID.')}</p>}
     {st.other_company && <div className="note" role="note" style={{ margin: '10px 0' }}>⚠ {tr('You are on the {old} team now. Joining {company} takes you off the {old} team: its office is told, and your open visits for {old} go back to its office to reassign.', { old: st.other_company, company })}</div>}
-    <ActionForm action={accept}><input type="hidden" name="code" value={code} /><button className="btn wrapbtn">{st.other_company ? tr('Leave {old} and join {company}', { old: st.other_company, company }) : tr('Join the team')}</button></ActionForm>
+    <ActionForm action={accept}><input type="hidden" name="code" value={code} /><input type="hidden" name="leaving" value={st.other_id ?? ''} /><button className="btn wrapbtn">{st.other_company ? tr('Leave {old} and join {company}', { old: st.other_company, company }) : tr('Join the team')}</button></ActionForm>
   </>);
 }

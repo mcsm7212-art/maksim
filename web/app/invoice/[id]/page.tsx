@@ -52,7 +52,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const isClient = i.client_id === me.id;
   const [acc, jobInvs, chats, writer] = await Promise.all([
     sb.from('quotes').select('title').eq('booking_id', i.booking_id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
-    sb.from('invoices').select('id, status, subtotal, total, tax').eq('booking_id', i.booking_id).then(read), // what the job is billed in all
+    sb.from('invoices').select('id, status, subtotal, total, tax, submit_key').eq('booking_id', i.booking_id).order('created_at', { ascending: false }).then(read), // what the job is billed in all
     // This job's chats: the client with the pro on the job, and with the office of the company.
     b.pro_id || b.company_id ? sb.from('conversations').select('id, pro_id').eq('client_id', i.client_id).is('peer_id', null)
       .or([b.pro_id && `pro_id.eq.${b.pro_id}`, b.company_id && `company_id.eq.${b.company_id}`].filter(Boolean).join(',')).then(read) : [],
@@ -223,7 +223,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         </div>
       </div>}
       {/* typed for this bill in this browser and not in it (a save without an answer): said before it is sent */}
-      {!isClient && <div className="noprint"><KeptBill uid={me.id} booking={i.booking_id} bill={madeOf(i)} /></div>}
+      {!isClient && <div className="noprint"><KeptBill uid={me.id} booking={i.booking_id} bill={madeOf(i)} made={(jobInvs ?? []).map((x: any) => ({ id: x.id, key: x.submit_key }))} /></div>}
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={tr('Print / save as PDF')} />
         {!isClient && i.status === 'draft' && <><Link className="btn ghost" href={`/invoice/new?edit=${i.id}`}>{tr('Edit')}</Link>

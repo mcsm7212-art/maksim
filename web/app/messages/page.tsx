@@ -12,7 +12,7 @@ import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { ownChats } from '@/lib/order-count';
 import { allRows } from '@/lib/office';
 import { waitingChats } from '@/lib/pro-today';
-import { read } from '@/lib/read';
+import { extra, read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { siteState } from '@/lib/site-state';
 import { usd } from '@/lib/money';
@@ -109,9 +109,9 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const byStaff = (c: any): string | null => { const s = c.messages?.[0]?.sender_id; return c.company_id && s && c.client_id !== me.id && s !== c.client_id && s !== me.id ? s : null; };
   await Promise.all([...(data ?? []).filter((c: any) => c.peer_id || (c.between_pros && !mateOf(c))).map(async (c: any) => {
     const other = c.client_id === me.id ? c.peer_id ?? c.pro_id : c.client_id;
-    peerNames.set(c.id, shownName((await sb.rpc(c.peer_id ? 'neighbor_name' : 'public_name', { uid: other })).data as string, tr));
+    peerNames.set(c.id, shownName(read(await sb.rpc(c.peer_id ? 'neighbor_name' : 'public_name', { uid: other })) as string, tr));
   }), ...[...new Set((data ?? []).flatMap((c: any) => byStaff(c) ?? []))].map(async (x) => {
-    const n = (await sb.rpc('public_name', { uid: x })).data as string | null; staffNames.set(x, n && n !== 'NovaFides member' ? n : tr('Office'));
+    const n = extra(await sb.rpc('public_name', { uid: x })) as string | null; staffNames.set(x, n && n !== 'NovaFides member' ? n : tr('Office'));
   })]);
   // Just sent from "Describe your job": to whom it went, who may answer later and who did not get it, by name.
   const slugs = (x: unknown) => (sp.sent === 'ask' && typeof x === 'string' ? x.split(',').filter((v) => /^[a-z0-9-]{1,60}$/.test(v)).slice(0, 3) : []);

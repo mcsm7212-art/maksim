@@ -49,6 +49,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       .eq('created_by', me.id).order('created_at', { ascending: false }).limit(1).maybeSingle().then(read),
   ]);
   const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id && x.status !== 'void');
+  const made = (jobInvs ?? []).map(madeOf), keys = made.map(({ id, key }) => ({ id, key }));
   const title = jobName(acc ? { ...b, quote: acc } : b, lang, tr('Service visit'));
   const proWords = [acc?.title, b.quote?.title, b.photo?.title, b.own_job].some((x) => x?.trim() === title); // written by the pro, in English
   const client = b.client?.full_name || b.client_name || tr('Client');
@@ -64,7 +65,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   const wait = billWait(b.status);
   const bills = others.length > 0 && <><b>{tr(others.length === 1 ? 'This job already has an invoice:' : 'This job already has invoices:')}</b>
     <ul className="list" style={{ margin: 0, paddingLeft: 18 }}>
-      {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {tr(STATUS[x.status] ?? x.status)}<KeptBill uid={me.id} booking={b.id} bill={madeOf(x)} /></li>)}
+      {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {tr(STATUS[x.status] ?? x.status)}<KeptBill uid={me.id} booking={b.id} bill={madeOf(x)} made={keys} /></li>)}
     </ul></>;
   // One invoice per job: a job that has one shows it; a second one only when the pro means it.
   if (!inv && (wait || (others.length && sp.another !== '1'))) {
@@ -108,7 +109,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       {/* (another bill of the job: what is billed already stands above it, and what was typed for one of those and never saved) */}
       {!inv && bills && <div className="card formcard" style={{ marginBottom: 12 }}>{bills}</div>}
       {/* (named by its bill: from one of these pages to another only the address changes, and the form would keep the lines of the other bill) */}
-      <InvoiceForm key={inv?.id ?? (others.length ? 'more' : 'new')} uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={(jobInvs ?? []).map(madeOf)} another={!inv && others.length > 0} initial={initial}
+      <InvoiceForm key={inv?.id ?? (others.length ? 'more' : 'new')} uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={made} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
         agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }} />

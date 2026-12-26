@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { extra } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot } from '@/lib/time';
 import { lengthWords } from '@/lib/visit-length';
@@ -14,8 +15,7 @@ const ROLE: Record<string, string> = { client: 'client', office: 'office', techn
  *  database gives it only to the company's owner and managers. */
 export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
   const sb = await supabaseServer();
-  const { data } = await sb.rpc('visit_history', { b_id: id });
-  const rows = (data ?? []) as Row[];
+  const rows = (extra(await sb.rpc('visit_history', { b_id: id })) ?? []) as Row[]; // (without it the page of the visit still stands)
   if (!rows.length) return null;
   const techIds = [...new Set(rows.filter((r) => ['assigned', 'reassigned', 'swap_proposed', 'tech_left'].includes(r.type))
     .flatMap((r) => [r.payload?.from, r.payload?.to]).filter((x) => typeof x === 'string' && ID.test(x)))];

@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
 import { INSURANCE } from '@/lib/insurance';
+import { dropLeftOver } from '@/lib/photo-place';
 import { safePath } from '@/lib/safe-path';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -45,7 +46,8 @@ async function log(sb: Sb, action: string, target: string, note?: string) {
 /** Nothing was changed by the press: the pro sent another number meanwhile, or this one does not wait any more (it was decided, or the
  *  page was stopped, in another window). */
 const licenseMoved = async (sb: Sb, id: string, lic: string) => {
-  const { data: p } = await sb.from('pros').select('license_no, license_status, status').eq('id', id).maybeSingle();
+  const { data: p, error } = await sb.from('pros').select('license_no, license_status, status').eq('id', id).maybeSingle();
+  if (error) return NOT_SAVED; // (which of the two it is nobody knows: the next press says it)
   return done(p?.status === 'verified' && p.license_status === 'pending' && p.license_no !== lic ? 'changed' : 'before', 'licenses', { who: id });
 };
 
@@ -71,7 +73,8 @@ export async function licenseEnded(_p: S, f: FormData): Promise<S> {
   const { data, error } = await sb.rpc('license_decide', { p_kind: kind, who: id, num: lic, gone });
   if (error && !error.message.includes('license changed')) return NOT_SAVED;
   if (error) {
-    const { data: now } = await sb.from(kind === 'company' ? 'companies' : 'pros').select('license_no').eq('id', id).maybeSingle(); // (the same number: decided in another window)
+    const { data: now, error: silent } = await sb.from(kind === 'company' ? 'companies' : 'pros').select('license_no').eq('id', id).maybeSingle(); // (the same number: decided in another window)
+    if (silent) return NOT_SAVED;
     return done(!now?.license_no || now.license_no === lic ? 'before' : 'changed', 'lapsed', { kind, who: id });
   }
   return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way });
@@ -85,7 +88,8 @@ async function answerLinks(f: FormData, ok: boolean): Promise<S> {
   let links: unknown = null; try { links = JSON.parse(s(f, 'links')); } catch { /* (no links in the form: they are not the ones of the pro) */ }
   const { data, error } = await sb.rpc('links_answer', { who: id, links, ok });
   if (error) return NOT_SAVED; if (data) return done(ok ? 'links-ok' : 'links-off', 'links', { who: id });
-  const { data: now } = await sb.from('pros').select('ext_links, ext_checked_at, status').eq('id', id).maybeSingle();
+  const { data: now, error: silent } = await sb.from('pros').select('ext_links, ext_checked_at, status').eq('id', id).maybeSingle();
+  if (silent) return NOT_SAVED;
   return done(now && now.status !== 'suspended' && !now.ext_checked_at && Object.keys(now.ext_links ?? {}).length ? 'links-changed' : 'before', 'links', { who: id });
 }
 export async function extOk(_p: S, f: FormData): Promise<S> { return answerLinks(f, true); }
@@ -132,7 +136,7 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
  *  about the page as it was read (`card`): one that was corrected while the reason was written keeps its visits, is drawn again, and is
  *  looked at first. The next press goes through without that question (`again`: the question was not closed since, ConfirmStep): somebody who
  *  keeps changing the page does not hold the decision up. */
-const CARD_CHANGED = 'The page was changed after you opened it, so nothing was decided. It stands here as it is now: look at it, then press the button again. Your words are still here.';
+const CARD_CHANGED = 'The page was changed after you opened it, so nothing was decided. The card shows it as it is now, and the link on the card opens the page with its prices and photos. Look, then press the button again. Your words are still here.';
 export async function refusePage(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
   const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f), ...stood(f), card: _p?.error === CARD_CHANGED && s(f, 'again') ? null : s(f, 'card') || null });
@@ -227,7 +231,8 @@ export async function closeChatReport(_p: S, f: FormData): Promise<S> {
 /** The answer to a problem on an order: sent by the action of the orders, then said on this page. */
 export async function answerProblem(p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
-  const { data: now } = await sb.from('problems').select('status, answered_at').eq('id', s(f, 'id')).maybeSingle();
+  const { data: now, error } = await sb.from('problems').select('status, answered_at').eq('id', s(f, 'id')).maybeSingle();
+  if (error) return NOT_SAVED;
   if (now?.status === 'resolved') return done('before', 'problems');
   // the other side wrote its answer after this page was opened: it is read first (the card is drawn again, what was typed stays)
   if (now && s(f, 'seen') !== (now.answered_at ?? '')) { revalidatePath('/admin'); return { error: 'The other side has answered since you opened this page, and its answer stands above now. Read it, then press the button again: your words are still here.' }; }
@@ -252,21 +257,30 @@ const reportsMoved = (f: FormData, why: string): S => {
   if (why.includes('reported again')) { revalidatePath(back || '/admin'); return { error: words(f) ? REPORTED_KEPT : REPORTED }; }
 };
 
+/** The photos that open reports keep of a record: they are erased with the decision when their writer has closed the account (0112), so
+ *  the files are read before it and taken out of the storage after it (dropLeftOver). Null: the database did not answer. */
+const keptPhotos = async (sb: Sb, f: FormData): Promise<string[] | null> => {
+  const { data, error } = await sb.from('user_reports').select('photos').eq('what', s(f, 'what')).eq('thing_id', s(f, 'id')).eq('status', 'open');
+  return error ? null : (data ?? []).flatMap((r) => (r.photos ?? []) as string[]);
+};
 /** Remove a record with a reason (database: remove_thing, 0112): hidden from everybody, its open reports are closed, the
  *  writer gets a note with the reason, and the journal its line. Nothing is erased. */
 export async function removeThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
+  const kept = await keptPhotos(sb, f); if (!kept) return NOT_SAVED;
   const { error } = await sb.rpc('remove_thing', { w: s(f, 'what'), i: s(f, 'id'), why: s(f, 'why') || null, words: words(f), seen: reportsOf(f) });
   if (error) return reportsMoved(f, error.message) ?? { error: thingError(error.message) };
-  refreshOpen();
+  await dropLeftOver(sb, kept); refreshOpen();
   if (s(f, 'back')) redirect(`${safePath(s(f, 'back'), '/admin')}?done=removed`);
   return done('removed', 'reports');
 }
 /** It breaks no rule: the reports on it are closed, the people who sent them get a note, the record stays. */
 export async function keepThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
+  const kept = await keptPhotos(sb, f); if (!kept) return NOT_SAVED;
   const { error } = await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f), seen: reportsOf(f) });
   if (error) return reportsMoved(f, error.message) ?? NOT_SAVED;
+  await dropLeftOver(sb, kept);
   if (back) { revalidatePath('/admin'); redirect(`${back}?done=kept`); }
   return done(s(f, 'gone') ? 'gone' : 'stays', 'reports');
 }

@@ -11,7 +11,7 @@ import { nothingToPay, overdueDays } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
 import { allRows } from '@/lib/office';
-import { read } from '@/lib/read';
+import { extra, read } from '@/lib/read';
 import { pacificToday } from '@/lib/time';
 import MoneyToggle from '@/components/MoneyToggle';
 import InvList from '@/components/InvList';
@@ -53,7 +53,7 @@ export default async function CompanyInvoices() {
   const rows = [...(sent ?? []), ...(draft ?? []), ...(paidRows ?? []), ...(voidRows ?? [])] as any[];
   // Who wrote each bill: the technician of the job, or somebody of the office by name.
   const writers = [...new Set(rows.filter((v) => v.created_by && v.created_by !== v.pro_id).map((v) => v.created_by as string))].slice(0, 30);
-  const byName = new Map(await Promise.all(writers.map(async (id) => [id, (await sb.rpc('public_name', { uid: id })).data as string | null] as const)));
+  const byName = new Map(await Promise.all(writers.map(async (id) => [id, extra(await sb.rpc('public_name', { uid: id })) as string | null] as const)));
   const by = (v: any) => (v.created_by === v.pro_id ? tr('Written by the technician') : byName.get(v.created_by) ? tr('Written by {name}', { name: byName.get(v.created_by)! }) : null);
   const all = rows.map((v: any) => ({ ...v, by: by(v), total: Number(v.total), late: overdueDays(v, today),
     who: [(v.sent_as && typeof v.sent_as === 'object' ? v.sent_as.bill : null) ?? (v.client?.full_name || v.client_name || null), v.pro?.display_name ? `${tr('Tech:')} ${v.pro.display_name}` : null].filter(Boolean).join(' · ') || null }));

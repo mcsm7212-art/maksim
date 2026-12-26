@@ -340,8 +340,8 @@ export async function answerJobPhotos(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'booking', 40); const { sb } = await who(`/orders/${id}`);
   // a yes is a yes to the photos that stood on the client's page, not to one the pro added, or put in the place of another, meanwhile (0109)
-  const seen = f.getAll('seen').map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 100);
-  const files = f.getAll('file').map(String).slice(0, 100);
+  const seen = f.getAll('seen').map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 1000);
+  const files = f.getAll('file').map(String).slice(0, 1000); // (every photo of the page: "Let them show all of them" cannot mean the first hundred)
   const { error } = await sb.rpc('answer_job_photos', { b_id: id, ok: str(f, 'ok') === '1' ? true : str(f, 'ok') === '0' ? false : null, seen, files });
   await freshPhotoPages(sb, id);
   return error ? { error: photoError(error.message) } : { ok: 'ok' };

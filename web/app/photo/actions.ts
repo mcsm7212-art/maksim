@@ -10,6 +10,7 @@ import { affiliateOn, identifyPart, shopLinks, type Candidate } from '@/lib/part
 import { listPros } from '@/lib/data';
 import { listSaves } from '@/lib/list-saves';
 import { ourFile } from '@/lib/photos';
+import { extra } from '@/lib/read';
 
 export type PhotoSearchState = { error?: string; services?: string[]; summary?: string; urgent?: boolean; safety?: string } | undefined;
 
@@ -56,7 +57,7 @@ export async function findPart(jpegBase64: string): Promise<PartSearchState> {
   const lite = (p: (typeof pros)[number]): ProLite => ({ slug: p.slug, name: p.name, photoUrl: p.photoUrl, accent: p.accent, trade: p.trade });
   let installers: NonNullable<PartSearchState>['installers'] = [];
   if (isLive()) {
-    const { data } = await (await supabaseServer()).rpc('parts_lookup', { part_nos: [...r.candidates.map((c) => c.partNo), ...r.markings], brand: r.brand || null, words: r.part_type });
+    const data = extra(await (await supabaseServer()).rpc('parts_lookup', { part_nos: [...r.candidates.map((c) => c.partNo), ...r.markings], brand: r.brand || null, words: r.part_type }));
     installers = (data ?? []).flatMap((x: { pro_id: string; times: number; part_no: string | null; name: string; photo_url: string | null; exact: boolean }) => {
       const p = pros.find((q) => q.id === x.pro_id); return p ? [{ ...lite(p), times: p.jobs >= JOBS_COUNTER_MIN ? Number(x.times) : 0, partNo: x.part_no, partName: x.name, photo: ourFile(x.photo_url), exact: x.exact }] : [];
     });

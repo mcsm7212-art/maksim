@@ -30,3 +30,12 @@ create policy chat_photos_delete_own on storage.objects for delete to authentica
 drop policy if exists photos_delete_own on storage.objects;
 create policy photos_delete_own on storage.objects for delete to authenticated
   using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_may_go(name));
+
+-- The photos of a closed account that waited in an open report (photo_left_over, 0109): the administrator finds and deletes them once that
+-- report is decided. No other file of anybody opens to them by this.
+drop policy if exists left_over_photos_read on storage.objects;
+create policy left_over_photos_read on storage.objects for select to authenticated
+  using (bucket_id in ('photos', 'closed') and (select public.is_admin()) and public.photo_left_over(name));
+drop policy if exists left_over_photos_delete on storage.objects;
+create policy left_over_photos_delete on storage.objects for delete to authenticated
+  using (bucket_id in ('photos', 'closed') and (select public.is_admin()) and public.photo_left_over(name));

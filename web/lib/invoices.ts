@@ -19,6 +19,11 @@ export const sameBill = (a: BillWords, b: BillWords): boolean => {
   return a.items.length === b.items.length && a.items.every((l, i) => one(l) === one(b.items[i])) && n(a.tax_rate) === n(b.tax_rate) && n(a.due_days) === n(b.due_days)
     && say(a.notes) === say(b.notes) && say(a.payment_instructions) === say(b.payment_instructions);
 };
+/** The save key after this one: the bill it made was voided, and the same form writes a new one. Only the last four signs count on, so a browser
+ *  that keeps words for the first key knows by the rest of it whose they are (sameForm). */
+export const nextKey = (k: string): string => k.slice(0, 32) + ((parseInt(k.slice(32), 16) + 1) & 0xffff).toString(16).padStart(4, '0');
+/** Do two save keys come from one form of a new bill? */
+export const sameForm = (a: string | null | undefined, b: string | null | undefined): boolean => Boolean(a && b) && a!.slice(0, 32) === b!.slice(0, 32);
 export const INV_KINDS: InvKind[] = ['labor', 'material', 'fee', 'discount'];
 export const KIND_LABEL: Record<InvKind, string> = { labor: 'Labor', material: 'Material', fee: 'Fee', discount: 'Discount / credit' };
 /** When the invoice is due: on receipt, or so many days after it is sent ("net 7/15/30"). */

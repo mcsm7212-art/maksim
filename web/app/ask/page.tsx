@@ -14,6 +14,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { getLoc } from '@/lib/loc';
 import { inOrder, shownStars, step, type Standing } from '@/lib/rank';
+import { read } from '@/lib/read';
 import { candidate, lineKey, toLines } from '@/lib/results';
 import { listSaves } from '@/lib/list-saves';
 import { pacificToday } from '@/lib/time';
@@ -59,7 +60,7 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ tr
   const nobody = !choose && !lines.length, aim = job?.trade ?? trade;
   const others = nobody && aim !== trade ? new Set((await gets(aim)).filter((p) => saves.get(p.id) !== 'hidden').map(lineKey)).size : 0;
   // The alert for this trade and place, and the answer to the last press (?alert=, app/social/actions), as in the search list.
-  const alerts = nobody && sb ? ((await sb.from('saved_searches').select('trade, city').eq('user_id', meNow!.id).order('created_at').limit(20)).data ?? []) as { trade: Trade | null; city: string | null }[] : [];
+  const alerts = nobody && sb ? (read(await sb.from('saved_searches').select('trade, city').eq('user_id', meNow!.id).order('created_at').limit(20)) ?? []) as { trade: Trade | null; city: string | null }[] : [];
   const watching = alerts.some((a) => a.trade === aim && a.city === loc.city); const nameOf = (a: { trade: Trade | null; city: string | null }) => line([a.trade ? tr(TRADES[a.trade].name) : tr('All trades'), a.city]);
   const alertFor = nameOf({ trade: aim, city: loc.city }), full = sp.alert === 'full' && !watching;
   const alertSaid = sp.alert === 'on' && watching ? tr('The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor })

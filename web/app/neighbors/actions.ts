@@ -65,13 +65,12 @@ export async function askNeighbors(_p: S, f: FormData): Promise<S> {
   const body = String(f.get('body') ?? '').trim().slice(0, 300), trade = String(f.get('trade') ?? '');
   if (body.length < 5) return { error: 'Write in a few words what the pro is for.' };
   const bad = openTextError(body); if (bad) return { error: bad };
-  // The form says who will read the question: the city was changed in another tab since, so it is shown again first.
-  const { data: mine, error: silent } = await sb.from('neighbor_settings').select('city').eq('user_id', me.id).maybeSingle();
-  if (silent) return { error: 'Could not send. Please try again.' };
-  if (mine?.city && f.get('city') && mine.city !== f.get('city')) { revalidatePath('/neighbors'); return { error: 'Your city has changed since this page was opened. Check above who will read this now, then send it again.' }; }
-  const { data, error } = await sb.from('neighbor_asks').insert({ user_id: me.id, trade: TRADES.includes(trade) ? trade : null, body }).select('id').single();
-  if (error) return { error: refused(error) };
-  revalidatePath('/neighbors'); redirect(`/neighbors/${data.id}`);
+  // The form says who will read the question: the street, the city or the whole Bay Area. Chosen anew in another window since, it is shown
+  // again first, and nothing goes to more people than the page named (ask_neighbors, 0111).
+  const { data, error } = await sb.rpc('ask_neighbors', { t: TRADES.includes(trade) ? trade : null, words: body, circle: f.get('circle') === null ? null : String(f.get('circle')) });
+  if (error?.message.includes('another circle')) { revalidatePath('/neighbors'); return { error: 'Your settings for neighbors have changed since this page was opened. Check above who will read this now, then send it again.' }; }
+  if (error || !data) return { error: refused(error ?? { message: '' }) };
+  revalidatePath('/neighbors'); redirect(`/neighbors/${data}`);
 }
 export async function askFound(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };

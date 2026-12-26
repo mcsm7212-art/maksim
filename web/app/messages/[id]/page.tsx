@@ -29,7 +29,7 @@ import { noPriceWords, ownUnit, priceFrom, proPrice, quoteWaits } from '@/lib/or
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { knownSay, orderPhrase, requestClosing, visitPassed } from '@/lib/orders';
 import { minBars, minWhy } from '@/lib/pro-price';
-import { read } from '@/lib/read';
+import { extra, read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { cache } from 'react';
 import type { Metadata, Viewport } from 'next';
@@ -134,7 +134,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const shut = blocked && otherId ? <BlockPerson id={otherId} name={other} blocked back={`/messages/${id}`} tr={tr} />
     : cc.peer_id && ((cc.client_gone && !iAmClient) || peerName === 'Former client') ? say(tr('This neighbor is no longer available for chat.'))
     : cc.client_gone && !iAmClient ? say(tr('This client closed the account, so nobody reads this chat any more. The messages stay here for you.'))
-    : colleagueChat && otherId && (await sb.rpc('pro_chat_allowed', { sender: me.id, target: otherId })).data === false ? say(tr('This pro does not take messages from other pros right now.'))
+    : colleagueChat && otherId && read(await sb.rpc('pro_chat_allowed', { sender: me.id, target: otherId })) === false ? say(tr('This pro does not take messages from other pros right now.'))
     : otherId ? null : say(tr('You are not in this chat, so you cannot write here.'));
   const quotes = quoteViews(qs ?? [], id, [], msgs ?? []); const spx = await searchParams; const qErr = knownSay(spx.q);
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
@@ -148,8 +148,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       Promise.all((open ?? []).map(async (b: any) => [b.id, Boolean(read(await sb.rpc('my_job_licensed', { bid: b.id })))] as const)),
     ]);
     licensed = Boolean(works); const licOf = Object.fromEntries(jobLic);
-    snippets = [...new Set((((await sb.from('pro_snippets').select('body').order('id')).data ?? []) as { body: string }[]).map((x) => x.body.trim()))]; // the same words saved twice are one button
-    const { data: myPrices } = await sb.from('pro_services').select('service_id, price').eq('pro_id', me.id);
+    snippets = [...new Set(((extra(await sb.from('pro_snippets').select('body').order('id')) ?? []) as { body: string }[]).map((x) => x.body.trim()))]; // the same words saved twice are one button
+    const myPrices = read(await sb.from('pro_services').select('service_id, price').eq('pro_id', me.id));
     prices = Object.fromEntries((myPrices ?? []).filter((x) => x.price != null).map((x) => [x.service_id, Number(x.price)]));
     // the key of the send that made each of my quotes: the form knows the quote of its own send by it (Codex Part 6 review 33)
     const keyOf = new Map(((qs ?? []) as any[]).filter((q) => q.pro_id === me.id && q.submit_key).map((q) => [q.id as string, q.submit_key as string]));
@@ -159,15 +159,15 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
   const isClientChat = Boolean(cc.pro_id && !cc.peer_id && !cc.company_id && !colleagueChat);
-  const ho = isClientChat ? ((await sb.from('handoffs').select('id, status, note, from_pro, to_pro, new_conversation_id, to:pros!handoffs_to_pro_fkey(display_name, slug)').eq('conversation_id', id).order('created_at', { ascending: false }).limit(1)).data?.[0] as any) ?? null : null;
-  const colleagues = iAmPro ? ((((await sb.from('pro_contacts').select('colleague:pros!pro_contacts_colleague_id_fkey(id, display_name, status)').eq('pro_id', me.id).order('created_at').limit(60)).data ?? []) as any[]).map((x) => x.colleague).filter((x) => x?.status === 'verified')) : [];
+  const ho = isClientChat ? read<any[] | null>(await sb.from('handoffs').select('id, status, note, from_pro, to_pro, new_conversation_id, to:pros!handoffs_to_pro_fkey(display_name, slug)').eq('conversation_id', id).order('created_at', { ascending: false }).limit(1))?.[0] ?? null : null;
+  const colleagues = iAmPro ? ((read<any[] | null>(await sb.from('pro_contacts').select('colleague:pros!pro_contacts_colleague_id_fkey(id, display_name, status)').eq('pro_id', me.id).order('created_at').limit(60)) ?? []).map((x) => x.colleague).filter((x) => x?.status === 'verified')) : [];
   // "Question about this bill?" opens this chat with the invoice named in the box (the client's own invoice only).
-  const about = spx.inv && /^[0-9a-f-]{36}$/.test(spx.inv) ? ((await sb.from('invoices').select('number, client_id').eq('id', spx.inv).maybeSingle()).data as any) : null;
+  const about = spx.inv && /^[0-9a-f-]{36}$/.test(spx.inv) ? (extra(await sb.from('invoices').select('number, client_id').eq('id', spx.inv).maybeSingle()) as any) : null;
   const prefill = about && about.client_id === me.id && about.client_id === cc.client_id ? `${tr('About invoice {n}:', { n: about.number })} ` : undefined;
   // "Need a hand on this job?" in a chat with a client: may I bring a helper (0097), and my confirmed visit with this client
   const mayHelp = iAmPro && isClientChat && !shut ? await mayInvite(me.id) : null; const office = me.companies.find((c) => c.id === me.pro?.company_id)?.slug;
-  const helpVisit = mayHelp === 'yes' ? ((await sb.from('bookings').select('id').eq('pro_id', me.id).eq('client_id', cc.client_id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress'])
-    .gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(1)).data?.[0]?.id as string | undefined) : undefined; // (one that was never closed is not the next one)
+  const helpVisit = mayHelp === 'yes' ? (read<any[] | null>(await sb.from('bookings').select('id').eq('pro_id', me.id).eq('client_id', cc.client_id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress'])
+    .gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(1))?.[0]?.id as string | undefined) : undefined; // (one that was never closed is not the next one)
   // A business (the pro or the company office) writing to a client: its messages are checked for deals for reviews (0078).
   // A chat of colleagues is not checked (as in the database).
   const business = !cc.peer_id && !iAmClient && !colleagueChat;
@@ -182,7 +182,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   // A colleague's page is a tap away for both of them; "Book" is for clients, and only where a visit can be asked for now
   // (as on those pages): not with a pro who stopped taking new jobs or may take none, not with a company that has nobody to send, not with one's own office.
   const mate = colleagueChat ? (iAmClient ? cc.pro : cc.mate) : null;
-  const resting = iAmClient && cc.pro && !colleagueChat ? (await sb.rpc('pro_accepting', { p_id: cc.pro.id })).data === false : false, barred = Boolean(iAmClient && cc.pro && facts && minBars(facts));
+  const resting = iAmClient && cc.pro && !colleagueChat ? read(await sb.rpc('pro_accepting', { p_id: cc.pro.id })) === false : false, barred = Boolean(iAmClient && cc.pro && facts && minBars(facts));
   const target = colleagueChat ? (mate ? { page: `/pro/${mate.slug}`, book: null } : null)
     : cc.peer_id || !iAmClient ? null : cc.pro ? { page: `/pro/${cc.pro.slug}`, book: resting || barred ? null : `pro=${cc.pro.slug}` }
     : cc.company ? { page: `/company/${cc.company.slug}`, book: !ownOffice && (await officeBookable(sb, cc.company_id)) ? `company=${cc.company.slug}` : null } : null;
@@ -190,7 +190,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const [jobs, mayAsk] = mate?.id && me.pro?.status === 'verified' ? await Promise.all([invitesWith(mate.id), mayInvite(me.id)]) : [[], null];
   // In an office chat the name of the colleague stands beside "Office": several people of a company answer there.
   const staff = cc.company_id ? [...new Set((msgs ?? []).map((m: any) => m.sender_id as string))].filter((x) => x !== cc.client_id && x !== me.id) : [];
-  const names = new Map(await Promise.all(staff.map(async (x) => { const n = (await sb.rpc('public_name', { uid: x })).data as string | null; return [x, n && n !== 'NovaFides member' ? tr('Office: {name}', { name: n }) : tr('Office')] as const; })));
+  const names = new Map(await Promise.all(staff.map(async (x) => { const n = extra(await sb.rpc('public_name', { uid: x })) as string | null; return [x, n && n !== 'NovaFides member' ? tr('Office: {name}', { name: n }) : tr('Office')] as const; })));
   // The price of the visit above the chat, in the words of its order page: a company's office reads that the technician sends the quote.
   const vq = visit && noPriceWords(visit, 'pro') ? read(await sb.from('quotes').select('status, valid_until').eq('booking_id', visit.id)) : null;
   const noPrice = visit ? noPriceWords(visit, iAmClient ? 'client' : iAmPro ? 'pro' : 'office', quoteWaits(vq as any[] | null, pacificToday())) : '';
@@ -216,7 +216,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const empty = tr(cc.peer_id ? 'Say hello, or ask whom they recommend. You can send photos.' : colleagueChat ? 'Ask for advice, send a photo or agree on a job you do together.'
     : ownOffice ? 'Write to your office: about a visit, a day off, or what you need for a job.' : iAmClient ? 'Describe the job, ask about price or time. You can send photos.'
     : job?.length ? (iAmPro ? 'Write to the client or send a quote: the client gets a notification.' : 'Write to the client: they get a notification.')
-    : iAmOffice && (await sb.from('company_members').select('profile_id').eq('company_id', cc.company_id).eq('profile_id', cc.client_id).maybeSingle()).data ? 'Your colleague has not written yet. You can write first: they get a notification.'
+    : iAmOffice && read(await sb.from('company_members').select('profile_id').eq('company_id', cc.company_id).eq('profile_id', cc.client_id).maybeSingle()) ? 'Your colleague has not written yet. You can write first: they get a notification.'
     : 'The client opened this chat and has not written yet. Their first message will stand here.');
   return (
     <section className="sec pad chat-page"><div className="in" style={{ maxWidth: 760 }}>
@@ -242,19 +242,19 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
           </ActionForm>}
         </div>
       </details>}
-      {ho && cc.client_id === me.id && ho.status === 'asked' && <div className="card handoff">
+      {ho && cc.client_id === me.id && ho.status === 'asked' && <div className="card handoff" key={ho.id}>
         <b>🤝 {tr('{name} cannot take this job and suggests a colleague', { name: other })}</b>
         <span><Link href={`/pro/${ho.to?.slug}`} target="_blank"><b>{ho.to?.display_name}</b></Link> · <Link href={`/pro/${ho.to?.slug}`} target="_blank">{tr('See the profile')}</Link></span>
         {ho.note && <span className="mu sm" style={{ whiteSpace: 'pre-wrap' }}>“{ho.note}”</span>}
         <span className="mu xs">{tr('If you agree, a chat with {name} opens and they see this note. Your phone and address are not passed on. If not, nothing changes.', { name: ho.to?.display_name ?? '' })}</span>
         <div className="chips">
-          <form action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><input type="hidden" name="yes" value="1" /><button className="btn sm">{tr('Yes, open a chat with {name}', { name: callName(ho.to?.display_name ?? '') })}</button></form>
-          <form action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><button className="btn ghost sm">{tr('No, thanks')}</button></form>
+          <ActionForm action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><input type="hidden" name="yes" value="1" /><button className="btn sm">{tr('Yes, open a chat with {name}', { name: callName(ho.to?.display_name ?? '') })}</button></ActionForm>
+          <ActionForm action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><button className="btn ghost sm">{tr('No, thanks')}</button></ActionForm>
         </div>
       </div>}
       {ho && cc.client_id === me.id && ho.status === 'agreed' && <div className="note">🤝 {tr('This job was passed to {name}.', { name: ho.to?.display_name ?? '' })}{ho.new_conversation_id && <> <Link href={`/messages/${ho.new_conversation_id}`}>{tr('Open the chat')}</Link></>}</div>}
       {ho && iAmPro && ho.status !== 'withdrawn' && <div className="note">🤝 {tr(ho.status === 'asked' ? 'You suggested {name}. Waiting for the client to answer.' : ho.status === 'agreed' ? 'The client agreed: the job went to {name}.' : 'The client preferred not to be passed to {name}.', { name: ho.to?.display_name ?? '' })}
-        {ho.status === 'asked' && <form action={withdrawHandoff} style={{ display: 'inline' }}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /> <button className="linkbtn">{tr('Take it back')}</button></form>}</div>}
+        {ho.status === 'asked' && <ActionForm action={withdrawHandoff} style={{ display: 'inline' }}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /> <button className="linkbtn">{tr('Take it back')}</button></ActionForm>}</div>}
       {iAmPro && isClientChat && !shut && ho?.status !== 'asked' && <details className="notes-box handoff-box">
         <summary className="xs mu">🤝 {tr('Cannot take it? Pass the job to a colleague')}</summary>
         {colleagues.length ? <ActionForm action={offerHandoff} className="list" style={{ gap: 8, marginTop: 8 }} okText>

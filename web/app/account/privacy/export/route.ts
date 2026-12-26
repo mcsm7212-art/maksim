@@ -47,7 +47,9 @@ export async function GET(req: Request) {
     const out: R[] = []; for (let i = 0; i < rows.length; i += 20) out.push(...await Promise.all(rows.slice(i, i + 20).map(f))); return out;
   };
   /** a person's name as the site shows it: "Ken T.", or the name of a pro's page */
-  const nameOf = async (uid: string, how = 'public_name') => ((await sb.rpc(how, { uid })).data as string | null) ?? null;
+  const nameOf = async (uid: string, how = 'public_name') => {
+    const { data, error } = await sb.rpc(how, { uid }); if (error) incomplete.push('names'); return (data as string | null) ?? null;
+  };
   const { data: profile, error: pe } = await sb.from('profiles').select('full_name, phone, role, lang, email_notify, quiet_from, quiet_to, notes_off, terms_version, terms_accepted_at, created_at').eq('id', me.id).maybeSingle();
   if (pe) incomplete.push('account');
   const [bookings, addresses, quotes, invoices, convs, reviews, outside, saves, lists, reminders, notes, problems, questions, comments, searches] = await Promise.all([

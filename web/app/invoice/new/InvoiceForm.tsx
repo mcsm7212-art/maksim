@@ -8,12 +8,12 @@ import { UndoBar, useUndo } from '@/components/Undo';
 import { saveInvoice } from '../actions';
 import { sendKeeping } from '@/lib/keep-form';
 import { newKey } from '@/lib/drafts';
-import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, licenseWords, lineCents, MAX_LINES, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
+import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, licenseWords, lineCents, MAX_LINES, sameBill, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
 import { LOST } from '@/lib/lost';
 import { parseMoney, parseQty, usd } from '@/lib/money';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { careful } from '@/lib/careful';
-import { apart, emptyRow, forForm, forget, move, placeOf, rateOf, typedWords, write, type Held, type Kept, type Made, type Place, type Row } from './kept';
+import { apart, drop as dropWords, emptyRow, forForm, forget, isOver, mark, move, placeOf, rateOf, settle, stay, typedWords, write, type Held, type Kept, type Made, type Place, type Row } from './kept';
 import TypedBefore from './TypedBefore';
 import { CHANGED, THERE } from './words';
 
@@ -30,12 +30,14 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
 }) {
   const t = useT();
   // What is typed here and not on the site yet is kept in this browser, in a place of this form's own (kept.ts). A save takes away only that.
-  const [form] = useState(newKey); const own = useRef<Place>({ place: placeOf(booking, form), raw: null });
+  // `took`: the words of other tabs that stand in this form (they are over with its own once it is saved).
+  const [form] = useState(newKey); const own = useRef<Place>({ place: placeOf(booking, form), raw: null }); const took = useRef<string[]>([]);
   const done = () => { forget(own.current); own.current = { ...own.current, raw: null }; };
+  const saved = () => { settle(uid, took.current); done(); };
   /** Other words of this browser for the same bill: typed before somebody changed the draft, or in another tab. They stand beside the form
    *  until the pro says what becomes of them. `just`: the ones that were typed on in that tab a moment ago. */
   const [beside, setBeside] = useState<Held[]>([]); const [just, setJust] = useState('');
-  const [state, action, pending] = useActionState(careful(saveInvoice, done), undefined); const [sends, setSends] = useState(false);
+  const [state, action, pending] = useActionState(careful(saveInvoice, saved), undefined); const [sends, setSends] = useState(false);
   // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
   // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
   // these lines came from and is refused when a teammate or another tab changed the draft meanwhile.
@@ -59,43 +61,58 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   const [note, setNote] = useState(notes); const [pay, setPay] = useState(payment); const [dueIn, setDueIn] = useState(String(due));
   // the form as it was opened: nothing is kept while it still says that
   const typed = JSON.stringify([rows, rate, note, pay, dueIn]); const opened = useRef(typed); const [loaded, setLoaded] = useState(false); const [back, setBack] = useState(false);
+  const nowSays = typedWords({ rows, rate, note, pay, due: dueIn });
   // The words of the presses that got no answer: one of them may have done its work, and then the bill is told by them from one a
   // teammate changed (saveInvoice). `went`: those of the press that is on its way.
   const [was, setWas] = useState<BillWords[]>([]); const went = useRef<BillWords | null>(null);
   useEffect(() => { const w = went.current; went.current = null; if (w && state?.error === LOST) setWas((x) => [...x, w].slice(-6)); }, [state]);
   /** The words of a form as this one keeps them: for the bill of this page. */
   const as = ({ rows, rate, note, pay, due, seen }: Pick<Kept, 'rows' | 'rate' | 'note' | 'pay' | 'due' | 'seen'>, key: string | undefined, was: BillWords[]) =>
-    ({ uid, rows, rate, note, pay, due, seen, ...(id ? { bill: id, rev: rev0 } : { key }), ...(was.length ? { was } : {}) });
+    ({ uid, rows, rate, note, pay, due, seen, ...(id ? { bill: id, rev: rev0 } : { key }), ...(was.length ? { was } : {}), ...(took.current.length ? { took: took.current } : {}) });
   /** Puts kept words into the form. Into a new bill they come with their save key and their presses without an answer: one of those may
    *  have made the bill. */
   const take = (k: Held) => {
     const key = id ? undefined : k.key ?? key0, lost = (id ? [...was, ...(k.was ?? [])] : k.was ?? []).slice(-6);
-    own.current = move(k, own.current.place, as(k, key, lost));
+    took.current = [...took.current, ...(k.took ?? []), mark(k)].slice(-8);
+    own.current = move(k, own.current, as(k, key, lost));
     setRows(k.rows); setRate(k.rate); setNote(k.note); setPay(k.pay); setDueIn(k.due); setSeen(k.seen); setFromDraft(false); if (key) setKey0(key); setWas(lost); setBack(true);
   };
-  const others = () => { try { return forForm(uid, booking, made, id).filter((k) => k.place !== own.current.place); } catch { return []; /* storage off */ } };
+  const others = () => { try { return forForm(uid, booking, made, id).filter((k) => k.place !== own.current.place && !took.current.includes(mark(k))); } catch { return []; /* storage off */ } };
   useEffect(() => {
     // The words that go on from what the site says now come back by themselves; the others stand beside the form.
     const all = others(), first = all[0]; if (first && !first.old) { take(first); all.shift(); }
     setBeside(all); setLoaded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // What the page opened with is not kept, unless a press without an answer said something else: that may be on the site by now, and these
+  // words correct it. `anew`: the pro has pressed "Start over", and typed nothing since.
+  const anew = useRef(false);
   useEffect(() => {
     if (!loaded) return;
-    // (what the page opened with is not kept; after an answer the words are written once more: another tab may have taken them over)
-    if (typed === opened.current) { done(); return; }
-    const raw = write(own.current.place, as({ rows, rate, note, pay, due: dueIn, seen }, key0, was)); if (raw !== null) own.current = { ...own.current, raw };
+    if (typed !== opened.current) anew.current = false; else if (anew.current || was.every((w) => sameBill(w, nowSays))) { done(); return; }
+    const at = write(own.current, as({ rows, rate, note, pay, due: dueIn, seen }, key0, was)); if (at) own.current = at;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed, seen, loaded, was, key0, state]);
+  // Another tab with the same bill takes these words over as if this form were gone. It is still open, so they stand here as well: a reload
+  // of this tab finds them, whatever becomes of them there. Not the ones that were saved or dropped there (isOver). A moment later: at a
+  // sign-out the drafts go first, then the mark of the account.
+  useEffect(() => {
+    let wait: ReturnType<typeof setTimeout> | undefined; const here = () => { clearTimeout(wait); wait = setTimeout(() => { own.current = stay(own.current, uid); }, 300); };
+    const on = (e: StorageEvent) => { if (e.key === own.current.place && e.newValue !== own.current.raw) { if (isOver(e.newValue)) own.current = { ...own.current, raw: null }; else here(); } };
+    const back = () => { if (document.visibilityState === 'visible') here(); }; // (a page from the browser's history has heard nothing)
+    window.addEventListener('storage', on); window.addEventListener('pageshow', back); document.addEventListener('visibilitychange', back);
+    return () => { clearTimeout(wait); window.removeEventListener('storage', on); window.removeEventListener('pageshow', back); document.removeEventListener('visibilitychange', back); };
+  }, [uid]);
   // What the pro decides about words beside the form is about the ones they read: typed on in another tab since, they are shown again first.
   const top = useRef<HTMLHeadingElement>(null); const toLines = () => setTimeout(() => top.current?.focus());
   const decide = (k: Held, use: boolean) => {
     const now = others(), same = now.find((x) => x.place === k.place), ok = !same || same.raw === k.raw;
-    if (ok) { if (use) take(k); else forget(k); }
+    if (ok) { if (use) take(k); else dropWords(k); }
     setBeside(ok ? now.filter((x) => x !== same) : now); setJust(ok ? '' : k.place); if (ok) toLines();
   };
   const startOver = () => {
     const [r, x, n, p, d] = JSON.parse(opened.current) as [Row[], string, string, string, string];
+    anew.current = true; took.current = []; done();
     setRows(r); setRate(x); setNote(n); setPay(p); setDueIn(d); setSeen(seen0); setFromDraft(fromDraft0); setBack(false); undo.clear(); toLines();
   };
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -144,7 +161,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   const sayWhy = over > 0 && !note.trim();
   const jobSum = sums.total + rest.cents; const noLic = !licensed && sums.total > 0 && jobSum >= 100000;
   const noPay = !pay.trim() && sums.total > 0;
-  const nowSays = typedWords({ rows, rate, note, pay, due: dueIn }); const box = beside.find((k) => apart(typedWords(k), nowSays).length > 0); // (all of it may be in the form by now)
+  const box = beside.find((k) => apart(typedWords(k), nowSays).length > 0); // (all of it may be in the form by now)
   return (
     <form action={action} onSubmit={(e) => { went.current = nowSays; setSends((e.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'send'); sendKeeping(e, action); }} className="list">
       <PageOf uid={uid} />

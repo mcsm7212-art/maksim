@@ -196,7 +196,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   }));
   if (error) return { error: cleanWordsError(error.message) ?? AGAIN };
   // Join the team first: only a technician who really joined works under the company's license.
-  const joinErr = invite ? (await sb.rpc('accept_invite', { invite_code: invite })).error : null;
+  const joinErr = invite ? (await sb.rpc('accept_invite', { invite_code: invite, leaving: '' })).error : null;
   const joined = Boolean(invite) && !joinErr;
   // Until the license is confirmed, jobs that need it wait for approval (hidden from clients). A technician works under
   // the company's license, but only once the company itself is verified (the database says which license counts).

@@ -37,6 +37,20 @@ export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: '
   return { photos, undo, saved: () => drop(sb, from, olds) };
 }
 
+/** The photos kept with a report whose writer closed the account while it was open: they waited in the storage for the administrator's
+ *  decision, and after it nobody holds them. The database says of each file whether that is so (photo_left_over, 0109): a photo of
+ *  somebody who is still here, or one that another open report shows, stays. */
+export async function dropLeftOver(sb: Sb, urls: string[]) {
+  for (const [bucket, at] of [['closed', CLOSED], ['photos', PUBLIC]] as [Bucket, string][]) {
+    const free: string[] = [];
+    for (const file of new Set(urls.filter((u) => u.startsWith(at)).map((u) => decodeURIComponent(u.slice(at.length))))) {
+      const { data, error } = await sb.rpc('photo_left_over', { file });
+      if (error) console.error('photo of a closed account not asked about', bucket, error.message); else if (data === true) free.push(file);
+    }
+    await drop(sb, bucket, free);
+  }
+}
+
 /** "Its photos go too": after a person deleted their record, its files go as well. The database says which nobody holds any
  *  more (a photo in an open report waits for the moderator). A file that stays is no reason to say the delete failed. */
 export async function dropPhotos(sb: Sb, urls: string[]) {

@@ -7,6 +7,7 @@ import { cslbNo } from '@/lib/claims';
 import { extList } from '@/lib/ext-sites';
 import { yearsWord, type Lang, type T } from '@/lib/i18n-base';
 import { namesMatch } from '@/lib/names';
+import { usdShort } from '@/lib/money';
 import { ourFile } from '@/lib/photos';
 import { dateLabel } from '@/lib/time';
 import { approveCompany, approvePro, extOk, extRemove, licenseEnded, licenseFound, licenseNotFound, refusePage, warnPerson } from './actions';
@@ -18,7 +19,7 @@ type Say = { tr: T; lang: Lang };
 export const cslbUrl = (n: string) => `https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/LicenseDetail.aspx?LicNum=${encodeURIComponent(n)}`;
 /** What the cards of the pros and the companies ask the database for. `card`: a mark of everything the card says (pro_card, company_card,
  *  0112), and of the page behind it: a decision is about the page as it was read. */
-export const PRO_COLS = 'id, slug, display_name, business_name, trade, custom_trade, status, license_no, license_auto, license_status, photo_url, figure_url, area, bio, years_exp, insured, insurance_claimed, insurance_kind, id_verified, service_polygon, base_lat, created_at, card:pro_card, company:companies(name, license_no, status), services:pro_services(count), own:pro_custom_services(count), work:pro_photos(count)';
+export const PRO_COLS = 'id, slug, display_name, business_name, trade, custom_trade, status, license_no, license_auto, license_status, photo_url, figure_url, area, bio, years_exp, trip_fee, min_job, urgent_ok, urgent_fee, public_phone, insured, insurance_claimed, insurance_kind, id_verified, service_polygon, base_lat, created_at, card:pro_card, company:companies(name, license_no, status), services:pro_services(count), own:pro_custom_services(count), work:pro_photos(count)';
 export const CO_COLS = 'id, slug, name, trade, status, license_no, city, about, logo_url, created_at, card:company_card';
 // a technician whose own number goes: nothing is closed
 const STAY = 'The license of {company} covers the jobs, so they stay open. The pro gets a note.';
@@ -86,6 +87,9 @@ const shut = (r?: Refused | null): r is Refused => Boolean(r && !r.again_at);
 export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused | null; at: Queue; visits?: Visits } & Say) {
   const own: string = p.license_no ?? ''; const co = p.company as { name: string; license_no: string | null; status: string } | null; const auto = p.license_auto as CslbAuto;
   const miss = [!ourFile(p.photo_url) && tr('a photo'), !many(p.services) && !many(p.own) && tr('prices'), !p.service_polygon && p.base_lat == null && tr('a work area on the map'), !many(p.work) && tr('photos of their work'), !p.bio && tr('a few words about themselves')].filter(Boolean);
+  // the conditions and the phone the page names: an approval is for them too (pro_card, 0112)
+  const terms = [Number(p.trip_fee) > 0 && `${tr('Visit fee')}: ${usdShort(Number(p.trip_fee))}`, Number(p.min_job) > 0 && tr('smallest job {sum}', { sum: usdShort(Number(p.min_job)) }),
+    p.urgent_ok && (Number(p.urgent_fee) > 0 ? tr('Takes urgent calls · +${fee} call-out', { fee: Number(p.urgent_fee) }) : tr('Takes urgent calls')), p.public_phone && `📞 ${p.public_phone}`].filter(Boolean);
   const form = (
     <ActionForm action={approvePro} className="list" keep>
       <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={own} /><input type="hidden" name="at" value={at} /><Card status={p.status} card={p.card} {...stoodOf(r)} />
@@ -95,6 +99,7 @@ export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused |
           <Link className="sm tap" href={`/pro/${p.slug}`} target="_blank">{tr('Open profile')} ↗</Link>
       </Who>
       <Words text={p.bio} />
+      {terms.length > 0 && <span className="sm">{terms.join(' · ')}</span>}
       {r?.again_at && <RefusedSay r={r} tr={tr} lang={lang} />}
       {miss.length > 0 && <span className="sm"><b>{tr('Still missing:')}</b> {miss.join(', ')}</span>}
       <span className="sm">{own ? <><b>{tr('License')}:</b> <Num n={own} tr={tr} /></> : co?.license_no ? <><b>{tr('License of the company')}:</b> <Num n={co.license_no} tr={tr} /></> : <b>{tr('No license: jobs under $1,000 only.')}</b>}</span>
