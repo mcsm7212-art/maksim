@@ -27,7 +27,8 @@ const notSaved = (e: { code?: string; message: string }): S => ({ error: blocked
 /** The same words sent again: the answer to the first press was lost, or it was tapped twice. What this person wrote here within a day and is the
  *  same word for word stands already and is not written a second time (as with a request, lib/requests); anything changed is a new record. */
 const dayAgo = () => new Date(Date.now() - 864e5).toISOString();
-/** ...and pressed in two tabs at one moment the second one does not see the first yet: the database refuses it, and then it stands there (said_twice, 0109). */
+/** ...and pressed in two tabs at one moment the second one does not see the first yet: the database refuses it (said_twice, 0109; or the limit of the day, which
+ *  the first one used up), and then it stands there: after any refusal the action looks once more. */
 const TWICE = /^twice:/;
 
 /** `keep`: a refused question sent before the page's script was there: the form opens again with its words. */
@@ -45,7 +46,7 @@ export async function askQuestion(_p: Asked, f: FormData): Promise<Asked> {
   let twin: { id: string } | null | undefined = await stands(); if (twin === null) return no(NOT_SENT);
   if (!twin) {
     const { data, error } = await sb.from('questions').insert({ user_id: me.id, title, body, trade, city: city || null, photos }).select('id').single();
-    twin = error && TWICE.test(error.message) ? await stands() : data; if (!twin) return no(error && !TWICE.test(error.message) ? notSent(error) : LOST);
+    twin = error && said(error.code) ? await stands() : data; if (!twin) return no(error && !TWICE.test(error.message) ? notSent(error) : LOST);
   }
   revalidatePath('/questions');
   redirect(`/questions/${twin.id}`);
@@ -126,7 +127,8 @@ export async function loungePost(_p: S, f: FormData): Promise<S & { id?: string;
   if (!place) return { error: 'The photo did not upload. Check the connection and try again.' };
   const { data, error } = await sb.from('lounge_posts').insert({ pro_id: me.id, kind, body, photos: place.photos, trade, city, need_on: day || null }).select('id').single();
   if (!error) await place.saved(); else if (said(error.code)) await place.undo(); // (no answer: the post may stand there, with these files)
-  if (error && TWICE.test(error.message)) { const first = await stands(); return first ? asTwin(first.id) : { error: LOST }; }
+  const first = error && said(error.code) ? await stands() : null; if (first) return asTwin(first.id);
+  if (error && TWICE.test(error.message)) return { error: LOST };
   if (error) return { error: notSent(error) };
   revalidatePath('/lounge', 'layout');
   return { ok: 'Posted.', id: data!.id, kind };

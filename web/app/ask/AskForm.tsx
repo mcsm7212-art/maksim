@@ -12,7 +12,7 @@ import PageOf from '@/components/PageOf';
 import DangerNote from '@/components/DangerNote';
 import GasAlert from '@/components/GasAlert';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
-import { worstDanger } from '@/lib/danger';
+import type { dangerOf } from '@/lib/danger';
 import { careful } from '@/lib/careful';
 import { dropForeign, keepInTab, onCameIn, picsKey, writer } from '@/lib/drafts';
 import { ASK_LETTERS } from './limits';
@@ -36,9 +36,10 @@ const letters = (x: string) => (x.match(/\p{L}/gu) ?? []).length;
 
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. `lines`: as in
  *  the search list, an independent pro or a company with its technicians; `why`: why only some of the pros are here;
- *  `place`: what is odd about the place the page filled in (placeSay); `uid`: the account the page was made for; `trade`: "all"
+ *  `place`: what is odd about the place the page filled in (placeSay); `danger`: what the server read in the words the page opened with (the rules
+ *  themselves, lib/danger.ts, are long: they come to the phone when there are words to read); `uid`: the account the page was made for; `trade`: "all"
  *  when the client does not know whom they need; `chosen`: ticked by the link (from the comparison). */
-export default function AskForm({ uid, trade, lines, cities, initial = '', chosen = [], guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, why }: { uid?: string; trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; chosen?: string[]; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; why?: string[] }) {
+export default function AskForm({ uid, trade, lines, cities, initial = '', chosen = [], guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, danger = null, why }: { uid?: string; trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; chosen?: string[]; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; danger?: ReturnType<typeof dangerOf>; why?: string[] }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
   const [state, action, pending] = useActionState(careful(askEstimate, () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PICS); } catch { /* storage off */ } }), undefined);
   const base: Record<Field, string> = { text: initial, city: cities.includes(city) ? city : '', zip, my_name: '' };
@@ -60,7 +61,12 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', chose
   const names = picked.flatMap((s) => people.find((p) => p.slug === s)?.name ?? []);
   const [miss, setMiss] = useState(false); const [none, setNone] = useState(false); const who = useRef<HTMLElement>(null);
   // What is typed: for the warning (a gas smell, fire, shock, a burst pipe), the note under a picked pro and the way to Questions.
-  const [words, setWords] = useState(initial); const risk = worstDanger(words);
+  const [words, setWords] = useState(initial); const [risk, setRisk] = useState(danger);
+  useEffect(() => {
+    if (!words.trim()) return setRisk(null);
+    let on = true; import('@/lib/danger').then((m) => { if (on) setRisk(m.worstDanger(words)); }, () => { /* no connection: asked for again at the next letter */ });
+    return () => { on = false; };
+  }, [words]);
   // What stood in the fields before this script ran: typed on a slow phone, or put back by the browser after Back. React then
   // writes the page's own words over it, so it is read here, in the very first pass.
   const [was] = useState<Partial<Record<Field, string>>>(() => (typeof document === 'undefined' ? {} : Object.fromEntries(FIELDS.flatMap((k) => { const el = field(document.querySelector('form[data-ask]'), k); return el ? [[k, el.value]] : []; }))));

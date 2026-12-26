@@ -1,8 +1,12 @@
 // Search check: everyday phrases (from the audits of 14 and 24 Dec 2026 and more) and the first service the site suggests.
 // Run from web/:  node --experimental-strip-types tests/search/phrases.mjs
 import { readFileSync } from 'node:fs';
-import { rank, confident } from '../../lib/search.ts';
-import { dangerOf, gasDanger } from '../../lib/danger.ts';
+import { registerHooks } from 'node:module';
+
+// the files of the site name each other without an ending
+registerHooks({ resolve: (spec, ctx, next) => next(/^\.\.?\/(?:.*\/)?[\w-]+$/.test(spec) ? `${spec}.ts` : spec, ctx) });
+const { rank, confident } = await import('../../lib/search.ts');
+const { dangerOf, gasDanger } = await import('../../lib/danger.ts');
 
 const raw = JSON.parse(readFileSync(new URL('../../lib/services.json', import.meta.url)));
 const es = JSON.parse(readFileSync(new URL('../../lib/services-es.json', import.meta.url)));

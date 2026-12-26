@@ -59,23 +59,36 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   const sb = await supabaseServer();
   const audience = f.get('audience') === 'friends' ? 'friends' : 'public';
   const tag = audience === 'public' && f.get('tag') === 'tip' ? 'tip' : 'work'; // a question or a call for a hand has its own place (Questions, the Pro Lounge)
+  // Until the profile is checked nobody else sees the post (the database keeps it so): say it, or the pro waits for likes.
+  const checked = me.pro.status === 'verified', slug = me.pro.slug, posted = () => { refresh('/feed', '/friends', `/pro/${slug}`, `/${slug}`); return { ok: checked ? 'Posted.' : 'Posted. Others will see it once your profile is checked.' }; };
   // pressed once more because no answer came: the post of the first press stands there already, with these photos (the copies that waited elsewhere go).
   // Sent for other eyes the first time (everybody, and now friends only), it is no second post: the pro hears that the first one stands, and sees it.
+  // (it may still be on its way, with its photos: two more looks before a file is touched, or its post would stand there without them)
+  const mine = (since: string) => sb.from('posts').select('photos, tag, audience').eq('pro_id', me.id).eq('body', body).gte('created_at', since);
   if (pressedAgain(f)) {
-    const { data: mine, error: e } = await sb.from('posts').select('photos, tag, audience').eq('pro_id', me.id).eq('body', body).gte('created_at', justNow()); if (e) return { error: failed(e, 'Could not send. Please try again.') };
-    const first = mine.filter((x) => placedFrom(x.photos, picked, me.id, x.audience === 'friends')), same = first.some((x) => x.audience === audience && x.tag === tag);
+    let first: { photos: string[] | null; tag: string; audience: string }[] = [];
+    for (const wait of [0, 1500, 2500]) {
+      if (wait) await new Promise((done) => setTimeout(done, wait));
+      const { data, error: e } = await mine(justNow()); if (e) return { error: failed(e, 'Could not send. Please try again.') };
+      first = data.filter((x) => placedFrom(x.photos, picked, me.id, x.audience === 'friends')); if (first.length) break;
+    }
+    const same = first.some((x) => x.audience === audience && x.tag === tag);
     if (first.length) refresh('/feed', '/friends', `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
-    if (same) { await dropPhotos(sb, picked); return { ok: me.pro.status === 'verified' ? 'Posted.' : 'Posted. Others will see it once your profile is checked.' }; }
+    if (same) { await dropPhotos(sb, picked); return posted(); }
     if (first.length) return { error: WENT_FIRST };
   }
   const place = await placePhotos(sb, me.id, picked, 'post', audience === 'friends');
   if (!place) return { error: 'The photo did not upload. Check the connection and try again.' };
   const { error } = await sb.from('posts').insert({ pro_id: me.id, body, photos: place.photos, tag, audience });
-  if (!error) await place.saved(); else if (refused(error.code)) await place.undo(); // (no answer: the post may stand there, with these files)
+  if (!error) await place.saved(); else if (refused(error.code)) {
+    // refused because the first press, still on its way, was quicker (said_twice, 0109; or the limit of the day): then its post stands there.
+    // (at the limit an equal post of some minutes ago is another one, sent on purpose: this one was not posted)
+    const { data: now } = await mine(pressedAgain(f) || error.message.startsWith('twice:') ? justNow() : new Date(Date.now() - 6e4).toISOString());
+    if (now?.some((x) => x.audience === audience && x.tag === tag && placedFrom(x.photos, picked, me.id, audience === 'friends'))) { await place.undo(); await dropPhotos(sb, picked); return posted(); }
+    await place.undo();
+  } // (no answer: the post may stand there, with these files)
   if (error) return { error: openRefusal(error.message) ?? (error.message.startsWith('post limit') ? 'You can post up to 3 times a day.' : failed(error, 'Could not send. Please try again.')) };
-  refresh('/feed', '/friends', `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
-  // Until the profile is checked nobody else sees the post (the database keeps it so): say it, or the pro waits for likes.
-  return { ok: me.pro.status === 'verified' ? 'Posted.' : 'Posted. Others will see it once your profile is checked.' };
+  return posted();
 }
 
 export async function deletePost(_p: SocialState, f: FormData): Promise<SocialState> {
@@ -119,7 +132,8 @@ export async function addComment(_p: SocialState, f: FormData): Promise<SocialSt
   // (pressed once more because no answer came: the comment of the first press stands there already)
   const there = pressedAgain(f) ? await sb.from('post_comments').select('id').eq('post_id', post).eq('user_id', me.id).eq('body', body).gte('created_at', justNow()).limit(1) : null;
   const { error } = there?.error || there?.data?.length ? { error: there.error } : await sb.from('post_comments').insert({ post_id: post, user_id: me.id, body });
-  if (error) return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.startsWith('comment limit') ? 'Too many comments today. Try again tomorrow.' : failed(error, 'Could not send. Please try again.')) };
+  // (`twice`: the first press was still on its way and has put these words here a moment ago; said_twice, 0109)
+  if (error && !error.message.startsWith('twice:')) return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.startsWith('comment limit') ? 'Too many comments today. Try again tomorrow.' : failed(error, 'Could not send. Please try again.')) };
   refresh(path, '/feed');
   return { ok: 'ok' };
 }

@@ -214,9 +214,10 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const vq = visit && noPriceWords(visit, 'pro') ? read(await sb.from('quotes').select('status, valid_until').eq('booking_id', visit.id)) : null;
   const noPrice = visit ? noPriceWords(visit, iAmClient ? 'client' : iAmPro ? 'pro' : 'office', quoteWaits(vq as any[] | null, pacificToday())) : '';
   // What became of my report (0103). It stands by the message box, where the note about the answer leads; a month later only under "Block or report".
-  const reports = ((read(await sb.rpc('my_chat_report', { conv: id })) ?? []) as { status: string; resolution: string | null; created_at: string; decided_at: string | null }[]).map((r) => { const day = momentDayWords(r.created_at, lang);
+  const reports = ((read(await sb.rpc('my_chat_report', { conv: id })) ?? []) as { status: string; resolution: string | null; created_at: string; decided_at: string | null; body: string | null }[]).map((r, _i, all) => { const day = momentDayWords(r.created_at, lang);
     return { ...r, say: r.status === 'open' ? tr('Report sent ({day}). NovaFides is looking at this chat and answers here within 3 business days.', { day })
-      : r.resolution ? tr('Your report ({day}). The answer of NovaFides: “{words}”', { day, words: r.resolution }) : tr('NovaFides looked at your report ({day}) and closed it.', { day }) }; });
+      : r.resolution ? tr('Your report ({day}). The answer of NovaFides: “{words}”', { day, words: r.resolution }) : tr('NovaFides looked at your report ({day}) and closed it.', { day }), mine: all.length > 1 && r.body ? (r.body.length > 90 ? `${r.body.slice(0, 88).trimEnd()}…` : r.body) : '' }; });
+  const wrote = (x: string) => x && <span className="mu xs" style={{ display: 'block' }}>{tr('You wrote')}: “{x}”</span>;
   const paused = resting && !visit && !shut; const first = callName(cc.pro?.display_name ?? other);
   // By the message box, where the page opens: what was just sent, and what to know before writing.
   const notes = <>
@@ -227,7 +228,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro calls you back', 'You agree on the price and the day']} /></>}
     {paused && spx.sent !== 'callback' && <div className="note" role="note">⏸ {tr('{name} is not taking new jobs right now and may not answer soon. You can still write.', { name: first })}</div>}
     {barred && !visit && !paused && <div className="note" role="note">⚠ {tr(minWhy(facts!), { name: first, sum: usd(facts!.minJob!) })} {tr('You can still write.')}</div>}
-    {reports.filter((r) => r.status === 'open' || Date.now() - Date.parse(r.decided_at ?? r.created_at) < 30 * 864e5).map((r, i) => <p key={i} className="mu sm chat-report" role="note" style={{ margin: 0 }}>{r.say}</p>)}
+    {reports.filter((r) => r.status === 'open' || Date.now() - Date.parse(r.decided_at ?? r.created_at) < 30 * 864e5).map((r, i) => <p key={i} className="mu sm chat-report" role="note" style={{ margin: 0 }}>{r.say}{wrote(r.mine)}</p>)}
   </>;
   // The pro and the office also open the chat themselves, from a visit (open_job_chat, 0091, 0106): with a visit between the two the words invite to write.
   const silent = (iAmPro || iAmOffice) && !(msgs ?? []).length && !quotes.length; const job = silent ? read(await sb.from('bookings').select('id').eq('client_id', cc.client_id).or(between).limit(1)) : null;
@@ -252,7 +253,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         <summary className="xs mu">⋯ {tr('Block or report')}</summary>
         <div className="list" style={{ gap: 10, marginTop: 8, justifyItems: 'start' }}>
           {!blocked && <BlockPerson id={otherId} name={other} blocked={false} back={`/messages/${id}`} pros={colleagueChat} office={iAmOffice && 'chat'} tr={tr} className="btn ghost sm" />}
-          {reports.map((r, i) => <p key={i} className="sm" style={{ margin: 0 }}>{r.say}</p>)}
+          {reports.map((r, i) => <p key={i} className="sm" style={{ margin: 0 }}>{r.say}{wrote(r.mine)}</p>)}
           {!reports.some((r) => r.status === 'open') && <ActionForm action={reportUser} className="list" style={{ gap: 8 }} okText>
             <input type="hidden" name="conv" value={id} />
             <label className="sm">{tr('Report to NovaFides')} <select className="inp" name="kind" defaultValue={spx.report === 'scam' ? 'scam' : ''} required style={{ width: 'auto', maxWidth: '100%', padding: '6px 8px' }}><option value="" disabled>{tr('What happened?')}</option>

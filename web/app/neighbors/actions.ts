@@ -84,8 +84,8 @@ export async function askNeighbors(_p: S, f: FormData): Promise<S> {
   // again first, and nothing goes to more people than the page named (ask_neighbors, 0111).
   const { data, error } = await sb.rpc('ask_neighbors', { t, words: body, circle });
   if (error?.message.includes('another circle')) { revalidatePath('/neighbors'); return { error: 'Your settings for neighbors have changed since this page was opened. Check above who will read this now, then send it again.' }; }
-  // (from two tabs at one moment: the database refuses the second one, and the first stands there; said_twice, 0109)
-  const first = error?.message.startsWith('twice:') ? await stands() : null;
+  // (from two tabs at one moment: the database refuses the second one, as the same (said_twice, 0109) or by the limit of the day, and the first stands there)
+  const first = error && said(error.code) ? await stands() : null;
   if (first) { revalidatePath('/neighbors'); redirect(`/neighbors/${first.id}`); }
   if (error || !data) return { error: refused(error ?? { message: '' }) };
   revalidatePath('/neighbors'); redirect(`/neighbors/${data}`);

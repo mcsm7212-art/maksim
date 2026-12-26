@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import FootLine from './FootLine';
 import FormError from './FormError';
 import { useLang, useT } from './I18n';
 import { UNSEEN } from '@/lib/drafts';
@@ -32,8 +33,8 @@ export default function Unseen() {
   }, []);
   useEffect(() => setSaid((s) => s.filter((x) => x.to && x.to !== path)), [path]);
   if (!said.length && old === null) return null;
-  return <div className={said.length > (old === null ? 1 : 0) ? 'again many' : 'again'}>{said.map((x) => <div key={x.to ?? ''} className="again-one">
+  return <FootLine className={said.length > (old === null ? 1 : 0) ? 'again many' : 'again'}>{said.map((x) => <div key={x.to ?? ''} className="again-one">
     <FormError error={x.error} className="" /> {x.to && !x.gone && <Link href={x.to}>{t('Open the visit')}</Link>} <button type="button" onClick={() => setSaid((s) => s.filter((y) => y !== x))}>{t('Close')}</button></div>)}
     {old !== null && <div className="again-one"><span role="status">{old ? t('The site does not answer now. This page is from {time}, and something may have changed since.', { time: sentAt(new Date(old).toISOString(), lang) }) : t('The site does not answer now. Something on this page may have changed.')}</span>
-      <button type="button" onClick={() => { shut.current = true; setOld(null); }}>{t('Close')}</button></div>}</div>;
+      <button type="button" onClick={() => { shut.current = true; setOld(null); }}>{t('Close')}</button></div>}</FootLine>;
 }

@@ -1761,10 +1761,12 @@ done
   || fail "the same report stands twice, or was told twice: $(q "select (select count(*) from public.problems where booking_id = '$B') || ',' || (select count(*) from public.user_reports where reporter_id = '$UC') || ',' || (select string_agg(body, ';') from public.notifications where user_id = '$UE')")"
 echo "ok  the same report from two tabs at the same moment, about a visit and about a chat: the second waits and is not written, everybody hears once (0109)"
 # 58) the same question, Lounge post and question to the neighbors, sent from two tabs at the same moment: the second one waits and is refused, so the
-# site leads to the first. Before, each looked for an earlier one before the other stood there, and the same words stood twice (0109)
+# site leads to the first. Before, each looked for an earlier one before the other stood there, and the same words stood twice (0109). A post and a
+# comment too: pressed again while the first press was still on its way
 q "delete from public.questions where user_id = '$UC'; delete from public.lounge_posts where pro_id = '$MIKE'; delete from public.neighbor_asks where user_id = '$UC';
-   insert into public.neighbor_settings (user_id, open, city, scope) values ('$UC', true, 'San Mateo', 'city') on conflict (user_id) do update set open = true, city = 'San Mateo', scope = 'city';" >/dev/null
-for w in "$UC|insert into public.questions (user_id, title, body) values ('$UC', 'Why does it hum?', '');" "$MIKE|insert into public.lounge_posts (pro_id, kind, body) values ('$MIKE', 'talk', 'Who sells good valves?');" "$UC|select public.ask_neighbors(null, 'Somebody for a sink?');"; do
+   insert into public.neighbor_settings (user_id, open, city, scope) values ('$UC', true, 'San Mateo', 'city') on conflict (user_id) do update set open = true, city = 'San Mateo', scope = 'city'; delete from public.posts where pro_id = '$MIKE';" >/dev/null
+P58=$(q "set session_replication_role = replica; insert into public.posts (pro_id, body, created_at) values ('$MIKE', 'Look at this valve', now() - interval '3 days') returning id;" | head -1); [ -n "$P58" ] || fail "could not make the post for case 58"
+for w in "$MIKE|insert into public.posts (pro_id, body) values ('$MIKE', 'A new valve today');" "$UC|insert into public.post_comments (post_id, user_id, body) values ('$P58', '$UC', 'Looks good');" "$UC|insert into public.questions (user_id, title, body) values ('$UC', 'Why does it hum?', '');" "$MIKE|insert into public.lounge_posts (pro_id, kind, body) values ('$MIKE', 'talk', 'Who sells good valves?');" "$UC|select public.ask_neighbors(null, 'Somebody for a sink?');"; do
   who=${w%%|*} how=${w#*|}
   rm -f "${T:?}"/*.pid
   { me a; as "$who"; echo "begin; $how select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
@@ -1776,5 +1778,5 @@ for w in "$UC|insert into public.questions (user_id, title, body) values ('$UC',
   grep -q 'ERROR' "$T/w" && fail "the first one failed: $(cat "$T/w")"
   grep -q 'twice: these words stand here already' "$T/x" || fail "the second one was not refused: $how $(cat "$T/x")"
 done
-[ "$(q "select (select count(*) from public.questions where user_id = '$UC') || ',' || (select count(*) from public.lounge_posts where pro_id = '$MIKE') || ',' || (select count(*) from public.neighbor_asks where user_id = '$UC')")" = '1,1,1' ] || fail "the same words stand twice"
-echo "ok  the same question, Lounge post and question to the neighbors from two tabs at the same moment: the second waits and is refused, the words stand once (0109)"
+[ "$(q "select (select count(*) from public.questions where user_id = '$UC') || ',' || (select count(*) from public.lounge_posts where pro_id = '$MIKE') || ',' || (select count(*) from public.neighbor_asks where user_id = '$UC') || ',' || (select count(*) from public.posts where pro_id = '$MIKE' and body = 'A new valve today') || ',' || (select count(*) from public.post_comments where post_id = '$P58')")" = '1,1,1,1,1' ] || fail "the same words stand twice"
+echo "ok  the same question, Lounge post, question to the neighbors, post and comment from two tabs at the same moment: the second waits and is refused, the words stand once (0109)"

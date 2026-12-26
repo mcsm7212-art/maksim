@@ -38,7 +38,9 @@ const openNames = (path: string) => [path, path.replace(/\.jpg$/, '2.jpg')];
 export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: 'post' | 'lounge', closed: boolean) {
   const to: Bucket = closed ? 'closed' : 'photos', from: Bucket = closed ? 'photos' : 'closed';
   const olds: string[] = [], news: string[] = [], before: string[] = [];
-  const undo = async () => { await drop(sb, to, news); await dropPhotos(sb, before); };
+  const url = (b: Bucket, path: string) => `${b === 'closed' ? CLOSED : PUBLIC}${path}`;
+  // (through dropPhotos: a second press may have put its post in with these very files while this one was still on its way)
+  const undo = () => dropPhotos(sb, [...news.map((n) => url(to, n)), ...before]);
   if (picked.length && (await sb.rpc('has_job_photo', { urls: picked })).data !== false) return null; // (also when the database does not answer)
   const open = closed && kind === 'post' ? picked.filter((u) => ownClosedPhoto(u, uid)).flatMap((u) => openNames(u.slice(CLOSED.length)).map((n) => `${PUBLIC}${n}`)) : [];
   if (open.length && !(await dropPhotos(sb, open))) return null;
@@ -61,7 +63,7 @@ export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: '
     if (!here) olds.push(old);
     photos.push(`${closed ? CLOSED : PUBLIC}${put}`);
   }
-  return { photos, undo, saved: () => drop(sb, from, olds) };
+  return { photos, undo, saved: () => dropPhotos(sb, olds.map((o) => url(from, o))) };
 }
 
 /** Are the photos of a record the ones picked in the form? One that waited in the other storage keeps its file name on its way into the open one

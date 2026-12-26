@@ -20,6 +20,7 @@ import { candidate, lineKey, toLines } from '@/lib/results';
 import { listSaves } from '@/lib/list-saves';
 import { pacificToday } from '@/lib/time';
 import { searchRanked } from '@/lib/find-jobs';
+import { worstDanger } from '@/lib/danger';
 import type { Pro } from '@/lib/types';
 
 /** The public facts the note about a license reads (components/LicenseNote), for a pro without one; else null. */
@@ -114,7 +115,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
           </Press>
         </div>}
         <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: local pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(aim ? { trade: aim } : {}), ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>
-      </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
+      </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} danger={worstDanger(q)} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
         cities={[...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)]} city={loc.city ?? ''} zip={loc.zip ?? ''} place={await placeSay(loc.city ?? '', loc.zip ?? '')} lines={lines}
         why={[unsure && tr(anyone ? 'All pros here: any of them can tell you what it is and who can do it.' : 'Handymen and pros who come to look first: they can tell you what it is and who can do it.'), job && tr('In California “{job}” needs a contractor license: only pros who may take it are listed.', { job: svcName(job, lang) }),
           loc.city && loc.pt && !list.some((l) => l.comes) && tr('None of these pros usually works in {city}. You can still ask: they answer if they can come.', { city: loc.city })].filter((x) => typeof x === 'string')} />}

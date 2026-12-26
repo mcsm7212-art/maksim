@@ -8,7 +8,6 @@ import { useLang, useT } from './I18n';
 import { svcName } from '@/lib/i18n-base';
 import { CITIES } from '@/lib/areas';
 import { COMMON_JOBS, FILTER_LABEL, SORT_LABEL, TRADE_PROS } from '@/lib/search-ui';
-import { worstDanger } from '@/lib/danger';
 import GasAlert from './GasAlert';
 import DangerNote from './DangerNote';
 
@@ -60,7 +59,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   const fixedQ = useMemo(() => (R && said.trim() ? R.typoFix(said, trade) : null), [R, said, trade]);
   const typoed = fixedQ !== null;
   // A danger read with a typo fixed ("gas leek") shows its warning too.
-  const danger = worstDanger(q, fixedQ);
+  const danger = useMemo(() => R?.worstDanger(q, fixedQ) ?? null, [R, q, fixedQ]);
   // Pros and companies by name: asked after a short pause, and only for words that can be a name (askWords). Everybody
   // found so far stays known while the box is on the page, so a name does not blink out between two letters.
   const words = !R || danger === 'gas' ? null : R.askWords(q);

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { AGAIN } from '@/lib/again';
 import { dropWords } from '@/lib/clean-address';
+import FootLine from './FootLine';
 import { useT } from './I18n';
 
 /** After a sign-in in the middle of something (?again=save): a line that says to press once more, beside the button itself
@@ -26,5 +27,5 @@ export default function PressAgain() {
     return () => { document.removeEventListener('click', pressed, true); document.removeEventListener('submit', pressed, true); };
   }, [said]);
   if (!said) return null;
-  return <div className="again" role="status"><span>{t(AGAIN[said])}</span> <button type="button" onClick={() => setSaid(null)}>{t('Close')}</button></div>;
+  return <FootLine role="status"><span>{t(AGAIN[said])}</span> <button type="button" onClick={() => setSaid(null)}>{t('Close')}</button></FootLine>;
 }

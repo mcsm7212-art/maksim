@@ -1770,9 +1770,10 @@ create trigger b_twice before insert on public.problems for each row execute fun
 -- The same for a question, a Lounge post and a question to the neighbors: the same words of one person within a day are one record. The site
 -- looks for the first one before it writes and leads to it; sent from two tabs at one moment, neither saw the other. The second one waits here
 -- and is refused, and the site then finds the first. (After the triggers that fill in the row: their names put them before.)
+-- A post and a comment are one only within a minute: pressed again while the first press was still on its way. Later the same words are meant.
 create or replace function public.said_twice() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare there boolean; day_ago timestamptz := now() - interval '1 day';
+declare there boolean; day_ago timestamptz := now() - interval '1 day'; minute_ago timestamptz := now() - interval '1 minute';
 begin
   if tg_table_name = 'questions' then
     perform pg_advisory_xact_lock(hashtextextended('nf_said:q:' || new.user_id, 0));
@@ -1782,6 +1783,12 @@ begin
     perform pg_advisory_xact_lock(hashtextextended('nf_said:l:' || new.pro_id, 0));
     select exists (select 1 from public.lounge_posts r where r.pro_id = new.pro_id and r.created_at > day_ago and r.hidden_at is null and r.kind = new.kind and r.body = new.body
       and r.trade is not distinct from new.trade and r.city is not distinct from new.city and r.need_on is not distinct from new.need_on and r.photos = new.photos) into there;
+  elsif tg_table_name = 'posts' then
+    perform pg_advisory_xact_lock(hashtextextended('nf_said:p:' || new.pro_id, 0));
+    select exists (select 1 from public.posts r where r.pro_id = new.pro_id and r.created_at > minute_ago and r.body = new.body and r.tag = new.tag and r.audience = new.audience and r.photos = new.photos) into there;
+  elsif tg_table_name = 'post_comments' then
+    perform pg_advisory_xact_lock(hashtextextended('nf_said:c:' || new.user_id, 0));
+    select exists (select 1 from public.post_comments r where r.user_id = new.user_id and r.post_id = new.post_id and r.created_at > minute_ago and r.body = new.body) into there;
   else
     perform pg_advisory_xact_lock(hashtextextended('nf_said:n:' || new.user_id, 0));
     select exists (select 1 from public.neighbor_asks r where r.user_id = new.user_id and r.created_at > day_ago and r.hidden_at is null and r.found_at is null
@@ -1798,6 +1805,10 @@ drop trigger if exists lounge_posts_twice on public.lounge_posts;
 create trigger lounge_posts_twice before insert on public.lounge_posts for each row execute function public.said_twice();
 drop trigger if exists neighbor_ask_twice on public.neighbor_asks;
 create trigger neighbor_ask_twice before insert on public.neighbor_asks for each row execute function public.said_twice();
+drop trigger if exists posts_twice on public.posts;
+create trigger posts_twice before insert on public.posts for each row execute function public.said_twice();
+drop trigger if exists post_comments_twice on public.post_comments;
+create trigger post_comments_twice before insert on public.post_comments for each row execute function public.said_twice();
 
 create or replace function public.ask_again(r uuid, words text) returns void
 language plpgsql security definer set search_path = public as $$
