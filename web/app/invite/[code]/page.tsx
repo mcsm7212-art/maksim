@@ -126,7 +126,7 @@ export default async function Invite({ params, searchParams }: { params: Promise
   return box(tr('Join {company} as a technician', { company }), <>
     <p className="mu">{tr('The office of {company} sees your schedule and assigns you jobs. Your reviews and job counts stay yours.', { company })}</p>
     {me.pro && me.pro.status !== 'verified' && <p className="mu">{tr('The office can give you visits after NovaFides has checked your ID.')}</p>}
-    {st.other_company && <div className="note" role="note" style={{ margin: '10px 0' }}>⚠ {tr('You are on the {old} team now. Joining {company} takes you off the {old} team: its office is told, and your open visits for {old} go back to its office to reassign.', { old: st.other_company, company })}</div>}
+    {st.other_company && <div className="note" role="note" style={{ margin: '10px 0' }}>⚠ {tr('You are on the {old} team now. Joining {company} takes you off the {old} team: its office is told, and your open visits for {old} go back to its office to reassign.', { old: st.other_company, company })} {tr('A visit you are on the way to or have begun stays yours until it is done.')}</div>}
     <ActionForm action={accept}><input type="hidden" name="code" value={code} /><input type="hidden" name="leaving" value={st.other_id ?? ''} /><button className="btn wrapbtn">{st.other_company ? tr('Leave {old} and join {company}', { old: st.other_company, company }) : tr('Join the team')}</button></ActionForm>
   </>);
 }

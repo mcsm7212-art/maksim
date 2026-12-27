@@ -15,7 +15,7 @@ import { badText, cleanWordsError } from '@/lib/clean-words';
 import { cleanName, NO_NAME } from '@/lib/first-name';
 import { typedPrice } from '@/lib/money';
 import { failed, firstAt, firstPress, LOST_PRESS, pressedAgain, refused, silent, WENT_FIRST } from '@/lib/lost';
-import { swapError } from '@/lib/orders';
+import { notYours, swapError } from '@/lib/orders';
 import { SIGNED_OUT } from '@/lib/signed-out';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
@@ -112,7 +112,7 @@ export async function addPhotos(_p: S, f: FormData): Promise<S> {
   if (!sent.length) return { error: 'Choose a photo first.' };
   if (urls.length) {
     const { error } = await sb.from('pro_photos').insert(urls.map((url) => ({ pro_id: me.id, url, kind, booking_id: kind === 'portfolio' ? null : booking, ...(service ? { service_id: service } : {}) })));
-    if (error) return { error: /photo limit: 40/.test(error.message) ? 'One job holds up to 40 photos, and with these there would be more. So they were not saved.' : /photo limit/.test(error.message) ? 'A page holds up to 200 work photos. Delete some old ones first.' : failed(error, 'Could not save the photos. Check the connection and try again.') };
+    if (error) return { error: /photo limit: 40/.test(error.message) ? 'One job holds up to 40 photos, and with these there would be more. So they were not saved.' : /photo limit/.test(error.message) ? 'A page holds up to 200 work photos. Delete some old ones first.' : (booking && notYours(error)) || failed(error, 'Could not save the photos. Check the connection and try again.') };
   }
   revalidatePath('/account'); if (booking) revalidatePath(`/orders/${booking}`);
   return { ok: 'ok' };
@@ -186,7 +186,7 @@ export async function addJobPart(_p: S, f: FormData): Promise<S> {
   const near = (data ?? []).filter((x) => photo(x) || (again && Date.parse(x.created_at) >= firstAt(f)));
   const done = near.some((x) => same(x, now)), first = !done && near.some((x) => photo(x) || (was && same(x, part(was))));
   const { error } = done || first ? { error: null } : await sb.from('job_parts').insert({ booking_id: booking, pro_id: me.id, ...now });
-  if (error) return { error: failed(error, NOT_SAVED) };
+  if (error) return { error: notYours(error) ?? failed(error, NOT_SAVED) };
   revalidatePath(`/orders/${booking}`);
   return first ? { error: WENT_FIRST } : { ok: 'ok' };
 }

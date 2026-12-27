@@ -54,7 +54,7 @@ export default async function Question({ params }: Props) {
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
   // my question without an answer: does any checked pro here do this trade? (an addition: a number that did not come says nothing)
-  const nobody = mineQ && !answers.length && q.trade && sb ? (await sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false).eq('trade', q.trade)).count === 0 : false;
+  const nobody = mineQ && !answers.length && q.trade && sb ? (await sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false).eq('trade', q.trade).neq('id', me!.id)).count === 0 : false;
   const mute = mineQ && !answers.length && await notesOff(me!.id, 'answers');
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
   const { chat: closed } = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write

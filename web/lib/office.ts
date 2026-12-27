@@ -216,7 +216,7 @@ export function assignNotes(techs: PlanTech[], b: { pro_id: string | null }, tr:
   const wait = names('pending'), no = names('suspended');
   return {
     out: [wait && tr('Not in the list: {names}. The office can give them visits after NovaFides has checked their ID.', { names: wait }),
-      no && tr('Not in the list: {names}. NovaFides did not approve their page, so they take no visits.', { names: no })].filter(Boolean),
+      no && tr('Not in the list: {names}. NovaFides closed their page, so they take no visits.', { names: no })].filter(Boolean),
     none: tr(techs.some((t) => t.onTeam && t.status === 'verified') ? 'Your team has no other checked technician.' : 'Your team has no checked technician yet.'),
   };
 }

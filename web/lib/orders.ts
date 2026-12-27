@@ -93,6 +93,8 @@ export const orderSay = (m: string): string => SAY.find(([re]) => re.test(m))?.[
 
 /** The visit was given to somebody else meanwhile (or was never theirs). */
 export const NOT_YOURS = 'This visit is no longer yours. Reload the page to see it as it is now.';
+/** A write about a visit that the database refused because the visit is not this person's (any more): they left the company, or another technician has it. Else null. */
+export const notYours = (e: { code?: string; message: string }): string | null => (e.code === '42501' || /not allowed|not your job/i.test(e.message) ? NOT_YOURS : null);
 /** Why a job did not move to its next step: the database refused it (shown next to the button). */
 export function jobStepError(m: string): string {
   // a started job is closed as not done only while no bill stands on it (0109)

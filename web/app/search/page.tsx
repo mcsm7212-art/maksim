@@ -34,7 +34,7 @@ import { getLoc } from '@/lib/loc';
 import { findByName, type NameHit } from '@/lib/names-index';
 import { notesOff } from '@/lib/notes-off';
 import { ownPros } from '@/lib/own-pros';
-import { inOrder, shownStars } from '@/lib/rank';
+import { comesTo, inOrder, shownStars } from '@/lib/rank';
 import { read } from '@/lib/read';
 import { candidate, countLines, isCompany, lineKey, toLines, type Cand, type Line } from '@/lib/results';
 import { confident } from '@/lib/search';
@@ -73,8 +73,21 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }) {
   const sp = norm(await searchParams); const lang = await getLang(); const loc = await getLoc(sp.loc ?? null);
   const sc = scopeOf(sp), h = headOf(sp, sc, loc.city && !loc.far ? loc.city : null, lang);
   // Work that nobody here does (the page says so): the tab carries the client's own words, not a trade guessed from them.
+  // The same for somebody's name, or a trade in a pro's own words: the heading of the page is what was typed.
   const risk = sp.q ? worstDanger(sp.q) : null, none = !sc.svc && !sp.ask && Boolean(sp.q) && (!risk || (risk === 'elec' && (sc.trade ?? sc.guess) !== 'electrical')) && nobodyFor(sp.q);
-  return { title: [none ? `“${sp.q!.trim().slice(0, 60)}”` : h.what, h.where].filter(Boolean).join(' · ') };
+  const typed = `“${(sp.q ?? '').trim().slice(0, 60)}”`;
+  return { title: !none && await isName(sp, sc) ? typed : [none ? typed : h.what, h.where].filter(Boolean).join(' · ') };
+}
+/** Do the words surely name a job of the site's list (and are no name of somebody here)? */
+const surely = (sp: Params, sc: ReturnType<typeof scopeOf>, hits: NameHit[]) => sc.matches.length > 0 && (sc.exact || !typoFix(sp.q!, sc.trade)) && confident(searchRanked(sp.q ?? '', sc.trade, 7, sc.exact)) && !holdsName(sp.q!, hits);
+/** Names that fit the words well enough to be the answer. */
+const wellNamed = (sp: Params, sc: ReturnType<typeof scopeOf>, hits: NameHit[]) => hits.filter((h) => h.fit >= 3 || (h.fit === 2 && (!sc.matches.length || Boolean(!sc.exact && typoFix(sp.q!, sc.trade)))));
+/** Is the answer to these words the people of that name, or those who do it by their own words? (Then the page is headed by the words.) */
+async function isName(sp: Params, sc: ReturnType<typeof scopeOf>): Promise<boolean> {
+  if (!sp.q || sc.svc || sp.ask) return false;
+  const hits = sp.names !== '0' ? await findByName(sp.q) : [], sure = surely(sp, sc, hits);
+  if (wellNamed(sp, sc, hits).length) return !sure;
+  return !sure && !sp.online && sc.matches.every((m) => ownFit(sp.q!.slice(0, 80), { trade: m.name, jobs: [] }) === undefined) && (await ownPros(sp.q, [], undefined)).length > 0;
 }
 // A one-word problem (from the home page) first asks where: a clogged toilet and a clogged main line are different jobs.
 const ASK: Record<string, { q: string; hint?: string; opts: [string, string][] }> = {
@@ -139,8 +152,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const place = Boolean(loc.pt);
   // Words that surely name a job read as that job. A name typed whole (or almost) stands above it; when the words are
   // no sure job, the people with that name are the answer, and no long list of strangers follows them.
-  const sureJob = matches.length > 0 && !fixed && confident(searchRanked(sp.q ?? '', trade, 7, exact)) && !holdsName(sp.q!, hits);
-  const named = hits.filter((h) => h.fit >= 3 || (h.fit === 2 && (!matches.length || Boolean(fixed))));
+  const sureJob = surely(sp, sc, hits), named = wellNamed(sp, sc, hits);
   // People and companies found by the name that was typed: full cards, in the order of how well the name fits. The choices
   // over the list do not touch them, so each says its first free time. Somebody this client hid stands here too, with a word
   // about it: hiding keeps them out of the lists, and here they were asked for by name.
@@ -301,8 +313,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   }
   // Nobody free today: pros on urgent call right now, with the other choices kept.
   const urgentNow = !total && has('today') ? countLines(before.filter((r) => r.p.urgent && pass(r, 'today'))) : 0;
-  // …and those who are online now: no free time in their calendar today, but they said that they can come soon.
-  const onlineNow = !total && has('today') && !sp.online ? countLines(before.filter((r) => r.p.online && takesVisits(r.p) && !r.p.isDemo && pass(r, 'today'))) : 0;
+  // …and those who are online now: no free time in their calendar today, but they said that they can come soon. (`onlineHere`: one of
+  // them works where the client is; else the line does not promise that they come sooner.)
+  const online = !total && has('today') && !sp.online ? before.filter((r) => r.p.online && takesVisits(r.p) && !r.p.isDemo && pass(r, 'today')) : [];
+  const onlineNow = countLines(online), onlineHere = online.some((r) => comesTo(r.cov, r.dr, place));
   // Saved search ("tell me about new pros") for this trade and city, among this person's alerts (ten at most).
   const alerts = me && isLive() ? (read(await (await supabaseServer()).from('saved_searches').select('trade, city').eq('user_id', me.id).order('created_at').limit(20)) ?? []) as { trade: Trade | null; city: string | null }[] : [];
   const watching = alerts.some((a) => a.trade === scope && a.city === loc.city);
@@ -531,7 +545,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           {emptyDay && <div className="card empty">
             <b>{dayUnknown ? tr('We could not check the pros’ open times just now. Try again in a few minutes.') : tr(dayNone[dayOn!][active.length > 1 ? 1 : 0], what ? { what } : undefined)}</b>
             {urgentNow > 0 && <p style={{ margin: 0 }}>⚡ <Link href={link({ ...cur, f: [...filters.filter((f) => !DAY_FILTERS.includes(f)), 'urgent'].join(','), today: null, sf: '1' })}>{tr('Urgent calls')}: {nForm(urgentNow, lang, FORMS.found)} →</Link></p>}
-            {onlineNow > 0 && <p style={{ margin: 0 }}><i className="dot-live" aria-hidden /> <Link href={link({ ...cur, f: noDay, today: null, online: '1', sf: '1' })}>{tr('Online now')}: {nForm(onlineNow, lang, FORMS.found)} →</Link><br /><span className="mu sm">{tr('They can often come sooner than their calendar says: write to them.')}</span></p>}
+            {onlineNow > 0 && <p style={{ margin: 0 }}><i className="dot-live" aria-hidden /> <Link href={link({ ...cur, f: noDay, today: null, online: '1', sf: '1' })}>{tr('Online now')}: {nForm(onlineNow, lang, FORMS.found)} →</Link><br /><span className="mu sm">{onlineHere ? tr('They can often come sooner than their calendar says: write to them.') : `${tr('Farther away: ask if they come to you')}.`}</span></p>}
             {soonest ? <><p>{tr('The nearest time: {when}, {name}.', { when: inText(slotLabel(soonest.shown!, tr).join(' ')), name: soonest.co?.name ?? soonest.team[0].p.name })}</p>
               {!soonest.comes && <p>{tr(soonest.d == null ? 'No area listed: ask if they come to you' : 'Farther away: ask if they come to you')}.</p>}
               <Link className="btn wrapbtn" href={askAt(soonest)}>{tr(soonest.co ? 'Request a visit' : 'Ask for this time')}</Link></>

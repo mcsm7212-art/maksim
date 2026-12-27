@@ -6,7 +6,7 @@ import { formText } from '@/lib/form-words';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
-import { ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, officeAskError, orderSay, OTHER_ANSWER, photoError, PROBLEM_KINDS, problemKinds, type ProblemKind, type QuoteLine } from '@/lib/orders';
+import { ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, NOT_YOURS, notYours, officeAskError, orderSay, OTHER_ANSWER, photoError, PROBLEM_KINDS, problemKinds, type ProblemKind, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
 import { pacificToday } from '@/lib/time';
@@ -288,7 +288,7 @@ export async function setVisitHours(_p: S, f: FormData): Promise<S> {
 export async function setWarranty(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
   const { error } = await sb.rpc('set_warranty', { b_id: id, days: Math.max(0, Math.min(3650, Math.round(Number(str(f, 'days')) || 0))) });
-  if (error) return { error: /only be extended/.test(error.message) ? 'The client confirmed the job: the warranty can now only be made longer.' : failed(error, 'Could not save. Check the connection and try again.') };
+  if (error) return { error: /only be extended/.test(error.message) ? 'The client confirmed the job: the warranty can now only be made longer.' : notYours(error) ?? failed(error, 'Could not save. Check the connection and try again.') };
   revalidatePath(`/orders/${id}`); revalidatePath('/my-home');
   return { ok: 'Saved.' };
 }
@@ -331,7 +331,7 @@ export async function answerProblem(_p: S, f: FormData): Promise<S> {
   const { error } = await sb.rpc('answer_problem', { p_id: str(f, 'problem', 40), words, seen: f.has('seen') ? str(f, 'seen', 40) : null }); if (silent(error)) return { error: LOST };
   revalidatePath(`/orders/${id}`);
   return error ? { error: /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Its answer stands here now.'
-      : /answer changed/i.test(error.message) ? OTHER_ANSWER : 'Could not save. Check the connection and try again.' }
+      : /answer changed/i.test(error.message) ? OTHER_ANSWER : notYours(error) ?? 'Could not save. Check the connection and try again.' }
     : { ok: 'Sent. The other side and the NovaFides team see your answer.' };
 }
 
@@ -388,9 +388,9 @@ export async function answerJobPhotos(_p: S, f: FormData): Promise<S> {
 export async function showJobPhotos(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'booking', 40); const { me, sb } = await who(`/orders/${id}`);
-  const { error } = await sb.from('pro_photos').update({ public: str(f, 'on') === '1' }).eq('pro_id', me.id).eq('booking_id', id).in('kind', ['before', 'after']); if (silent(error)) return { error: LOST_PRESS };
+  const { data: hit, error } = await sb.from('pro_photos').update({ public: str(f, 'on') === '1' }).eq('pro_id', me.id).eq('booking_id', id).in('kind', ['before', 'after']).select('id'); if (silent(error)) return { error: LOST_PRESS };
   await freshPhotoPages(sb, id);
-  return error ? { error: 'Could not save. Check the connection and try again.' } : { ok: 'ok' };
+  return error ? { error: notYours(error) ?? 'Could not save. Check the connection and try again.' } : hit?.length ? { ok: 'ok' } : { error: NOT_YOURS };
 }
 
 /** One update of the client's review after the problem with the job was solved. */

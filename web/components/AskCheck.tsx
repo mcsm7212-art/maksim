@@ -25,7 +25,7 @@ export default async function AskCheck({ kind, id, tr, lang, mayAsk = true, numb
       <p className="mu sm" style={{ margin: 0 }}>{tr(r.again_at ? (co ? 'New visits are closed until the company is approved.' : 'New visits are closed until your page is approved.')
         : co ? 'New visits are closed until the company is approved. Correct what is written above, then ask for another check.' : 'New visits are closed until your page is approved. Correct what is written above, then ask for another check.')}{' '}
         {mayAsk && !here && <Link href={co ? '/business/profile' : '/account/profile'}>{tr(co ? 'Edit company page' : 'Edit profile')}&nbsp;→</Link>}</p>
-      {r.again_at && <p className="note sm" role="status" style={{ margin: 0 }}>{tr('Another check was asked for {t}: “{words}”. The answer comes to Notifications and by email.', { t: agoWords(r.again_at, lang), words: (r.again_words ?? '').replace(/[.\s]+$/, '') })}</p>}
+      {r.again_at && <p className="note sm" role="status" style={{ margin: 0 }}>{tr('Another check was asked for {t}: “{words}”. The answer comes to Notifications, and by email if your emails are on.', { t: agoWords(r.again_at, lang), words: (r.again_words ?? '').replace(/[.\s]+$/, '') })}</p>}
       {!mayAsk ? <p className="mu sm" style={{ margin: 0 }}>{tr('Only the owner of the company can ask for another check.')}</p>
         : wait ? !r.again_at && <p className="mu sm" style={{ margin: 0 }}>{tr('You can ask for another check once a day, next time from {time}.', { time: sentAt(new Date(next).toISOString(), lang) })}</p>
         : <ActionForm action={askCheck} draft={`check_${id}`} className="refusal-ask" okText>

@@ -77,13 +77,14 @@ export function startAsk(b: Omit<PricedJob, 'status'>, waits: boolean, sum: stri
  *  can go to the client at once (filled in with the pro's own price only when it is for the whole job); absent while a quote is with the client. */
 export type PriceAsk = { head: string; text: string; go: string; on: string; sum?: string };
 /** What the pro is asked once before a step: "Start work" with no accepted quote, "Job done" with a quote the client has not
- *  answered (it closes then). `own`: the price without a quote (askedPrice) as the page shows it, with its unit. null: nothing to ask. */
-export function stepAsk(to: string, b: Omit<PricedJob, 'status'>, waits: boolean, own: string | null, tr: (s: string, v?: Record<string, string | number>) => string): PriceAsk | null {
+ *  answered (it closes then). `own`: the price without a quote (askedPrice) as the page shows it, with its unit. `extra`: the fee for an
+ *  urgent visit the client read beside it ("+$90"): it belongs into the sum, so none is filled in then. null: nothing to ask. */
+export function stepAsk(to: string, b: Omit<PricedJob, 'status'>, waits: boolean, own: string | null, tr: (s: string, v?: Record<string, string | number>) => string, extra: string | null = null): PriceAsk | null {
   if (to === 'done') return !waits ? null : { head: tr('Your quote has no answer yet'), go: tr('Open the chat'), on: tr('Mark the job done anyway'),
     text: tr('When you mark the job done, the quote closes without a yes. If you worked at that price, ask the client to accept it first.') };
   const a = to === 'in_progress' ? startAsk(b, waits, own) : null; if (!a) return null;
-  return { head: tr('No price is agreed yet'), text: tr(a.text, a.vars), go: tr(a.go), on: tr(waits ? 'Start work anyway' : 'Start without a price'),
-    ...(waits ? {} : { sum: own ? String(wholePrice(b) ?? '') : '' }) };
+  return { head: tr('No price is agreed yet'), text: [tr(a.text, a.vars), extra && !waits && tr('The client also saw {fee} for an urgent visit: count it into the sum.', { fee: extra })].filter(Boolean).join(' '),
+    go: tr(a.go), on: tr(waits ? 'Start work anyway' : 'Start without a price'), ...(waits ? {} : { sum: own && !extra ? String(wholePrice(b) ?? '') : '' }) };
 }
 /** Small words beside a price without a quote: whose it is, as on the cards of the search list. `kind`: priceKind. */
 export const ownPriceWords = (reader: PriceReader, company: boolean, kind: 'own' | 'shown' = 'own') => (kind === 'shown' ? (reader === 'client' ? 'shown when you asked' : 'shown to the client when asking') : reader === 'pro' ? 'your price' : company ? 'technician’s own price' : 'pro’s own price');

@@ -119,24 +119,24 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const fromId = meNow && follows ? follows : null;
   // "Pick another time" of a request that came to nothing: what the client wrote in it comes back too (their words, the quick
   // answers, the photos), for the same job. A finished job is another story each time: only its address.
-  let againAddr = '', before = { words: '', qa: '', photos: [] as string[] };
+  let againAddr = '', againPhone = '', before = { words: '', qa: '', photos: [] as string[] };
   if (meNow && fromId) {
     const sb = await supabaseServer();
-    const [at, b] = await Promise.all([sb.from('booking_address').select('address, booking:bookings!inner(client_id)').eq('booking_id', fromId).eq('booking.client_id', meNow.id).maybeSingle(),
-      sb.from('bookings').select('address, status, notes, photos').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()]).then(([a, c]) => [read(a) as { address?: string } | null, read(c)] as const);
+    const [at, b] = await Promise.all([sb.from('booking_address').select('address, phone, booking:bookings!inner(client_id)').eq('booking_id', fromId).eq('booking.client_id', meNow.id).maybeSingle(),
+      sb.from('bookings').select('address, status, notes, photos').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()]).then(([a, c]) => [read(a) as { address?: string; phone?: string | null } | null, read(c)] as const);
     // (a job from before the addresses were kept apart, 0074, still has its address on the job itself)
-    againAddr = at?.address ?? b?.address ?? '';
+    againAddr = at?.address ?? b?.address ?? ''; againPhone = String(at?.phone ?? '').trim();
     if (b?.status === 'cancelled') before = { ...ownWords(b.notes ?? ''), photos: ((b.photos ?? []) as string[]).filter((u) => ownPhotoUrl(u, meNow.id)).slice(0, 6) };
   }
-  // The phone the client gave with their last visit comes back the same way (only from their own orders), else the one of
-  // their account: that one the pro reads after the yes also when this field is left empty.
+  // The phone the client gave with that request, else with their last visit, comes back the same way (only from their own orders), else the
+  // one of their account: that one the pro reads after the yes also when this field is left empty.
   const [lastPhone, accPhone] = meNow && mode !== 'estimate' ? await (async (sb) => {
     const [{ data: v }, { data: p }] = await Promise.all([
       sb.from('booking_address').select('phone, booking:bookings!inner(client_id)').eq('booking.client_id', meNow.id).not('phone', 'is', null).neq('phone', '').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
       sb.from('profiles').select('phone').eq('id', meNow.id).maybeSingle(),
     ]);
     const own = String((p as { phone?: string | null } | null)?.phone ?? '').trim();
-    return [String((v as { phone?: string } | null)?.phone ?? '') || own, own];
+    return [againPhone || String((v as { phone?: string } | null)?.phone ?? '') || own, own];
   })(await supabaseServer()) : ['', ''];
   // Sign-in asks only for the email: a signed-in client without a name gives it with the first request.
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim());

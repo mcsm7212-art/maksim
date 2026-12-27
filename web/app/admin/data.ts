@@ -3,7 +3,7 @@ import { cache } from 'react';
 import type { T } from '@/lib/i18n-base';
 import { cut, howMany } from '@/lib/more';
 import { dayStart } from '@/lib/order-count';
-import { read } from '@/lib/read';
+import { extra, read } from '@/lib/read';
 import { whySay } from '@/lib/refusal';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
@@ -59,17 +59,19 @@ export const adminWaitingCount = async (): Promise<number> => Object.values(awai
 
 /** What stopping a page does to its visits (database: stop_visits, 0109): how many are closed, how many of a technician go back to the
  *  office of the company, and how many are under way and go on; and the quotes nobody has answered yet, which close too (a company's technicians'
- *  with it), but not the one of a job under way. By the id of the pro or the company. */
-export type Visits = { closes: number; back: number; on: number; quotes: number };
+ *  with it), but not the one of a job under way; and the job invites to colleagues and from them. By the id of the pro or the company. */
+export type Visits = { closes: number; back: number; on: number; quotes: number; invites: number };
+export const NO_VISITS: Visits = { closes: 0, back: 0, on: 0, quotes: 0, invites: 0 };
 export async function openVisits(pros: string[], cos: string[] = []): Promise<Map<string, Visits>> {
-  const m = new Map<string, Visits>([...pros, ...cos].map((id) => [id, { closes: 0, back: 0, on: 0, quotes: 0 }])); if (!m.size) return m;
+  const m = new Map<string, Visits>([...pros, ...cos].map((id) => [id, { ...NO_VISITS }])); if (!m.size) return m;
   const or = [pros.length ? `pro_id.in.(${pros.join(',')})` : '', cos.length ? `company_id.in.(${cos.join(',')})` : ''].filter(Boolean).join(',');
   const sb = await supabaseServer();
-  const [jobs, sent] = await Promise.all([sb.from('bookings').select('id, pro_id, company_id, status, last_day').not('status', 'in', '(done,cancelled)').or(or).limit(1000),
+  const [jobs, sent, asked] = await Promise.all([sb.from('bookings').select('id, pro_id, company_id, status, last_day').not('status', 'in', '(done,cancelled)').or(or).limit(1000),
     // (counted as stop_visits closes them: one that has run out is no news)
-    sb.rpc('page_quotes', { ids: [...pros, ...cos] })]);
+    sb.rpc('page_quotes', { ids: [...pros, ...cos] }), sb.rpc('page_invites', { ids: [...pros, ...cos] })]);
   const rows = (read(jobs) ?? []) as any[];
   for (const q of (read(sent) ?? []) as { id: string; n: number }[]) { const v = m.get(q.id); if (v) v.quotes = Number(q.n); }
+  for (const i of (read(asked) ?? []) as { id: string; n: number }[]) { const v = m.get(i.id); if (v) v.invites = Number(i.n); }
   const today = dayStart();
   for (const b of rows) for (const id of [b.pro_id, b.company_id]) {
     const v = id && m.get(id); if (!v) continue;
@@ -80,7 +82,7 @@ export async function openVisits(pros: string[], cos: string[] = []): Promise<Ma
 }
 
 /** The people reports are about: their names, and the page a pro has (what "Stop this page" needs to say). */
-export type Person = { id: string; name: string; /** the page that can be stopped, with its refusal and the request to look again (when; empty: none) */ page?: { kind: 'pro' | 'company'; id: string; name: string; status: string; office: string | null; visits: Visits; /** the mark of what the card or the box says about the page (pro_card, company_card, 0112); none where the page itself is not shown, as under a report */ card?: string } & Stood };
+export type Person = { id: string; name: string; /** the account is closed: nobody is there to read a note */ gone?: boolean; /** the page that can be stopped, with its refusal and the request to look again (when; empty: none) */ page?: { kind: 'pro' | 'company'; id: string; name: string; status: string; office: string | null; visits: Visits; /** the mark of what the card or the box says about the page (pro_card, company_card, 0112); none where the page itself is not shown, as under a report */ card?: string } & Stood };
 /** When a page was refused, and when the person asked to look again: what a decision is compared with (card_moved, 0112). */
 export type Stood = { refused: string; asked: string };
 export const stoodOf = (r?: { at: string; again_at: string | null } | null): Stood => ({ refused: r?.at ?? '', asked: r?.again_at ?? '' });
@@ -88,10 +90,10 @@ export const stoodOf = (r?: { at: string; again_at: string | null } | null): Sto
 export async function people(ids: (string | null | undefined)[], card = false): Promise<Map<string, Person>> {
   const want = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!want.length) return new Map();
   const sb = await supabaseServer();
-  const [who, pros, visits] = await Promise.all([
-    sb.from('profiles').select('id, full_name').in('id', want), sb.from('pros').select(`id, display_name, status, ${card ? 'card:pro_card, ' : ''}company:companies(name, status), refusal:refusals(at, again_at)` as string).in('id', want), openVisits(want)]);
-  const pro = new Map(((read(pros) ?? []) as any[]).map((p) => [p.id as string, p]));
-  return new Map(((read(who) ?? []) as any[]).map((x) => { const p = pro.get(x.id); return [x.id as string, { id: x.id, name: p?.display_name || x.full_name || '—',
+  const [who, pros, visits, shut] = await Promise.all([
+    sb.from('profiles').select('id, full_name').in('id', want), sb.from('pros').select(`id, display_name, status, ${card ? 'card:pro_card, ' : ''}company:companies(name, status), refusal:refusals(at, again_at)` as string).in('id', want), openVisits(want), sb.rpc('closed_people', { ids: want })]);
+  const closed = new Set((extra(shut) as string[] | null) ?? []); const pro = new Map(((read(pros) ?? []) as any[]).map((p) => [p.id as string, p]));
+  return new Map(((read(who) ?? []) as any[]).map((x) => { const p = pro.get(x.id); return [x.id as string, { id: x.id, name: p?.display_name || x.full_name || '—', gone: closed.has(x.id),
     page: p ? { kind: 'pro' as const, id: p.id, name: p.display_name, status: p.status, office: p.company?.status === 'verified' ? p.company.name : null, visits: visits.get(p.id)!, card: p.card, ...stoodOf(p.refusal) } : undefined }]; }));
 }
 
@@ -100,6 +102,14 @@ export async function offices(ids: (string | null | undefined)[], card = false):
   const want = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!want.length) return new Map();
   const [cos, visits] = await Promise.all([(await supabaseServer()).from('companies').select(`id, name, status, owner_id, ${card ? 'card:company_card, ' : ''}refusal:refusals(at, again_at)` as string).in('id', want), openVisits([], want)]);
   return new Map(((read(cos) ?? []) as any[]).map((c) => [c.id as string, { id: c.owner_id, name: c.name, page: { kind: 'company' as const, id: c.id, name: c.name, status: c.status, office: null, visits: visits.get(c.id)!, card: c.card, ...stoodOf(c.refusal) } }]));
+}
+
+/** What goes with a pro's own license number (database: license_needs, 0112): the open visits that need it, whose clients hear of it, and the
+ *  invites to colleagues that stand on it alone. By the id of the pro. */
+export type Needs = { visits: number; invites: number };
+export async function licenseNeeds(pros: string[]): Promise<Map<string, Needs>> {
+  if (!pros.length) return new Map();
+  return new Map(((read(await (await supabaseServer()).rpc('license_needs', { ids: pros })) ?? []) as (Needs & { id: string })[]).map((x) => [x.id, x]));
 }
 
 /** Whose license covers the jobs of a technician whose own number does not count: the checked company they work for. By the id of the pro. */
@@ -170,6 +180,8 @@ const DID = {
   'face-changed': '{name}: the name or the photo is another one now, so nothing was changed. Compare it with the ID again, then decide.',
   'card-changed': '{name}: the page was changed after you opened this list, so nothing was decided. The card shows it as it is now, and the link on the card opens the page with its prices and photos. Look, then decide.', asked: '{name}: there is a new request to look again, so nothing was changed. Read the new words, then decide.',
   hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: DECIDED,
+  'hidden-gone': 'The review is hidden. The one who reported it got a note. The writer’s account is closed.', 'hidden-own-gone': 'The review is hidden. The writer’s account is closed, so nobody gets a note.',
+  'chat-gone': 'The report is closed. The one who sent it has closed the account, so nobody reads your answer: it stays in the journal.',
   counted: 'The review counts in full now.', reduced: 'The review stays, and counts less in the rating.', 'hidden-own': 'The review is hidden. The one who wrote it got a note.',
   removed: 'It is removed. The writer got a note with your reason and may ask once to look again.', 'removed-gone': 'It is removed. The writer’s account is closed, so nobody gets a note.', stays: 'It stays on the site. The reports are closed, and the people who sent them got a note.', gone: 'The reports are closed, and the people who sent them got a note.',
   back: 'It is back on the site. The writer got a note.', 'back-under': 'It may stand on the site again, but what it stood under is removed, so nobody sees it now. The writer got a note that says so.', 'stays-removed': 'It stays removed. The writer got a note with your answer.', 'stays-removed-gone': 'It stays removed. The writer’s account is closed, so nobody gets a note.',
@@ -191,6 +203,6 @@ export async function didSay(sp: Record<string, string | undefined>, tr: T): Pro
     back > 0 && company ? tr('Open visits given back to the office of {company}: {n}. The clients got a note.', { company, n: back }) : '',
     quotes > 0 ? tr('Open quotes closed: {n}. The clients got a note.', { n: quotes }) : '',
     need > 0 ? tr('Open visits that need this license: {n}. They cannot start now, and the clients got a note.', { n: need }) : '',
-    helpers > 0 ? tr('Invites to colleagues closed: {n}. Those who had said yes got a note.', { n: helpers }) : '',
+    helpers > 0 ? tr('Job invites closed: {n}. The colleagues who counted on them got a note.', { n: helpers }) : '',
     on > 0 ? tr('Under way right now: {n}. These visits go on.', { n: on }) : ''].filter(Boolean).join(' ') };
 }

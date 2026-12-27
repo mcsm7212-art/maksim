@@ -124,7 +124,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const nobody = co.status === 'verified' && !(await officeBookable(sb, co.id)) ? whyNobody(plan) : null;
   const refusal = co.status === 'suspended' ? await refusalOf('company', co.id) : null; // (one stopped long ago may have no reason written)
   const attention: { href: string; text: string; hot?: boolean }[] = [
-    ...(co.status === 'suspended' ? [{ href: '#status', text: tr(refusal ? 'Not approved: read why and what to do' : 'Not approved: ask support why'), hot: true }] : []),
+    ...(co.status === 'suspended' ? [{ href: '#status', text: tr(refusal ? 'The page is closed by NovaFides: read why and what to do' : 'The page is closed by NovaFides: ask support why'), hot: true }] : []),
     ...(nobody ? [{ href: '/business/team', text: tr(nobody), hot: true }] : []),
     ...(unassigned ? [{ href: '#jobs', text: tr('Unassigned: {n}', { n: unassigned }), hot: true }] : []),
     ...(reqs.length ? [{ href: jobOf.has(reqs[0].booking_id) ? `#job-${reqs[0].booking_id}` : '#asks', text: tr('Asked the office: {n}', { n: reqs.length }), hot: true }] : []),
@@ -169,9 +169,9 @@ export default async function Business({ searchParams }: { searchParams: Promise
       <TeamHash />
       <div className="eyebrow">{tr("Business office")}</div><h1 className="pt" style={{ marginBottom: 4 }}>{co.name}</h1>
       <p id="status" className="mu sm" style={{ marginTop: 0 }}>{co.status === 'verified' ? <>{tr('Public page:')} <Link href={`/company/${co.slug}`}>/company/{co.slug}</Link></>
-        : co.status === 'suspended' ? <><span className="badge p">{tr('Not approved')}</span> {tr('Questions about the check: support@novafides.pro')}</>
+        : co.status === 'suspended' ? <><span className="badge p">{tr('Page closed by NovaFides')}</span> {tr('Questions about the check: support@novafides.pro')}</>
         : tr('Waiting for license verification. Your page goes public after the check.')} · <Link href="/business/profile">{tr(owner ? 'Edit company page' : 'Company page')}</Link></p>
-      {sp.joined && co.status === 'pending' && <p className="okmsg" role="status">{tr('The company is registered. NovaFides checks the license by hand, and the answer comes to Notifications and by email. Technicians can join after the check.')}</p>}
+      {sp.joined && co.status === 'pending' && <p className="okmsg" role="status">{tr('The company is registered. NovaFides checks the license by hand. The answer comes to Notifications, and by email if your emails are on. Technicians can join after the check.')}</p>}
       <AskCheck kind="company" id={co.id} tr={tr} lang={lang} mayAsk={owner} number={co.license_no} />
       <div className="chips" style={{ marginBottom: 14 }}>
         <Link href="/business/board" className="btn">{tr("Open the schedule")}</Link>

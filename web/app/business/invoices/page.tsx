@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import TechOnly from '@/app/business/TechOnly';
+import AutoRefresh from '@/components/AutoRefresh';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
@@ -74,6 +75,7 @@ export default async function CompanyInvoices() {
   const of = (n: number, total: number | null) => (total != null && total > n ? <p className="mu xs">{tr('Showing {n} of {total}.', { n, total })}</p> : null);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
+      <AutoRefresh seconds={0} calm />
       <div className="eyebrow"><Link href="/business">{tr('Business')}</Link> · {co.name}</div>
       <div className="inv-head"><h1 style={{ margin: 0 }}>{tr('Company invoices')}</h1><MoneyToggle hidden={hide} tr={tr} /></div>
       <p className="mu sm">{tr('Every invoice of your team’s jobs, whoever wrote it. NovaFides takes no payments: these are your own records.')}</p>

@@ -1,3 +1,4 @@
+import AutoRefresh from '@/components/AutoRefresh';
 import Press from '@/components/Press';
 import NextSteps from '@/components/NextSteps';
 import Link from 'next/link';
@@ -128,6 +129,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const tech = me.companies.find((c) => c.role === 'technician'); const office = offices[0]; const newest = shelf ? `/messages?shelf=${shelf}` : '/messages';
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
+      <AutoRefresh seconds={0} calm />
       <div className="eyebrow">{tr('Chat')}</div><h1 className="pt">{tr('Messages')}</h1>
       {/* The social side, one tap from the Messages tab: pro friends and Pros I need, or neighbors for clients */}
       <nav className="chips social-strip" aria-label={tr('People')}>
@@ -138,11 +140,11 @@ export default async function Messages({ searchParams }: { searchParams: Promise
               {show.questions && <Link className="chip" href="/questions">❓ {tr('Questions')}</Link>}<Link className="chip" href="/my-pros">♥ {tr('My pros')}</Link></>}
       </nav>
       {sp.sent === 'ask' && <><div className="note">✓ {!whom(asked.to) ? tr('Sent only to the pros you chose. Each answers in their own chat below.')
-        : tr(sp.same === '1' ? 'This request is with them already, so nothing was sent twice: {names}.' : 'Sent to {names}, and to nobody else. Each answers in their own chat below.', { names: whom(asked.to) })}
+        : tr(sp.same === '1' ? 'This request is with them already, so nothing was sent twice: {names}.' : asked.to.length === 1 ? 'Sent to {names}, and to nobody else. The answer comes in the chat below.' : 'Sent to {names}, and to nobody else. Each answers in their own chat below.', { names: whom(asked.to) })}
         {whom(asked.paused) && <><br />{tr('Not taking new jobs right now, so the answer may take longer: {names}.', { names: whom(asked.paused) })}</>}
         {asked.not.length > 0 && <><br />{sp.why === 'busy' ? `${tr('Not everyone you chose got it.')} ${tr('You opened too many new chats in the last 24 hours. You can open new ones later. The chats you already have stay open.')}`
           : <>{whom(asked.not) ? tr('Did not get it, because they cannot take requests right now: {names}. You can choose someone else.', { names: whom(asked.not) }) : tr('Not everyone you chose got it: some cannot take requests right now. You can choose someone else.')} <Link href="/search">{tr('Find a pro')} →</Link></>}</>}</div>
-        <NextSteps tr={tr} now={1} steps={['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
+        <NextSteps tr={tr} now={1} steps={asked.to.length === 1 ? ['Request sent', 'The pro answers with a price and how long it takes', 'You accept the price and pick a day'] : ['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
       {older && <p className="mu sm" style={{ marginBottom: 10 }}>{tr('Older chats')} · <Link href={newest}>{tr('Newest chats')}</Link></p>}
       {all.length > 0 && <div className="chips shelves" style={{ marginBottom: 12 }}>
         <Link className="chip" aria-current={(!shelf) ? 'true' : undefined} href="/messages">{tr('All')} <b>{all.length}</b></Link>

@@ -43,4 +43,8 @@ is('the quote is still to come', [noPriceWords(b(tia), 'pro'), noPriceWords(b({ 
 is('the day of the visit has passed: no advice for before the work', [noPriceWords(b({ price_usual: true }), 'client'), noPriceWords(b({ price_usual: true }), 'client', false, true)], ['No price agreed yet. Agree on it in a quote before work starts.', 'No price agreed yet: ask the pro for a quote.']);
 is('small words', [ownPriceWords('client', true, 'shown'), ownPriceWords('pro', true, 'shown'), ownPriceWords('pro', true)], ['shown when you asked', 'shown to the client when asking', 'your price']);
 is('a quote waits: no field for a sum', stepAsk('in_progress', b({}) as any, true, '$80 per hour', tr)?.sum, undefined);
+// the extra for an urgent visit the client saw belongs into the sum: it is named, and no sum is filled in that leaves it out
+{ const j = b({ service_id: 'faucet-replacement' }) as any, a = stepAsk('in_progress', j, false, '$210', tr, '+$90'), z = stepAsk('in_progress', j, false, '$210', tr);
+  is('an urgent visit: the fee is named', /\+\$90/.test(a?.text ?? ''), true); is('an urgent visit: no sum is filled in', a?.sum, ''); is('no urgent fee: the price of the whole job is filled in', z?.sum !== '' && z?.sum !== undefined, true);
+  is('a quote waits: the fee is not said again', /\$90/.test(stepAsk('in_progress', j, true, '$210', tr, '+$90')?.text ?? ''), false); }
 console.log(bad ? `${bad} of ${n} wrong` : `all ${n} right`); process.exit(bad ? 1 : 0);

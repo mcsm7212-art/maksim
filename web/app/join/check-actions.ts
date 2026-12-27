@@ -23,5 +23,5 @@ export async function askCheck(_: { error?: string; ok?: string } | undefined, f
     if (why === WENT_FIRST) revalidatePath('/', 'layout'); if (why) return { error: why };
   } else if (error) return { error: failed(error, 'Could not send. Please try again.') };
   revalidatePath('/', 'layout');
-  return { ok: 'Sent. The answer comes to Notifications and by email.' };
+  return { ok: 'Sent. The answer comes to Notifications, and by email if your emails are on.' };
 }

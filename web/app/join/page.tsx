@@ -41,7 +41,7 @@ export default async function Join() {
           <li>{tr('Pick a pro and book, ask for an estimate or a call back.')}</li></ol></div>
         <div className="card"><b>🔧 {tr('Independent pro')}</b><ol>
           <li>{tr('“Create pro profile” → email and code.')}</li><li>{tr('Fill in the profile: real photo, trade, CSLB license if you have one, services and prices, days and hours.')}</li>
-          <li>{tr('Clients see your page right away, marked “New · not checked yet”. We write to you by email and say how to show your ID. Jobs of $1,000 or more and permit jobs open after we check your license.')}</li></ol></div>
+          <li>{tr('Clients see your page right away, marked “New · not checked yet”. We write to you and say how to show your ID. Jobs of $1,000 or more and permit jobs open after we check your license.')}</li></ol></div>
         <div className="card"><b>🏢 {tr('Company')}</b><ol>
           <li>{tr('“Register company” → email and code → company name, license, colors.')}</li>
           <li>{tr('When NovaFides has checked the company and its CSLB license, add technicians on the Team page: fill in a technician’s name and trade yourself, or just create an invite link.')}</li>

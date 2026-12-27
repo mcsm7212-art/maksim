@@ -18,6 +18,7 @@ import { takesVisits } from '@/lib/pro-price';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { pacificParts } from '@/lib/time';
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<{ pro?: string; msg?: string }> }) {
   const sp = await searchParams; const tr = makeT(await getLang());
@@ -36,7 +37,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
   const notePro = pro.license && pro.trade !== 'handyman' ? null : { name: first, trade: pro.trade, license: pro.license, minJob: pro.minJob, prices: Object.fromEntries(pro.services.flatMap((x) => (x.price != null ? [[x.id, x.price]] : []))) };
   const meNow = isLive() ? await getMe() : null; const guest = isLive() && !meNow;
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim()); // sign-in asks no name: ask it with the first request
-  const here = `/callback?pro=${pro.slug}${msg ? '&msg=1' : ''}`;
+  const here = `/callback?pro=${pro.slug}${msg ? '&msg=1' : ''}`, late = pacificParts(new Date()).h >= 20; // (late in the evening "Today" is over, as on the booking form)
   // Nothing to fill in for one's own page, or for a pro I blocked (the database would refuse it at the very end).
   const mine = meNow?.id === pro.id;
   const iBlocked = meNow && !mine && !pro.isDemo ? Boolean(read(await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', meNow.id).eq('blocked_id', pro.id).maybeSingle())) : false;
@@ -60,8 +61,8 @@ export default async function Callback({ searchParams }: { searchParams: Promise
         {!msg && <>
           <label className="f">{tr('Your phone')}<input className="inp" name="phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={30} pattern="(\D*\d){10,}\D*" title={tr('Enter a phone number with area code.')} placeholder="(650) 555-0123" /></label>
           <div className="f">{tr('When is it convenient?')}
-            <div className="chips">{[['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week'], ['weekend', 'Weekend']].map(([v, l]) => (
-              <label key={v} className="chip"><input type="checkbox" name="when" value={v} defaultChecked={v === 'today'} /> {tr(l)}</label>))}</div>
+            <div className="chips">{[['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week'], ['weekend', 'Weekend']].filter(([v]) => v !== 'today' || !late).map(([v, l]) => (
+              <label key={v} className="chip"><input type="checkbox" name="when" value={v} defaultChecked={v === (late ? 'tomorrow' : 'today')} /> {tr(l)}</label>))}</div>
           </div>
           <div className="f">{tr('What time?')}
             <div className="chips">{[['morning', 'Morning 8–12'], ['afternoon', 'Afternoon 12–5'], ['evening', 'Evening 5–8'], ['any', 'Any time']].map(([v, l]) => (

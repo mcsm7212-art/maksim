@@ -94,7 +94,7 @@ export async function saveExtLinks(_p: S, f: FormData): Promise<S> {
   const { error } = await sb.from('pros').update({ ext_links: links }).eq('id', me.id);
   if (error) return { error: failed(error, 'Could not save. Check the links.') };
   refreshPro(me.pro!.slug);
-  return { ok: 'Saved. NovaFides will check that these profiles are yours.' };
+  return { ok: Object.keys(links).length ? 'Saved. NovaFides will check that these profiles are yours.' : 'Saved. There are no links to other sites on your page now.' };
 }
 
 /** Auto-reply text, the smallest job the pro takes and their visit fee. */

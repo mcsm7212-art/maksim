@@ -32,7 +32,7 @@ export function EarlierPhotos({ photos, tr }: { photos: Photo[]; tr: T }) {
   if (!photos.length) return null;
   return <div className="list earlier-pics" style={{ gap: 6, marginTop: 8 }}>
     <span className="mu xs">{tr('Taken by a technician who had this visit before. Only the people of this job see these photos.')}</span>
-    <div className="jobstrip">{photos.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={tr(p.kind === 'after' ? 'After' : 'Before')} /></a>)}</div>
+    <div className="jobstrip">{photos.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt="" /><small>{tr(p.kind === 'after' ? 'After' : 'Before')}</small></a>)}</div>
   </div>;
 }
 

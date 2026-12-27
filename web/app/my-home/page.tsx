@@ -114,7 +114,7 @@ export default async function MyHome() {
                   {until && <><br /><span className={`xs ${warOn ? (warSoon ? 'war-soon' : 'war-on') : 'mu'}`}>🛡 {warOn ? tr('Warranty until {date}', { date: dayWords(until, lang) }) : tr('Warranty ended {date}', { date: dayWords(until, lang) })}{warSoon ? ` · ${tr('ends within a month')}` : ''}</span></>}</span>
               </div>
               {ps.length > 0 && <div className="sm">🔩 {tr('Installed')}: <span lang="en">{ps.map((x: any) => [x.brand, x.part_no, x.name].filter(Boolean).join(' ')).join('; ')}</span></div>}
-              {ph.length > 0 && <div className="jobstrip">{ph.slice(0, 4).map((x: any) => <a key={x.url} href={x.url} target="_blank" rel="noreferrer"><img src={x.url} alt={tr(x.kind === 'after' ? 'After' : 'Before')} /></a>)}</div>}
+              {ph.length > 0 && <div className="jobstrip">{ph.slice(0, 4).map((x: any) => <a key={x.url} href={x.url} target="_blank" rel="noreferrer"><img src={x.url} alt="" /><small>{tr(x.kind === 'after' ? 'After' : 'Before')}</small></a>)}</div>}
               {bills.length > 0 && <div className="chips homejob-bills">{bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return (
                 <Link key={v.id} className="chip" href={`/invoice/${v.id}`}>🧾 {v.number} · <span className="num">{usd(Number(v.total))}</span> · <span className={`badge ${st.tone}`}>{st.text}</span></Link>); })}</div>}
               <div className="chips noprint">

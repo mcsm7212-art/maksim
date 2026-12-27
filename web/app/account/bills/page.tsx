@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import AutoRefresh from '@/components/AutoRefresh';
 import StartHere from '@/components/StartHere';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
@@ -59,6 +60,7 @@ export default async function MyBills() {
   const due = toPay.reduce((n, v) => n + v.total, 0);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
+      <AutoRefresh seconds={0} calm />
       <div className="eyebrow"><Link href="/account">{tr('Profile')}</Link> · <Link href="/orders">{tr('Orders')}</Link></div>
       <h1 className="pt">🧾 {tr('My bills')}</h1>
       <p className="mu sm">{tr('Bills from your pros. NovaFides takes no payments: pay the pro directly as the bill says, then press “I’ve paid” on it.')}</p>

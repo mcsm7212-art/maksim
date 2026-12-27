@@ -76,7 +76,7 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
               {ids.length > 1 && <span className="mu sm" style={{ display: 'block', margin: '0 0 4px 4px' }}>{svcName(serviceById(id), lang)}</span>}
               <LineCard line={l} serviceId={id} />
               {shots.length > 0 && <div className="jobstrip">{shots.map((ph) => (
-                <a key={ph.url} href={ph.url} target="_blank" rel="noreferrer" title={tr(ph.kind === 'before' ? 'Before' : ph.kind === 'after' ? 'After' : 'Work photo')}><img src={ph.url} alt="" loading="lazy" /></a>))}</div>}
+                <a key={ph.url} href={ph.url} target="_blank" rel="noreferrer" title={tr('Open the photo full size')}><img src={ph.url} alt={['before', 'after'].includes(ph.kind ?? '') ? '' : tr('Work photo')} loading="lazy" />{['before', 'after'].includes(ph.kind ?? '') && <small>{tr(ph.kind === 'before' ? 'Before' : 'After')}</small>}</a>))}</div>}
               <div className="chips" style={{ margin: '6px 0 0 4px', alignItems: 'center' }}>
                 {/* An estimate by a photo is asked from the one who took it; a company without such photos opens with the job. */}
                 {!l.demo && <Link className="btn sm same" href={l.co && !shots[0] ? `/company/${l.co.slug}?svc=${id}` : `/book?${new URLSearchParams({ pro: shots[0]?.by ?? l.team[0].p.slug, estimate: '1', svc: id, ...(shots[0] ? { ref: `photo:${shots[0].id}` } : {}) })}`}>🙋 {tr('I have the same')}</Link>}

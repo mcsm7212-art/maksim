@@ -43,7 +43,7 @@ export default async function Header() {
             <img src="/emblem-128.png" width={38} height={38} alt="" />
             <span><b>Nova<span>Fides</span></b><small>MARKETPLACE</small></span>
           </Link>
-          <nav className="nav" aria-label="Main">
+          <nav className="nav" aria-label={t('Main menu')}>
             <NavLink href="/search" also={['/pro', '/company', '/companies', '/services', '/near', '/compare']}>{t('Find a pro')}</NavLink>
             {site.show.online && <NavLink href="/online">● {t('Online now')}</NavLink>}
             {site.show.questions && <NavLink href="/questions">{t('Questions')}</NavLink>}

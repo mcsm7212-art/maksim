@@ -45,7 +45,7 @@ export default function AreaCheck({ slug, lat, lng, radius, polygon, who }: { sl
           <button type="button" className="btn ghost sm area-map-btn" aria-expanded={map} aria-controls="area-map" onClick={() => setMap(!map)}>{t(map ? 'Hide the map' : 'Show on the map')}</button></div>
         <div className="zip-row">
           <input id="zipq" className="inp" inputMode="numeric" autoComplete="postal-code" maxLength={40} value={q}
-            onChange={(e) => { setQ(e.target.value); setAns(null); setBusy(false); seq.current++; }} placeholder={t('ZIP code, e.g. 94401')} />
+            onChange={(e) => { setQ(e.target.value); setAns(null); setBusy(false); seq.current++; }} placeholder={t('ZIP, e.g. 94401')} />
           <button className="btn ghost" disabled={busy || !q.trim()}>{t('Check')}</button>
         </div>
         <p className={`zip-ans sm${ans ? ` ${ans.k}` : ''}`} role="status" aria-live="polite">{say}</p>

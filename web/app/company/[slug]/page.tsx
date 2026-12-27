@@ -318,7 +318,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
 
         <div className="sec" id="area" style={{ paddingBottom: 0 }}>
           <h2>{tr('Service area')}</h2>
-          <p className="mu">{areas.length ? `${areas.join(' · ')} · San Francisco Bay Area` : 'San Francisco Bay Area'}</p>
+          <p className="mu">{[...areas, tr('San Francisco Bay Area')].join(' · ')}</p>
         </div>
 
         <div className="sec" id="reviews" style={{ paddingBottom: 0 }}>

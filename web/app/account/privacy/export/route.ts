@@ -3,6 +3,7 @@ import { getMe } from '@/lib/auth';
 import { getT } from '@/lib/i18n';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { ownUnit, priceKind } from '@/lib/order-price';
+import { cancelStep, orderEnd } from '@/lib/orders';
 import { SITE } from '@/lib/seo';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -16,6 +17,8 @@ export const dynamic = 'force-dynamic';
  *  who was on the visit before (`price_note`). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const unitOf = (b: any, note: string) => { const u = ownUnit(b); return { ...(u ? { price_unit: u } : {}), ...(priceKind(b) === 'shown' ? { price_note: note } : {}) }; };
+
+const REPORT = 'id, booking_id, kind, body, status, answer, answered_at, resolution, created_at, resolved_at';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Page = { data: any[] | null; error: unknown };
@@ -56,15 +59,15 @@ export async function GET(req: Request) {
     all('orders', (a, b) => sb.from('bookings').select(`id, status, ${JOB_NAME_COLS}, tier, pro_id, starts_at, day_pref, address, notes, price_estimate, price_usual, price_whole, price_by, trip_fee, urgent_fee, quote_id, hours, created_at, done_at, client_confirmed_at, warranty_days, photos, photos_asked_at, photos_ok, photos_answered_at, pro_name, company_name`).eq('client_id', me.id).order('created_at').order('id').range(a, b)),
     all('job_addresses', (a, b) => sb.from('booking_address').select('booking_id, address, phone, updated_at, booking:bookings!inner(client_id)').eq('booking.client_id', me.id).order('booking_id').range(a, b)),
     all('quotes', (a, b) => sb.from('quotes').select('id, booking_id, title, lines, total, includes, notes, valid_until, status, decline_reason, created_at, decided_at').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
-    all('bills', (a, b) => sb.from('invoices').select('id, booking_id, number, status, items, subtotal, tax, total, issued_at, due_days, client_paid_at, client_paid_how, paid_at, voided_at, sent_as').eq('client_id', me.id).neq('status', 'draft').order('created_at').order('id').range(a, b)),
+    all('bills', (a, b) => sb.from('invoices').select('id, booking_id, number, status, items, subtotal, tax, total, notes, payment_instructions, issued_at, due_days, client_paid_at, client_paid_how, paid_at, voided_at, sent_as').eq('client_id', me.id).neq('status', 'draft').order('created_at').order('id').range(a, b)),
     all('chats', (a, b) => sb.from('conversations').select('id, client_id, peer_id, between_pros, booking_id, created_at, client_name, pro_name, company_name').or(`client_id.eq.${me.id},peer_id.eq.${me.id}${me.pro ? `,pro_id.eq.${me.id}` : ''}`).order('created_at').order('id').range(a, b)),
-    all('reviews', (a, b) => sb.from('reviews').select('id, booking_id, author_name, punctuality, workmanship, cleanliness, communication, pricing, overall, body, created_at').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
+    all('reviews', (a, b) => sb.from('reviews').select('id, booking_id, author_name, punctuality, workmanship, cleanliness, communication, pricing, overall, office_score, body, created_at').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
     all('jobs_before_novafides', (a, b) => sb.from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
     all('saved_pros', (a, b) => sb.from('pro_saves').select('pro_id, pro:pros(display_name, slug), status, created_at').eq('user_id', me.id).order('created_at').order('pro_id').range(a, b)),
     all('shared_lists', (a, b) => sb.from('pro_lists').select('token, created_at').eq('user_id', me.id).order('created_at').order('token').range(a, b)),
     all('reminders', (a, b) => sb.from('home_reminders').select('id, title, due, done_at, booking_id, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
     all('notifications', (a, b) => sb.from('notifications').select('id, body, link, created_at, read_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
-    all('problem_reports', (a, b) => sb.from('problems').select('id, booking_id, kind, body, status, answer, answered_at, resolution, created_at, resolved_at').eq('reporter_id', me.id).order('created_at').order('id').range(a, b)),
+    all('problem_reports', (a, b) => sb.from('problems').select(REPORT).eq('reporter_id', me.id).order('created_at').order('id').range(a, b)),
     all('questions', (a, b) => sb.from('questions').select('id, title, body, city, trade, photos, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
     all('comments', (a, b) => sb.from('post_comments').select('id, post_id, body, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
     all('saved_searches', (a, b) => sb.from('saved_searches').select('id, trade, city, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
@@ -89,6 +92,15 @@ export async function GET(req: Request) {
     all('parts_in_my_home', (a, b) => sb.from('job_parts').select('booking_id, name, brand, part_no, photo_url, created_at, booking:bookings!inner(client_id)').eq('booking.client_id', me.id).order('created_at').order('id').range(a, b)),
     all('photos_of_work_at_my_home', (a, b) => sb.from('pro_photos').select('booking_id, kind, url, public, client_hidden, created_at, booking:bookings!pro_photos_booking_id_fkey!inner(client_id)').eq('booking.client_id', me.id).order('created_at').order('id').range(a, b)),
   ]);
+  // what the other side reported about my orders (a report about behavior is read by the team alone), and how a cancelled order ended
+  const [aboutMine, steps] = await Promise.all([
+    all('problem_reports_about_my_orders', (a, b) => sb.from('problems').select(REPORT + ', booking:bookings!inner(client_id)').eq('booking.client_id', me.id).neq('reporter_id', me.id).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Page>),
+    all('orders', (a, b) => sb.from('booking_events').select('booking_id, type, payload, actor_role, created_at, booking:bookings!inner(client_id, status)').eq('booking.client_id', me.id).eq('booking.status', 'cancelled').in('type', ['status', 'expired']).order('created_at').order('id').range(a, b)),
+  ]);
+  const endOf = (o: { id: string; status: string }) => {
+    if (o.status !== 'cancelled') return {}; const ev = steps.filter((e: any) => e.booking_id === o.id), c = cancelStep(ev as any[]) as any, how = orderEnd(o.status, ev as any[]);
+    return { ended_at: (c ?? (how === 'expired' ? ev.filter((e: any) => e.type === 'expired').pop() : null))?.created_at ?? null, ended_by: c ? ({ client: 'you', technician: 'the pro', office: 'the office of the company' } as Record<string, string>)[c.actor_role] ?? 'NovaFides' : how === 'expired' ? 'nobody: it was not confirmed in time' : null };
+  };
   // the page of a company is its owner's; the company's jobs, bills and chats are the company's own
   const ownedIds = me.companies.filter((c) => c.role === 'owner').map((c) => c.id);
   const [companyPages, companyPhones, companyRefusals] = !ownedIds.length ? [[], [], []] : await Promise.all([
@@ -146,7 +158,7 @@ export async function GET(req: Request) {
   }
   // A request to a pro who set no price keeps the usual price of the area for the license rule (0090). Nobody named that
   // number, so it stands here as on the pages: no price, with a word why.
-  const orders = bookings.map(({ price_usual, price_whole, price_by, pro_id, quote_id, price_estimate, quote, photo, ...o }: any) => ({ job: jobName({ ...o, quote, photo }, 'en', '') || null, ...o, ...(price_usual && !quote_id && price_estimate != null
+  const orders = bookings.map(({ price_usual, price_whole, price_by, pro_id, quote_id, price_estimate, quote, photo, ...o }: any) => ({ job: jobName({ ...o, quote, photo }, 'en', '') || null, ...o, ...endOf(o), ...(price_usual && !quote_id && price_estimate != null
     ? { price_estimate: null, price_note: 'The pro had set no price for this job.' }
     : { price_estimate, ...unitOf({ ...o, price_usual, price_whole, price_by, pro_id, quote_id, price_estimate, photo }, 'Shown when you asked: it was the price of another technician.'), quote_id }) }));
   // Reports about a chat: only the team keeps their words, the one who reported reads what was decided.
@@ -170,7 +182,7 @@ export async function GET(req: Request) {
     likes, helpful_votes: [...helpReviews, ...helpAnswers, ...helpTips], trades_i_asked_for: trades, requests_to_an_office: officeAsks, teams: teams.map((x: any) => ({ role: x.role, since: x.created_at, company: x.company?.name ?? null })),
     ...(ownedIds.length ? { my_companies: companyPages.map(({ id, owner_id: _, ...c }: any) => ({ ...c, office_phone: companyPhones.find((x: any) => x.company_id === id)?.office_phone ?? null, refusals: companyRefusals.filter((x: any) => x.company_id === id).map(({ company_id: _c, ...x }: any) => x) })) } : {}),
     saved_pros: saves, shared_lists: lists, reminders, notifications: notes,
-    problem_reports: problems, questions, comments, neighbor_settings: neighbor[0] ?? null, questions_to_neighbors: asks, recommendations_to_neighbors: recs, saved_searches: searches, blocked_people: blocked, removed_records: removed,
+    problem_reports: problems, problem_reports_about_my_orders: aboutMine.map(({ booking: _, ...x }: any) => x), questions, comments, neighbor_settings: neighbor[0] ?? null, questions_to_neighbors: asks, recommendations_to_neighbors: recs, saved_searches: searches, blocked_people: blocked, removed_records: removed,
     ...(me.pro ? { as_a_pro: asPro, posts, answers, lounge_posts: lounge, lounge_replies: replies, friends, useful_pros: useful, job_invites: invites,
       personal_link: link?.data?.[0] ? `${SITE}/join/by/${link.data[0].code}` : null } : {}),
   };
@@ -194,7 +206,8 @@ export async function GET(req: Request) {
       own('busy_times', 'pro_busy', 'starts_at, ends_at', 'pro_id', 'id', 'starts_at'),
       own('photos', 'pro_photos', 'id, url, kind, booking_id, title, caption, service_id, price, city, done_month, duration, warranty, permit, materials, public, client_hidden, created_at', 'pro_id'),
     ]);
-    const [visits, quotesMade, bills, partsPut, got, replies, before, shown, passedOn] = await Promise.all([
+    const [reported, visits, quotesMade, bills, partsPut, got, replies, before, shown, passedOn] = await Promise.all([
+      all('problem_reports_about_my_visits', (a, b) => sb.from('problems').select(REPORT + ', booking:bookings!inner(pro_id)').eq('booking.pro_id', id).neq('reporter_id', id).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Page>),
       own('visits', 'bookings', `id, status, ${JOB_NAME_COLS}, starts_at, hours, price_estimate, price_usual, price_whole, price_by, trip_fee, urgent_fee, quote_id, warranty_days, created_at, on_way_at, started_at, done_at, client_confirmed_at, notes, client_name, company_name`, 'pro_id'),
       own('quotes_i_made', 'quotes', 'id, booking_id, conversation_id, title, lines, total, includes, notes, duration, hours, permit, pro_license, valid_until, version, replaces, status, decline_reason, created_at, decided_at', 'pro_id'),
       own('bills_i_made', 'invoices', 'id, booking_id, number, status, items, tax_rate, subtotal, tax, total, notes, extra, agreed, payment_instructions, cslb_no, issued_at, due_days, sent_as, reminders, reminded_at, auto_remind, client_paid_at, client_paid_how, paid_at, voided_at, created_at, client_name', 'pro_id'),
@@ -222,7 +235,7 @@ export async function GET(req: Request) {
       page: page[0] ? { ...pageRow, short_addresses: handles, phone_on_the_business_card: priv[0]?.card_phone ?? null, phone_for_my_clients: phone[0]?.phone ?? null, my_other_calendar: priv[0]?.busy_ics_url ?? null } : null,
       services: services.map(({ service, ...x }: any) => ({ name: service?.name ?? null, ...x })), own_services: jobs, working_hours: hours, busy_times: busy, photos,
       visits: visits.map(({ price_usual, price_whole, price_by, price_estimate, quote, photo, notes, ...v }: any) => ({ job: jobName({ ...v, quote, photo }, 'en', '') || null, ...v, price_estimate: price_usual && !v.quote_id ? null : price_estimate, ...unitOf({ ...v, price_usual, price_whole, price_by, pro_id: me!.id, price_estimate, photo }, 'Shown to the client when asking: it was the price of another technician.'), what_the_client_wrote: phoneOfNotes(notes).text || null })),
-      quotes_i_made: quotesMade, bills_i_made: bills.map(({ sent_as, ...x }: any) => ({ ...x, sent_as: sent_as && { ...sent_as, address: undefined } })), parts_i_put_in: partsPut,
+      problem_reports_about_my_visits: reported.map(({ booking: _, ...x }: any) => x), quotes_i_made: quotesMade, bills_i_made: bills.map(({ sent_as, ...x }: any) => ({ ...x, sent_as: sent_as && { ...sent_as, address: undefined } })), parts_i_put_in: partsPut,
       reviews_about_me: got, my_replies_to_reviews: replies, jobs_before_novafides_about_me: before, projects_clients_showed: shown, clients_i_passed_on: passedOn,
       my_notes_about_clients: await each(notesKept, async (x: any) => ({ client: await nameOf(x.client_id), note: x.note, updated_at: x.updated_at })), my_ratings_of_clients: ratings, my_ready_replies: snippets, my_tips: tips,
       recommendations: { i_recommend: recommend, recommend_me: recommended }, lounge_votes: votes, views_of_my_page: views, refusals: refused, plans,

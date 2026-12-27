@@ -136,6 +136,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       </div>);
   };
   const kind = await navKind(me); const client = kind !== 'pro';
+  const firm = kind === 'pro' && me.pro?.company_id ? me.companies.find((c) => c.id === me.pro!.company_id) ?? null : null; // (a technician: the office gives the visits)
   const hasBills = (invs ?? []).length > 0;
   const none = !reports.length && groups.every((g) => !g.list.length); // nothing at all, or only what was cancelled
   const homeJobs = rows.some((b) => b.client_id === me.id && b.status === 'done');
@@ -152,6 +153,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       {/* an empty list says what comes here for this person: a client's orders, a pro's requests, a company's jobs */}
       {none && page === 0 && !failed && (kind === 'company'
         ? <div className="card empty">{tr(rows.length ? 'No open jobs now. A client’s request to your company comes here and to the office.' : 'No jobs yet. A client’s request to your company comes here and to the office.')} <Link href="/business">{tr('Open the office')} →</Link></div>
+        : firm ? <div className="card empty">{tr(rows.length ? 'No open visits now.' : 'No visits yet.')} {tr('The office of {company} gives them to you, or a client asks for one on your page. You get a notification each time.', { company: firm.name })} <Link href={`/pro/${me.pro!.slug}`}>{tr('See your page')} →</Link></div>
         : kind === 'pro' ? <div className="card empty">{tr(rows.length ? 'No open requests now. A client sends one from your page: you confirm the time here.' : 'No requests yet. A client sends one from your page: you confirm the time here.')} <Link href={me.pro ? `/pro/${me.pro.slug}` : '/account'}>{tr('See your page')} →</Link></div>
         : <StartHere tr={tr} what={rows.length ? 'You have no open orders now. Start by finding a pro for your job.' : 'Your orders will appear here: each visit with its time, price, steps and bill. Start by finding a pro for your job.'} />)}
       {/* the other side wrote about a problem: my answer has a time (/rules), whatever became of the order */}

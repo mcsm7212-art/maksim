@@ -65,6 +65,7 @@ import { notesOff } from '@/lib/notes-off';
 import TeamBox from '@/app/admin/TeamBox';
 import { askedAfter, closedToMe, colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
 import { mayInvite } from '@/lib/job-invites';
+import Said from '@/app/friends/Said';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { iRecommend, myNeighborhood, neighborsOf, votesOf } from '@/lib/neighbors';
 import { friendStep } from '@/app/friends/actions';
@@ -244,10 +245,11 @@ export default async function ProPage({ params, searchParams }: Props) {
   // In the order of every list of pros on the site (a good reputation first, then the nearest); how many clients chose
   // each one is said on the card.
   const alsoPros = alsoMap.size ? inTurn((await listPros({ ids: [...alsoMap.keys()] })).filter((p) => lists.get(p.id) !== 'hidden'), loc.pt) : [];
-  const voted = new Set<string>();
+  const voted = new Set<string>(), wrote = new Set<string>(); // (reviews I found helpful, and the ones I wrote: nobody votes for the own one)
   if (me && pro.reviews.length) {
-    const hv = extra(await (await supabaseServer()).from('review_helpful').select('review_id').in('review_id', pro.reviews.map((r) => r.id)));
-    (hv ?? []).forEach((x: { review_id: string }) => voted.add(x.review_id));
+    const db = await supabaseServer(), [hv, own] = await Promise.all([db.from('review_helpful').select('review_id').in('review_id', pro.reviews.map((r) => r.id)), db.from('reviews').select('id').eq('pro_id', pro.id).eq('client_id', me.id)]);
+    (extra(hv) ?? []).forEach((x: { review_id: string }) => voted.add(x.review_id));
+    (extra(own) ?? []).forEach((x: { id: string }) => wrote.add(x.id));
   }
   const WHY: Record<string, string> = {
     competitor: 'Not counted in the rating: this author praises one pro and gives very low marks to others that everyone else rates well. A moderator is checking.',
@@ -263,7 +265,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         {r.text && <div>{r.text}</div>}
         {/* The job and the date share one row with "Helpful" (Part 8: a shorter card), before the pro's reply. */}
         <div className="rv-foot"><span className="mu xs">{jobWords(r.service, lang) || tr('Job by agreement')} · {dateLabel(r.date, lang)}{r.resolved && <span className="badge ok" style={{ marginLeft: 8 }}>{tr('Resolved with the pro')}</span>}</span>
-          <HelpfulButton reviewId={r.id} count={r.helpful ?? 0} voted={voted.has(r.id)} back={`/${pro.slug}`} disabled={me?.id === pro.id} /></div>
+          <HelpfulButton reviewId={r.id} count={r.helpful ?? 0} voted={voted.has(r.id)} back={`/${pro.slug}`} disabled={me?.id === pro.id || wrote.has(r.id)} /></div>
         {r.reply && <div className="reply" lang="en"><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{r.replyOffice ? tr('Reply from the office of {company}', { company: r.replyOffice }) : tr('Reply from {name}', { name: first })}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
       </div>
     );
@@ -406,7 +408,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             {pro.company
               ? <Link className="pco" style={{ ['--pl' as string]: longWord(line) }} href={`/company/${pro.company.slug}${selSvc ?? asked ? `?svc=${(selSvc ?? asked)!.id}` : ''}`}>{line.toUpperCase()}<b>.</b></Link>
               : <span className="pco" style={{ ['--pl' as string]: longWord(line, role) }}>{line.toUpperCase()}{role && <><br />{role.toUpperCase()}</>}<b>.</b></span>}
-            {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · San Francisco Bay Area</div>}
+            {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · {tr('San Francisco Bay Area')}</div>}
             {iBlocked && <p className="note sm blocked-top">🚫 {tr('You blocked this person.')} <a href="#block">{tr('Unblock')}</a></p>}
             {/* Laptop and tablet: the two main buttons on the first screen (a phone has them in the bar at the bottom). */}
             <div className="hero-cta">
@@ -552,8 +554,9 @@ export default async function ProPage({ params, searchParams }: Props) {
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <Link className="btn ghost sm" href={`/pro/${pro.slug}/card`}>{tr('QR code')}</Link>
         </div>
-        {say && <p className={say.ok ? 'okmsg sm' : 'err sm'} role="status" id="me-tools">{say.ok ? '✓ ' : ''}{tr(say.text)}{['friends', 'sent', 'already', 'accepted'].includes(sp.friend ?? '') ? <> <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></> : null}</p>}
-        {sp.helper === '1' && <p className="okmsg sm" role="status" id="me-tools">✓ {tr('Saved in your Pros I need. Find them any time in My pro friends → Pros I need.')}</p>}
+        {/* (brought into view: the buttons of a refusal stand far down the page, and it opens at its top) */}
+        {say && <p className="sm" id="me-tools"><Said ok={say.ok} text={tr(say.text)} drop="friend" />{['friends', 'sent', 'already', 'accepted'].includes(sp.friend ?? '') ? <> <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></> : null}</p>}
+        {sp.helper === '1' && <p className="sm" id="me-tools"><Said ok text={tr('Saved in your Pros I need. Find them any time in My pro friends → Pros I need.')} drop="helper" /></p>}
         {me && !isOwner && !pro.isDemo && <details className="send-pro" id="send">
           <summary className="btn ghost sm">📨 {tr('Send to a friend')}</summary>
           {targets.length

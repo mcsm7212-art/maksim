@@ -83,7 +83,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   if (admin) {
     const [open, who] = await Promise.all([sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name)').eq('what', what).eq('thing_id', id).eq('status', 'open').order('created_at'), people([t.authorId])]);
     const reports: ThingReport[] = ((read(open) ?? []) as any[]).map((r) => ({ id: r.id, kind: r.kind, words: r.body ?? '', name: shownName(r.reporter?.full_name, tr, '—'), at: r.created_at }));
-    return <Page h={tr(say.remove)}>{sp.done && <p className="note" role="status">{tr(DECIDED)}</p>}<Record /><ModerateThing what={what} id={id} reports={reports} back={`/report/${what}/${id}`} tr={tr} lang={lang} />
+    return <Page h={tr(say.remove)}>{sp.done && <p className="note" role="status">{tr(DECIDED)}</p>}<Record /><ModerateThing what={what} id={id} reports={reports} back={`/report/${what}/${id}`} nobody={who.get(t.authorId)?.gone} tr={tr} lang={lang} />
       <PersonTools p={who.get(t.authorId)} at="reports" tr={tr} /></Page>;
   }
   return (

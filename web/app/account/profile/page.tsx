@@ -69,7 +69,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
               <summary className="linkbtn xs">{tr('Leave the team…')}</summary>
               <Press action={leaveTeam} nav>
                 <input type="hidden" name="company" value={team.id} />
-                <p className="xs mu">{tr('Company jobs and office chats close for you right away. Your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.')}</p>
+                <p className="xs mu">{tr(team.role === 'technician' ? 'Company jobs close for you right away; your chat with the office stays open. Your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.' : 'Company jobs and office chats close for you right away. Your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.')}</p>
                 <button className="btn ghost sm">{tr('Leave the team')}</button>
               </Press>
             </details>

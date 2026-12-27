@@ -78,23 +78,24 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
         <li className="y">{tr('Email: confirmed')}</li>
         <li className={row.id_verified ? 'y' : 'w'}>{row.id_verified ? <>{tr('ID: checked')}{date(row.id_checked_at)}</>
           // the administrator compares the ID with the photo of the page: without one nothing can be marked, so it is the first step
-          : row.photo_url ? tr(row.id_changed_at ? 'ID: not checked now, because you changed your name or your photo after the check. NovaFides writes to you by email and says how to show it again.'
-            : 'ID: not checked yet. NovaFides writes to you by email and says how to show it.')
-            : <>{tr(row.id_changed_at ? 'ID: not checked now, because you changed your name or your photo after the check. First add your photo: the ID is compared with it. Then NovaFides writes to you by email and says how to show the ID again.'
-              : 'ID: not checked yet. First add your photo: the ID is compared with it. Then NovaFides writes to you by email and says how to show the ID.')} <Link href="/account/profile#photo">{tr('Add your photo')}</Link></>}</li>
+          : row.photo_url ? tr(row.id_changed_at ? 'ID: not checked now, because you changed your name or your photo after the check. NovaFides writes to you and says how to show it again.'
+            : 'ID: not checked yet. NovaFides writes to you and says how to show it.')
+            : <>{tr(row.id_changed_at ? 'ID: not checked now, because you changed your name or your photo after the check. First add your photo: the ID is compared with it. Then NovaFides writes to you and says how to show the ID again.'
+              : 'ID: not checked yet. First add your photo: the ID is compared with it. Then NovaFides writes to you and says how to show the ID.')} <Link href="/account/profile#photo">{tr('Add your photo')}</Link></>}</li>
         {showLicense && (lic === 'verified'
           ? <li className="y">{tr('CSLB license #{n}: checked', { n: row.license_no ?? '' })}{date(row.license_checked_at)}</li>
           : lic === 'pending'
             ? <li className="w">{tr('CSLB license #{n}: not checked yet. Next step: NovaFides looks it up on cslb.ca.gov; the name on the license must match your ID. Until then: jobs under $1,000 without a permit.', { n: row.license_no ?? '' })}</li>
             : <li className="n">{tr(lic === 'expired' ? 'CSLB license: expired. Until it is renewed: jobs under $1,000 total (labor and materials), with no permit, working alone.' : 'No CSLB license: you take jobs under $1,000 total (labor and materials), with no permit, working alone.')} <Link href="/account/profile#license">{tr(lic === 'expired' ? 'Renew' : 'Add a license number')}</Link></li>)}
         {seen ? <li className="y">{tr('Insurance')}: {tr(seen.seen)}{date(insurance!.insurance_checked_at)}</li>
-          : claims ? <li className="w">{tr('Insurance: you say you have it, clients do not see it yet. NovaFides writes to you by email and says how to show the paper.')}</li>
+          : claims ? <li className="w">{tr('Insurance: you say you have it, clients do not see it yet. NovaFides writes to you and says how to show the paper.')}</li>
             : !team && <li className="n">{tr('Insurance: not stated. If you carry liability insurance, tick it in your profile.')} <Link href="/account/profile">{tr('Edit profile')}</Link></li>}
       </ul>
       {/* (nobody can book a job that no license allows, nor a pro without a working day: then only what is open is said) */}
       {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr(minBars({ trade: row.trade, minJob: row.min_job, license: licenseOf(row).license }) || (days === 0 && row.accepting !== false) ? 'Already open to you: your page is in search with the label “New · not checked yet”.' : row.accepting === false
         ? 'Already open to you: your page is in search with the label “New · not checked yet”. New jobs are paused: turn them on at the top when you are ready.'
-        : 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
+        : licenseOf(row).license ? 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs and write to you.'
+          : 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
       {/* the one thing the pro can do while NovaFides checks: see the page clients see */}
       {pending && <Link className="sm" href={`/pro/${slug}`}>{tr('See your page as clients see it')} →</Link>}
     </div>}

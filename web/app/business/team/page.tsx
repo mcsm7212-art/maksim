@@ -51,7 +51,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
   const now = Date.now(); const np = pacificParts(new Date());
   const dayA = atPacific(np.y, np.m, np.d, 0), dayB = atPacific(np.y, np.m, np.d + 1, 0);
   // (read strictly, lib/read.ts: a team never looks empty because the database did not answer)
-  const [team, invites, staff, waiting, dayRows, priv, came] = await Promise.all([
+  const [team, invites, staff, waiting, dayRows, priv, came, firm] = await Promise.all([
     sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area, public_phone, ' + BARS_COLS).eq('company_id', co.id).order('display_name').then((r) => read<any[] | null>(r)),
     // unused links, the expired ones of the last 30 days too (marked, with a new link a tap away)
     sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at, created_by').eq('company_id', co.id).is('used_by', null)
@@ -63,7 +63,9 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
     sb.from('company_private').select('office_phone').eq('company_id', co.id).maybeSingle().then(read),
     // (a manager may have given no name: the owner knows them by the email the invite was for)
     owner ? sb.from('company_invites').select('used_by, email').eq('company_id', co.id).eq('role', 'manager').not('used_by', 'is', null).then(read) : [],
+    sb.from('companies').select('trade').eq('id', co.id).maybeSingle().then((r) => read<{ trade: string } | null>(r)),
   ]);
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1); // (words of an invite with no name before them)
   const day = ((dayRows ?? []) as any[]).filter((b) => dayNo(b, np.y, np.m, np.d) > 0);
   const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
   const nameOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, shownName(m.name, tr, 'Team member')]));
@@ -76,7 +78,8 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
       <summary className="linkbtn xs">{tr('Remove from team…')}</summary>
       <Press action={removeMember}>
         <input type="hidden" name="company" value={co.id} /><input type="hidden" name="member" value={id} /><input type="hidden" name="role" value={roleOf.get(id) ?? ''} />
-        <p className="xs mu">{tr(visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
+        <p className="xs mu">{tr(visits && (roleOf.get(id) ?? 'technician') === 'technician' ? 'Company jobs close to them right away; their chat with the office stays open. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
+          : visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
           : 'The office closes to them right away: jobs, schedule, office chats. Their own account stays.')}</p>
         <button className="btn ghost sm">{tr('Remove from team')}</button>
       </Press>
@@ -115,7 +118,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
         {(team ?? []).map((t) => { const today = day.filter((b) => b.pro_id === t.id); return (
           <div key={t.id} className="card bk team-card"><span>
             <b><Link href={`/pro/${t.slug}`}>{t.display_name}</Link></b> {roleOf.get(t.id) && roleOf.get(t.id) !== 'technician' && <span className="badge">{tr(roleOf.get(t.id) === 'owner' ? 'Owner' : 'Manager')}</span>}
-            {t.status !== 'verified' && <span className="badge p">{tr(t.status === 'suspended' ? 'Not approved: takes no visits' : 'Not checked yet')}</span>}
+            {t.status !== 'verified' && <span className="badge p">{tr(t.status === 'suspended' ? 'Closed by NovaFides: takes no visits' : 'Not checked yet')}</span>}
             <br /><span className="xs" style={{ color: online(t) ? 'var(--ok)' : undefined }}>{online(t) ? `● ${tr('online')}${t.online_area ? ` · ${t.online_area}` : ''}` : `○ ${tr('offline')}`}</span>
             <span className="mu xs"> · {today.length === 0 ? tr('no visits today') : today.length === 1 ? tr('1 visit today') : tr('{n} visits today', { n: today.length })}</span>
             {today.some((b) => b.status === 'on_the_way') && <span className="xs"> · 🚗 {tr('on the way')}</span>}
@@ -141,7 +144,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
         {!onTeam && <details className="card formcard me-too" id="me-too" open={sp.me === '1' || undefined}>
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('I also take visits')}</b> <span className="mu xs">{tr('for an owner or a manager who does the work too')}</span></summary>
           {!me.pro ? <p className="sm">{tr('First make your own pro page. After NovaFides has checked it, come back here.')} <Link href="/join/pro">{tr('Create your pro profile')}&nbsp;→</Link></p>
-            : me.pro.status !== 'verified' ? <p className="sm">{tr(me.pro.status === 'suspended' ? 'NovaFides did not approve your pro page. The reason and what to do stand in your account.' : 'NovaFides has not checked your pro page yet. After the check you can press the button here.')} <Link href="/account">{tr('My account')}&nbsp;→</Link></p>
+            : me.pro.status !== 'verified' ? <p className="sm">{tr(me.pro.status === 'suspended' ? 'NovaFides closed your pro page. The reason and what to do stand in your account.' : 'NovaFides has not checked your pro page yet. After the check you can press the button here.')} <Link href="/account">{tr('My account')}&nbsp;→</Link></p>
             : !teamOk ? <p className="sm">{tr(TEAM_WAITS)}</p>
             : <div style={{ marginTop: 10 }}><Press action={joinOwnTeam} className="list">
               <input type="hidden" name="company" value={co.id} /><input type="hidden" name="into" value="yes" />
@@ -189,8 +192,8 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
               </span>}
               {!i.gone && <code style={{ display: 'block', marginTop: 6, wordBreak: 'break-all' }} className="xs">{origin}/invite/{i.code}</code>}</span>
             <span className="chips">
-              {!i.gone && <InviteShare url={`${origin}/invite/${i.code}`} title={`${co.name} · NovaFides`} text={i.role === 'manager' ? tr('join the office of {company} on NovaFides: open the link and sign in with {email}.', { company: co.name, email: i.email ?? '' })
-                : `${i.pf.name ? `${i.pf.name.split(' ')[0]}, ` : ''}${tr('join {company} on NovaFides: open the link, sign in with your email and check your profile.', { company: co.name })}`} />}
+              {!i.gone && <InviteShare url={`${origin}/invite/${i.code}`} title={`${co.name} · NovaFides`} text={i.role === 'manager' ? cap(tr('join the office of {company} on NovaFides: open the link and sign in with {email}.', { company: co.name, email: i.email ?? '' }))
+                : ((words: string) => (i.pf.name ? `${i.pf.name.split(' ')[0]}, ${words}` : cap(words)))(tr('join {company} on NovaFides: open the link, sign in with your email and check your profile.', { company: co.name }))} />}
               <Press action={cancelInvite}><input type="hidden" name="code" value={i.code} /><button className="btn ghost sm">{tr(i.gone ? 'Remove' : 'Cancel the link')}</button></Press>
             </span>
           </div>))}
@@ -201,7 +204,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
             <input type="hidden" name="company" value={co.id} />
             <div className="row2">
               <label className="f">{tr('Name clients see')}<input className="inp" name="name" required minLength={3} maxLength={60} placeholder="Mike Reyes" /></label>
-              <label className="f">{tr('Trade')}<select className="inp" name="trade" defaultValue="plumbing">{TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}</select></label>
+              <label className="f">{tr('Trade')}<select className="inp" name="trade" defaultValue={TRADE_KEYS.find((k) => k === firm?.trade) ?? 'plumbing'}>{TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}</select></label>
             </div>
             <div className="row2">
               <label className="f">{tr('City or area')}<input className="inp" name="area" maxLength={60} placeholder="Redwood City" /></label>

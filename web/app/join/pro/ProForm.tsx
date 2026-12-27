@@ -289,7 +289,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
         <label className="f">{tt("Your experience")}<span className="fieldwrap"><textarea className="inp" name="experience" defaultValue={I?.experience} maxLength={2000} placeholder={tt('Where you worked, for how long, what jobs you have done most. E.g. 9 years as a plumber, 4 on my own. Water heaters, repipes, sewer lines.')} /><ClearBtn /></span><FieldNote err={textErr.experience} hidden={textNote.includes('experience')} /></label>
         <label className="f">{tt('Your skills, separated by commas (up to 12)')}<span className="fieldwrap"><input className="inp" name="skills" defaultValue={I?.skills} maxLength={300} placeholder={tt('Tankless water heaters, Repipes, Leak detection')} /><ClearBtn /></span><FieldNote err={textErr.skills} hidden={textNote.includes('skills')} /></label>
         {I?.insuranceSeen ? <span className="sm">✓ {I.insuranceSeen} <span className="mu xs">{tt('If it ended or changed, write to support@novafides.pro.')}</span></span>
-          : <label className="chk" style={{ alignItems: 'flex-start' }}><input type="checkbox" name="insured" defaultChecked={I?.insured} /> <span>{tt("I carry liability insurance")}<br /><span className="mu xs">{tt('Clients see it after NovaFides has seen the paper: we write to you by email and say how to show it.')}</span></span></label>}
+          : <label className="chk" style={{ alignItems: 'flex-start' }}><input type="checkbox" name="insured" defaultChecked={I?.insured} /> <span>{tt("I carry liability insurance")}<br /><span className="mu xs">{tt('Clients see it after NovaFides has seen the paper: we write to you and say how to show it.')}</span></span></label>}
       </div>
       <div className="card formcard" data-step={tt('Service area on the map')} style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt('Service area on the map')}</h2>
@@ -382,7 +382,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
         if (mirrorFig.current) await mirrorFig.current();
         setFlipBusy(false); setTimeout(openPreview, 50);
       }} />}
-      {!edit && <span className="mu xs">{tt(licWait ? 'Clients see your page right away, marked “New · not checked yet”, until we check your ID and your license with CSLB. We write to you by email and say how to show your ID. One person, one profile.' : 'Clients see your page right away, marked “New · not checked yet”, until we check your ID. We write to you by email and say how to show it. One person, one profile.')}</span>}
+      {!edit && <span className="mu xs">{tt(licWait ? 'Clients see your page right away, marked “New · not checked yet”, until we check your ID and your license with CSLB. We write to you and say how to show your ID. One person, one profile.' : 'Clients see your page right away, marked “New · not checked yet”, until we check your ID. We write to you and say how to show it. One person, one profile.')}</span>}
     </form>
   );
 }

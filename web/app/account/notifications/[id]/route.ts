@@ -11,7 +11,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!isLive() || !/^\d{1,18}$/.test(id)) return NextResponse.redirect(back, 303);
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.redirect(new URL(`/login?next=/account/notifications`, req.url), 303);
+  if (!user) return NextResponse.redirect(new URL(`/login?next=/account/notifications/${id}`, req.url), 303);
   const { data: n, error } = await sb.from('notifications').select('id, link, read_at').eq('id', id).eq('user_id', user.id).maybeSingle();
   // the note is gone (a newer one of its kind took its place), or its page is: the list says so (not of a note that was not read)
   if (!error) back.searchParams.set('gone', '1');

@@ -87,7 +87,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const prof = read<{ email_notify: boolean | null; phone: string | null } | null>(await sb.from('profiles').select('email_notify, phone').eq('id', me.id).maybeSingle());
   const emailOn = prof?.email_notify ?? true;
   // One account, two sides (audit p9): which one the bottom bar and menu lead with. A pro finds it at the end of Today.
-  const work = workKind(me), hiring = (await navKind(me)) === 'client';
+  const work = workKind(me), nav = await navKind(me), hiring = nav === 'client';
   const modeSwitch = (() => {
     if (!work) return null;
     return (
@@ -138,7 +138,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {/* the profile is a short hub: each place in one tap, with what waits there */}
       <h2 className="h3">{tr('My account')}</h2>
       <nav className="hub" aria-label={tr('My account')}>
-        <HubLink href="/orders" icon="📋" title={tr('Orders')} hot={(act ?? 0) > 0}
+        <HubLink href="/orders" icon="📋" title={tr(nav === 'pro' ? 'Requests' : 'Orders')} hot={(act ?? 0) > 0}
           note={(act ?? 0) > 0 ? nForm(act ?? 0, lang, FORMS.waitYou) : tr('Your visits: time, price, steps')} />
         <HubLink href="/account/bills" icon="🧾" title={tr('My bills')} hot={(toPay ?? 0) > 0}
           note={(toPay ?? 0) > 0 ? tr('{n} to pay', { n: toPay ?? 0 }) : tr('What is due and what is paid')} />

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import AutoRefresh from '@/components/AutoRefresh';
 import { getMe } from '@/lib/auth';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, makeT, nForm } from '@/lib/i18n-core';
@@ -70,6 +71,7 @@ export default async function InvoicesPage() {
   const of = (n: number, total: number | null) => (total != null && total > n ? <p className="mu xs">{tr('Showing {n} of {total}.', { n, total })}</p> : null);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
+      <AutoRefresh seconds={0} calm />
       <div className="eyebrow"><Link href="/account">{tr('Today')}</Link> · {tr('My invoices')}</div>
       <div className="inv-head"><h1 style={{ margin: 0 }}>{tr('My invoices')}</h1><MoneyToggle hidden={hide} tr={tr} /></div>
       <p className="mu sm">{tr('Your own records: NovaFides takes no payments. Mark an invoice paid when the money arrives.')}</p>

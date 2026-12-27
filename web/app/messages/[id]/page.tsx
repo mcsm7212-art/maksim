@@ -153,7 +153,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const quotes = quoteViews(qs ?? [], id, [], msgs ?? []); const spx = await searchParams;
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
   if (iAmPro && !shut) {
-    const pr = read(await sb.from('pros').select('trade').eq('id', me.id).maybeSingle());
+    const pr = read(await sb.from('pros').select('trade, license_status').eq('id', me.id).maybeSingle());
     const open = read<any[] | null>(await sb.from('bookings').select(`id, pro_id, starts_at, status, hours, trip_fee, urgent_fee, quote_id, price_estimate, price_usual, price_whole, price_by, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at'));
     // The license the database checks for a quote (0078): a new job, the pro's own or current company's license for this
     // trade; a change quote, the license that covers that job (a job of a team the pro left keeps that team's license).
@@ -167,7 +167,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     prices = Object.fromEntries((myPrices ?? []).filter((x) => x.price != null).map((x) => [x.service_id, Number(x.price)]));
     // the key of the send that made each of my quotes: the form knows the quote of its own send by it (Codex Part 6 review 33)
     const keyOf = new Map(((qs ?? []) as any[]).filter((q) => q.pro_id === me.id && q.submit_key).map((q) => [q.id as string, q.submit_key as string]));
-    quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at, key: keyOf.get(q.id) ?? null }))} licensed={licensed} job={typeof spx.job === 'string' ? spx.job : undefined}
+    quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at, key: keyOf.get(q.id) ?? null }))} licensed={licensed} checking={pr?.license_status === 'pending'} job={typeof spx.job === 'string' ? spx.job : undefined}
       openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null, hours: q.hours ?? null, duration: q.duration ?? null, validUntil: q.validUntil ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null, unit: perPiece(s) ? priceUnit(s) : null }))}
       jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), fee: Number(b.trip_fee) || null, urgent: Number(b.urgent_fee) || null, svc: b.service_id, price: proPrice(b), unit: priceFrom(b) ? ownUnit(b) ?? '' : null, name: jobName(b, 'en', ''), hours: b.hours, now: quotes.filter((q) => q.bookingId === b.id && (q.status === 'sent' || q.status === 'accepted')).pop() ?? null, label: `${jobName(b, lang, tr('Job'))}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }

@@ -257,7 +257,7 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
   const [to, label, head] = step[j.status] ?? ['', '', '']; const first = (name: string | null | undefined) => firstShown(name, tr);
   // before "Start work" on a job without an accepted quote, and "Job done" while a quote has no answer, the pro is asked once, as on the job's page
   const own = askedPrice(j), unit = ownUnit(j);
-  const ask = stepAsk(to, j, j.waits, own != null ? `${usdShort(own)}${unit ? ` ${tr(unit)}` : ''}` : null, tr);
+  const ask = stepAsk(to, j, j.waits, own != null ? `${usdShort(own)}${unit ? ` ${tr(unit)}` : ''}` : null, tr, Number(j.urgent_fee) > 0 ? `+${usdShort(Number(j.urgent_fee))}` : null);
   const started = j.status === 'in_progress' && !j.day && j.starts_at && new Date(j.starts_at).getTime() < Date.now() - 864e5;
   return (
     <section className={`card now-job s-${j.status}`} aria-labelledby="now-h">

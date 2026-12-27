@@ -70,11 +70,14 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     const first = await made(); if (first) return { no: first };
     if (first === undefined || !refused(error.code)) return { no: { error: LOST } };
     // "That time was just taken" by the client's own visit (another tab, or a send whose answer never came): that one is named.
-    if (row.pro_id && t && TAKEN.test(error.message)) {
-      const { data: own } = await sb.from('bookings').select('id, starts_at, hours').eq('client_id', me.id).eq('pro_id', String(row.pro_id)).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).not('starts_at', 'is', null);
-      const at = Date.parse(t), there = (own ?? []).find((b) => Date.parse(b.starts_at) < at + USUAL_LENGTH * 36e5 && visitEndMs(b.starts_at, b.hours) > at); if (there) return { no: { yours: there.id } };
-    }
+    const there = row.pro_id && t && TAKEN.test(error.message) ? await mineThen(String(row.pro_id)) : null; if (there) return { no: { yours: there } };
     return { no: { error: nice(error.message, Boolean(row.company_id)), ...(error.message.includes('service off') ? { gone: true as const } : {}) } };
+  };
+  /** The client's own visit with this pro that stands over the chosen hour. */
+  const mineThen = async (pro: string): Promise<string | null> => {
+    if (!t) return null; const at = Date.parse(t);
+    const { data: own } = await sb.from('bookings').select('id, starts_at, hours').eq('client_id', me.id).eq('pro_id', pro).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).not('starts_at', 'is', null);
+    return (own ?? []).find((b) => Date.parse(b.starts_at) < at + USUAL_LENGTH * 36e5 && visitEndMs(b.starts_at, b.hours) > at)?.id ?? null;
   };
   /** The request an earlier press of this very form has made: its page opens; `off` when it was called off; null: there is none; undefined: the
    *  database did not say. */
@@ -151,7 +154,8 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     const day = (x: string | number) => { const p = pacificParts(new Date(x)); return `${p.y}-${p.m}-${p.d}`; }, said = costsRead(get('costs'));
     const rise = said ? dearer(said, { job: get('svc'), t, price: named, per, fee: pro.trip_fee == null ? null : Number(pro.trip_fee), least: Number(pro.min_job ?? 0) || null,
       today: pro.urgent_ok && Number(pro.urgent_fee) > 0 && Date.parse(pro.online_until ?? '') > Date.now() && t && day(t) === day(Date.now()) ? Number(pro.urgent_fee) : null }) : [];
-    const again = await twice('pro_id', pro.id);
+    const again = await twice('pro_id', pro.id), there = again ? await mineThen(pro.id) : null;
+    if (there) return instead({ yours: there }); // (at that very hour: "if you want one more visit" would ask for a time that is taken)
     if (moved || rise.length || again) return instead({ ...(moved ? { office: team?.name ?? '' } : {}), ...(rise.length ? { dearer: rise } : {}), ...(again ? { twice: again } : {}) });
     const { id, no } = await save({ own_job: own?.name ?? null, pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) });
     // the calendar of the page is read again, so a time somebody took meanwhile is no longer offered (not while the database is

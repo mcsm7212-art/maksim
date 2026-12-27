@@ -24,12 +24,15 @@ export async function replyToReview(_p: ReplyState, f: FormData): Promise<ReplyS
   if (ai && !ai.ok) return { error: ai.suggestion || 'Please make the reply calmer before posting.' };
   const { error } = await sb.from('review_replies').insert({ review_id: s(f, 'review'), author_id: me.id, body });
   if (error && dealError(error.message)) return { error: dealError(error.message)! };
+  const ALREADY = 'You already replied to this review.', { data: found } = error?.code === '23505' ? await sb.from('review_replies').select('review_id').eq('review_id', s(f, 'review')).eq('author_id', me.id) : { data: null };
   // (23505: one reply to a review. These very words stand there: the first press has done its work)
-  const no = error?.code === '23505' ? await standing(sb.from('review_replies').select('body, at:created_at').eq('review_id', s(f, 'review')).eq('author_id', me.id).maybeSingle(), (r) => r.body === body, f, 'You already replied to this review.')
+  const no = error?.code === '23505' ? await standing(sb.from('review_replies').select('body, at:created_at').eq('review_id', s(f, 'review')).eq('author_id', me.id).maybeSingle(), (r) => r.body === body, f, ALREADY)
     : error ? (error.message.startsWith('cool-off') ? 'Take a breath: you can reply 1 hour after a low rating.' : failed(error, 'Could not post the reply. Try again.')) : undefined;
-  if (no && no !== WENT_FIRST) return { error: no };
+  // The technician and the office answer the same reviews: the one reply there may be the other's. The page then shows it.
+  const other = no === ALREADY && found?.length === 0;
+  if (no && no !== WENT_FIRST && !other) return { error: no };
   revalidatePath('/account/reviews'); revalidatePath('/business');
-  return no ? { error: no } : { ok: 'Reply posted.' };
+  return other ? { error: 'This review has a reply already: your office or your technician was first. It stands on the page now.' } : no ? { error: no } : { ok: 'Reply posted.' };
 }
 
 export async function reportReview(_p: ReplyState, f: FormData): Promise<ReplyState> {

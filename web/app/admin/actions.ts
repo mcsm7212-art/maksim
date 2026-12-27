@@ -1,18 +1,20 @@
 'use server';
 import { resolveProblem } from '@/app/orders/actions';
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
 import { formText } from '@/lib/form-words';
 import { INSURANCE } from '@/lib/insurance';
 import { LOST, LOST_PRESS, refused } from '@/lib/lost';
+import { howMany } from '@/lib/more';
 import { dropLeftOver } from '@/lib/photo-place';
 import { extra, read } from '@/lib/read';
 import { safePath } from '@/lib/safe-path';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { supabaseServer } from '@/lib/supabase/server';
-import { isQueue, twinsOf, type Did, type Queue } from './data';
+import { isQueue, QUEUE_KEYS, type Did, type Queue } from './data';
 
 type S = { error?: string; ok?: string } | undefined;
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
@@ -36,10 +38,12 @@ const GONE = { error: 'This page is not on the site any more.' };
 const CLOSED = { error: 'This account is closed: there is nobody to write to.' };
 
 /** After a decision: the page as it is now, with a line about what was done under the heading of its queue (didSay). `t` makes every
- *  answer a new one: the same words a second time come into view again. */
-function done(did: Did, at: Queue, more: Record<string, string | number | undefined> = {}): never {
+ *  answer a new one: the same words a second time come into view again. The lists keep the length they had there ("Show more"). */
+async function done(did: Did, at: Queue, more: Record<string, string | number | undefined> = {}): Promise<never> {
   revalidatePath('/admin');
   const q = new URLSearchParams({ did, at, t: Date.now().toString(36) }); for (const [k, v] of Object.entries(more)) if (v) q.set(k, String(v));
+  const page = (await headers()).get('referer') ?? '', was = URL.canParse(page) ? new URL(page) : null;
+  if (was?.pathname === '/admin') for (const k of [...QUEUE_KEYS, 'removed', 'journal']) if (was.searchParams.get(k)) q.set(k, String(howMany(was.searchParams.get(k))));
   redirect(`/admin?${q}#${at}`);
 }
 /** The queue the form stands in (a pro can wait among the new ones or among the ones that were refused). */
@@ -53,16 +57,10 @@ const licenseMoved = async (sb: Sb, id: string, lic: string) => {
   return done(p?.status === 'verified' && p.license_status === 'pending' && p.license_no !== lic ? 'changed' : 'before', 'licenses', { who: id });
 };
 
-/** Two checked pages have one license number only when the administrator read it on the card (`twins`: the pages it named, twinsOf): one
- *  that got the number since then, in another window, is named on the card first. */
-async function unseenTwin(sb: Sb, f: FormData, kind: 'pro' | 'company'): Promise<S> {
-  const id = s(f, 'id'), seen = s(f, 'twins').split(' '); let news = false;
-  try {
-    const company = kind === 'pro' ? read(await sb.from('pros').select('company_id').eq('id', id).maybeSingle())?.company_id as string | null : null;
-    news = Boolean((await twinsOf([{ kind, id, no: s(f, 'lic'), company }])).get(id)?.some((x) => !seen.includes(x.id)));
-  } catch { return NOT_SAVED; }
-  if (news) { revalidatePath('/admin'); return { error: 'Another checked page got this license number after you opened this one, so nothing was confirmed. The card names that page now: look at it, then press the button again.' }; }
-}
+/** Two checked pages have one license number only when the administrator read it on the card (`twins`: the pages it named, twinsOf). The
+ *  database looks again while it holds the number (license_taken, 0112): one that got it since then, in another window, is named on the card first. */
+const seenTwins = (f: FormData) => s(f, 'twins').split(' ').filter(Boolean);
+const anotherTwin = (): S => { revalidatePath('/admin'); return { error: 'Another checked page got this license number after you opened this one, so nothing was confirmed. The card names that page now: look at it, then press the button again.' }; };
 
 // Only a number of 5 to 8 digits is a CSLB license (the database counts no other): such a number is not confirmed.
 const NOT_CSLB = { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.' };
@@ -71,9 +69,9 @@ const NOT_CSLB = { error: 'This is not a CSLB license number (it has 5 to 8 digi
 async function answerLicense(f: FormData, ok: boolean): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic');
   if (ok && !cslbNo(lic)) return NOT_CSLB;
-  const twin = ok ? await unseenTwin(sb, f, 'pro') : undefined; if (twin) return twin;
-  const { data, error } = await sb.rpc('license_answer', { who: id, num: lic, ok, nm: s(f, 'name') || null });
+  const { data, error } = await sb.rpc('license_answer', { who: id, num: lic, ok, nm: s(f, 'name') || null, twins: seenTwins(f) });
   if (error) return notSaved(error, f); if (!data) return licenseMoved(sb, id, lic);
+  if (data.said === 'twin') return anotherTwin();
   if (data.said === 'renamed') return done('renamed', 'licenses', { who: id }); // the number was compared with the name on the card
   // ('covered': the license of their company counts, no job is closed; `c`, `h`: the visits that cannot start now and the invites that are closed)
   return done(ok ? 'confirmed' : data.said === 'covered' ? 'covered' : 'not-found', 'licenses', { who: id, c: data.clients, h: data.helpers });
@@ -123,8 +121,9 @@ const NO_PHOTO = { error: 'There is no photo on the page, so there is nothing to
  *  the heading says what is new. */
 async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_ok?: boolean; id_ok?: boolean; ins?: string | null; nm?: string; face?: string } = {}): Promise<S> {
   const id = s(f, 'id'), at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
-  const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), ...stood(f), ...saw, card: s(f, 'card') || null });
+  const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), ...stood(f), ...saw, card: s(f, 'card') || null, twins: seenTwins(f) });
   if (error) return error.message.includes('not found') ? GONE : error.message.includes('no photo') ? NO_PHOTO : notSaved(error, f);
+  if (data === 'twin') return anotherTwin();
   // (a company that asks again waits among the new ones)
   return done(data === 'approved' && kind === 'company' ? 'approved-co' : data as Did, data === 'asked' && kind === 'company' ? 'companies' : at, { kind, who: id });
 }
@@ -132,7 +131,6 @@ async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_
 export async function approvePro(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const lic = s(f, 'lic'), licOk = Boolean(lic) && Boolean(f.get('license_ok'));
   if (licOk && !cslbNo(lic)) return NOT_CSLB;
-  const twin = licOk ? await unseenTwin(sb, f, 'pro') : undefined; if (twin) return twin;
   // The kind of insurance the admin saw goes with "Insurance seen": the page names it (California), so insurance is not
   // confirmed without one.
   const kind = s(f, 'insurance_kind'), insured = Boolean(f.get('insured_ok'));
@@ -145,7 +143,7 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
   // Only a number of 5 to 8 digits is a CSLB license (the database counts no other), so a company without one is not
   // approved (the database refuses a checked company without it too).
   if (!cslbNo(s(f, 'lic'))) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.' };
-  return await unseenTwin(sb, f, 'company') ?? approve(sb, f, 'company', { nm: s(f, 'name') });
+  return approve(sb, f, 'company', { nm: s(f, 'name') });
 }
 /** "Do not approve", "Refuse again" and "Stop this page", for a pro and for a company: one step of the database (refuse_check, 0112)
  *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. It is
@@ -238,7 +236,7 @@ export async function decideReport(_p: S, f: FormData): Promise<S> {
     if (error?.message.includes('changed since')) return rewritten(f);
     if (error) return notSaved(error, f); if (!data) return done('before', 'review-reports');
   } else return { error: 'Press one of the two buttons.' };
-  return done(what === 'hide' ? 'hidden' : 'kept', 'review-reports');
+  return done(what !== 'hide' ? 'kept' : await criticGone(sb, f) ? 'hidden-gone' : 'hidden', 'review-reports');
 }
 /** Suspicious-pattern queue: count in full, keep the reduced weight, or hide (only when a rule is broken).
  *  A decision that was not saved says so (Codex Part 6 review 14). */
@@ -253,7 +251,7 @@ export async function decideFlagged(_p: S, f: FormData): Promise<S> {
     if (no) return notSaved(no, f); if (!data) return done('before', 'patterns');
   }
   else return { error: 'Press one of the buttons.' };
-  return done(what === 'hide' ? 'hidden-own' : what === 'count' ? 'counted' : 'reduced', 'patterns');
+  return done(what === 'hide' ? await criticGone(sb, f) ? 'hidden-own-gone' : 'hidden-own' : what === 'count' ? 'counted' : 'reduced', 'patterns');
 }
 
 /** Close a report from a chat with the answer its reporter reads (database: close_chat_report, 0103). */
@@ -261,7 +259,7 @@ export async function closeChatReport(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
   const { error } = await sb.rpc('close_chat_report', { r_id: Number(s(f, 'id')), words: words(f) });
   if (error) return error.message.includes('closed already') ? done('before', 'reports') : error.message.includes('say what') ? { error: 'Write your answer in a few words.' } : notSaved(error, f);
-  return done('chat', 'reports');
+  return done(await isGone(sb, extra(await sb.from('user_reports').select('reporter_id').eq('id', Number(s(f, 'id'))).maybeSingle())?.reporter_id) ? 'chat-gone' : 'chat', 'reports');
 }
 /** The answer to a problem on an order: sent by the action of the orders, then said on this page. */
 export async function answerProblem(p: S, f: FormData): Promise<S> {
@@ -277,11 +275,12 @@ export async function answerProblem(p: S, f: FormData): Promise<S> {
 
 const thingError = ({ message: m, code }: { message: string; code?: string }, f: FormData) => m.includes('pick a reason') ? 'Pick a reason.' : m.includes('say why') ? 'Write in a few words why.' : m.includes('removed already') ? 'It is removed already.'
   : m.includes('another answer') ? 'This pro has written another answer to the same question since then. One question takes one answer from a pro.' : m.includes('writer gone') ? 'The writer’s account is closed, so it cannot be put back: nobody would answer for it.' : m.includes('recommended again') ? 'This neighbor has recommended the same pro under the same question since then. One is enough.' : m.includes('not found') ? 'It is not on the site any more.' : notSaved({ code }, f).error;
-/** Whether the writer of a removed record has closed the account since: nobody is there to read a note about it, and the line does not say so. */
-const writerGone = async (sb: Sb, id: unknown): Promise<boolean> => {
-  const who = extra(await sb.from('removed_things').select('author_id').eq('id', String(id)).maybeSingle())?.author_id as string | undefined;
-  return Boolean(who && (extra(await sb.rpc('closed_people', { ids: [who] })) as string[] | null)?.length);
-};
+/** Whether this person has closed the account: nobody is there to read a note, and no line says that one went out. */
+const isGone = async (sb: Sb, who: string | null | undefined): Promise<boolean> => Boolean(who && (extra(await sb.rpc('closed_people', { ids: [who] })) as string[] | null)?.length);
+/** The same for the writer of a removed record. */
+const writerGone = async (sb: Sb, id: unknown): Promise<boolean> => isGone(sb, extra(await sb.from('removed_things').select('author_id').eq('id', String(id)).maybeSingle())?.author_id);
+/** …and of a review. */
+const criticGone = async (sb: Sb, f: FormData): Promise<boolean> => isGone(sb, extra(await sb.from('reviews').select('client_id').eq('id', s(f, 'review')).maybeSingle())?.client_id);
 /** The pages that show records people write. */
 const refreshOpen = () => { for (const x of ['/admin', '/feed', '/questions', '/lounge', '/neighbors']) revalidatePath(x, x === '/admin' ? undefined : 'layout'); };
 
@@ -291,7 +290,7 @@ const REPORTED = 'Somebody else has reported it since you opened this page, and 
 const REPORTED_KEPT = 'Somebody else has reported it since you opened this page, and the new report stands above now. Read it, then press the button again: your words are still here.';
 /** Nothing was changed: none of the reports is open any more (decided in another window, one way or the other), or there is a new one: it is
  *  read first (the card is drawn again, and what was typed stays). */
-const reportsMoved = (f: FormData, why: string): S => {
+const reportsMoved = async (f: FormData, why: string): Promise<S> => {
   const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
   if (why.includes('decided meanwhile')) { if (back) redirect(`${back}?done=before`); return done('before', 'reports'); }
   if (why.includes('reported again')) { revalidatePath(back || '/admin'); return { error: words(f) ? REPORTED_KEPT : REPORTED }; }
@@ -302,7 +301,7 @@ const reportsMoved = (f: FormData, why: string): S => {
 export async function removeThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
   const { data: id, error } = await sb.rpc('remove_thing', { w: s(f, 'what'), i: s(f, 'id'), why: s(f, 'why') || null, words: words(f), seen: reportsOf(f) });
-  if (error) return reportsMoved(f, error.message) ?? { error: thingError(error, f) };
+  if (error) return (await reportsMoved(f, error.message)) ?? { error: thingError(error, f) };
   refreshOpen(); const did = await writerGone(sb, id) ? 'removed-gone' : 'removed';
   // (what a closed account had left waits for this decision; the page of the administrator does the same)
   if (s(f, 'back')) { await dropLeftOver(); redirect(`${safePath(s(f, 'back'), '/admin')}?done=${did}`); }
@@ -312,7 +311,7 @@ export async function removeThing(_p: S, f: FormData): Promise<S> {
 export async function keepThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
   const { error } = await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f), seen: reportsOf(f) });
-  if (error) return reportsMoved(f, error.message) ?? notSaved(error, f);
+  if (error) return (await reportsMoved(f, error.message)) ?? notSaved(error, f);
   if (back) { await dropLeftOver(); revalidatePath('/admin'); redirect(`${back}?done=kept`); }
   return done(s(f, 'gone') ? 'gone' : 'stays', 'reports');
 }

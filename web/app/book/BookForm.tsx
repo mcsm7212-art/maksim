@@ -374,7 +374,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const urgent = mode === 'book' && summary.urgent && (at ? summary.urgent.slots.includes(at) : summary.urgent.slots.length > 0) ? summary.urgent.fee : null;
   // What this page names as the cost right now: when the pro has raised it since, the site says so before anything is sent.
   const costs: Costs | null = mode === 'book' && summary.costs ? { job: v.svc ?? summary.svc ?? '', t: at, price: svc?.price ?? null, per: svc?.unit ?? '', ...summary.costs, today: at && urgent ? summary.urgent!.sum : null } : null;
-  const money = (n: number | null, k: Rise['k']) => (n == null ? t(k === 'price' ? 'comes in the quote' : k === 'fee' ? 'not set' : 'none') : `${k === 'today' ? '+' : ''}$${n.toLocaleString('en-US')}`);
+  const money = (n: number | null, k: Rise['k']) => (n == null ? t(k === 'price' ? 'comes in the quote' : k === 'today' ? 'none' : 'not set') : `${k === 'today' ? '+' : ''}$${n.toLocaleString('en-US')}`);
   /** What a price is for ("per hour"), when the old and the new one are not both for the whole job. */
   const forWhat = (n: number | null, i: 0 | 1, per: Rise['per']) => (n == null || !per ? '' : ` ${t(per[i] || 'for the whole job')}`);
   const sameJob = asked.current === (v.svc ?? summary.svc ?? ''), dear = sameJob && state?.dearer, twice = sameJob && state?.twice, office = state?.office;

@@ -386,7 +386,7 @@ function advanceAsk(text: string, total: number): { amount: number | null } | nu
 }
 /** Pro writes a quote right in the chat: lines (labor, materials, trip, urgency, discount), what is included, how long it is valid. */
 /** `job`: the open job the pro came from (the button on its order page). */
-export default function QuoteForm({ conv, me, recent = [], services, jobs, job, licensed = true, openQuotes = [] }: { conv: string; me: string; recent?: Recent[]; services: Opt[]; jobs: Job[]; job?: string; licensed?: boolean; openQuotes?: OpenQuote[] }) {
+export default function QuoteForm({ conv, me, recent = [], services, jobs, job, licensed = true, checking = false, openQuotes = [] }: { conv: string; me: string; recent?: Recent[]; services: Opt[]; jobs: Job[]; job?: string; licensed?: boolean; /** the pro's license number is still being checked */ checking?: boolean; openQuotes?: OpenQuote[] }) {
   const t = useT(); const lang = useLang();
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<Line[]>(FRESH);
@@ -499,7 +499,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       if (!open || empty) dropDraft();
       else {
         // the mark of a send goes on only for this page's own send on its way (or the restored one it still waits for)
-        const was = JSON.parse(unsent.getItem(key) || 'null') as QDraft | null;
+        let was: QDraft | null = null; try { was = JSON.parse(unsent.getItem(key) || 'null') as QDraft | null; } catch { /* storage off: said when the words are written down below */ }
         // (also when the form is back to just what a send of the last 2 minutes from any tab sent (the shared list) and its
         // quote is not in the chat yet: the draft is that send's again, so it goes when the quote comes in or when the pro
         // comes back to the chat, also after this tab was closed (Codex Part 6 review 39))
@@ -547,8 +547,8 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
     }
   }, [recent, key]);
   const forget = () => { try { dropDraft(); } catch { /* storage off */ } };
-  const [went, setWent] = useState(''); // the job whose quote has just gone out: nothing is missing for it now
-  const sent = () => { forget(); setWent(ex.booking || job || ''); setTitle(''); setLines(FRESH); setEx(NONE); setSwap(''); setBase(null); };
+  const [went, setWent] = useState<string[]>([]); // the jobs whose quotes have gone out from this page: nothing is missing for them now
+  const sent = () => { forget(); setWent((w) => [...w, ex.booking || job || '']); setTitle(''); setLines(FRESH); setEx(NONE); setSwap(''); setBase(null); };
   // Sending: mark the draft, and forget it as soon as the server says the quote went out, even if the pro already left the
   // chat (this keeps running; the form's own success step would not run then). Each send has its own mark, and its key is
   // kept with the quote in the database. The same quote sent again while its first send may still be on its way goes with
@@ -731,8 +731,8 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   if (!open) return <button type="button" className="btn ghost sm" onClick={start}>🧾 {t('Send a quote')}</button>;
   // A half-written quote comes back with the job it was begun for. The pro who came from another order is told so, or its price
   // would go to the first one.
-  const came = jobs.find((j) => j.id === job && j.id !== ex.booking && j.id !== went);
-  const due = came || ex.booking || lostJob ? undefined : jobs.find((j) => !j.agreed && !j.now && j.id !== went); // (one whose quote waits for the client's answer needs no other)
+  const came = jobs.find((j) => j.id === job && j.id !== ex.booking && !went.includes(j.id));
+  const due = came || ex.booking || lostJob ? undefined : jobs.find((j) => !j.agreed && !j.now && !went.includes(j.id)); // (one whose quote waits for the client's answer needs no other)
   return (
     <ActionForm action={send} className="card formcard quoteform" okText onOk={sent}>
       <input type="hidden" name="conv" value={conv} />
@@ -804,7 +804,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       {adv && total <= 750 && <div className="note law xs">⚖ {t('On a job of $750 or less, payment should not be due before the work is completed (California B&P 7159.10). Asking for money earlier needs a full written home improvement contract, and the down payment may be at most {cap} (B&P 7159.5).', { cap: usd(cap) })}</div>}
       {adv && total > 750 && (adv.amount == null || adv.amount > cap + 0.004) && <div className="note law xs">⚖ {t('The down payment may not exceed $1,000 or 10% of the price, whichever is less: {cap} for this quote (California B&P 7159.5). Later payments may not run ahead of the work done.', { cap: usd(cap) })}</div>}
       {split && <div className="note law xs">⚖ {t('With your other quotes to this client this makes {sum}. If all of it is one job, it needs a CSLB license: a bigger job cannot be split into small ones.', { sum: usd(others + total) })}</div>}
-      {!lic && total >= 1000 && <div className="err" role="alert">🔒 {t('Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.')}</div>}
+      {!lic && total >= 1000 && <div className="err" role="alert">🔒 {t(checking ? 'Your license number is still being checked. Until then you can only quote jobs under $1,000 in total (labor and materials).' : 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.')}</div>}
       {total > 500 && <div className="canote">⚖ {CA_PRO_NOTE[lang] ?? CA_PRO_NOTE.en}</div>}
       <Disclaimer style={{ margin: 0 }} />
       {(why || todo) && <span className={why ? 'err xs' : 'mu xs'} role="status">{t(why || todo)}</span>}

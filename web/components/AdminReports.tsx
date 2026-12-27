@@ -52,7 +52,7 @@ export async function openReports(ask?: string): Promise<OpenReports> {
     // The chat of every reported chat, ten at a time; one that could not be read says so on its card.
     (async () => { for (let i = 0; i < talk.list.length; i += 10) await Promise.all(talk.list.slice(i, i + 10).map(async (r) => { const { data, error } = await sb.rpc('admin_report_chat', { r_id: r.id }); r.log = error ? null : ((data ?? []) as any[]).reverse(); })); })(),
   ]);
-  const [about, cos] = await Promise.all([people([...list.map((g) => g.authorId), ...talk.list.map((r) => r.target_id)]), offices(talk.list.map((r) => (officeOf(r) ? r.chat.company.id : null)))]);
+  const [about, cos] = await Promise.all([people([...list.map((g) => g.authorId), ...talk.list.flatMap((r) => [r.target_id, r.reporter_id])]), offices(talk.list.map((r) => (officeOf(r) ? r.chat.company.id : null)))]);
   return { groups: { list, more: more || talk.more, n }, chats: talk.list, about, cos };
 }
 /** What a removed comment, answer or reply stands under, by its link (thing, 0101). When that was removed too, nobody sees the record, also after it
@@ -94,6 +94,7 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
           {r.body && <span className="rep-text">{r.body}</span>}
           <ChatLog rows={r.log} who={{ reporter: from, other: to }} office={side} about={['other']} label={tr('The chat')} tr={tr} lang={lang} />
           <ActionForm action={closeChatReport} draft={`adm_chat_${r.id}`} className="list"><input type="hidden" name="id" value={r.id} />
+            {d.about.get(r.reporter_id)?.gone && <span className="mu xs">{tr('The one who sent the report has closed the account: nobody reads the answer, it stays in the journal.')}</span>}
             <label className="f">{tr('Your answer to {name}', { name: from })}<textarea className="inp" name="words" rows={3} minLength={5} maxLength={500} required /></label>
             <button className="btn">{tr('Send the answer and close the report')}</button></ActionForm>
           <PersonTools p={office ? d.cos.get(r.chat.company.id) : d.about.get(r.target_id)} at="reports" tr={tr} />
@@ -104,7 +105,7 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
         <span><b>{tr(thingSay(g.what, g.friends).name)}</b> · {shownName(g.author, tr, '—')} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && !g.under && <><br /><Link className="tap sm" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
         {g.body && <blockquote className="rep-text rep-was">{g.body}</blockquote>}
         <PhotoGrid photos={g.photos} tr={tr} />
-        <ModerateThing what={g.what} id={g.id} reports={g.reports} gone={g.gone} under={g.under} tr={tr} lang={lang} />
+        <ModerateThing what={g.what} id={g.id} reports={g.reports} gone={g.gone} under={g.under} nobody={d.about.get(g.authorId)?.gone} tr={tr} lang={lang} />
         <PersonTools p={d.about.get(g.authorId)} at="reports" tr={tr} />
       </article>))}</>);
 }

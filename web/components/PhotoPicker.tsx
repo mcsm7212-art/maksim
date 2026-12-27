@@ -233,7 +233,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
         <input type="file" accept="image/*" multiple={max > 1} disabled={(max === 1 && busy) || disabled} onChange={(e) => { pick(e.target.files); e.target.value = ''; }} required={required && !items.some((i) => i.url || i.file)} />
         <span><b>{busy ? t('Uploading…') : label}</b><br /><span className="mu xs">{max > 1 ? t('{n} of up to {max} photos', { n: items.length, max }) : items.length ? t('Tap to replace') : t('JPG or PNG from your phone')}</span></span>
       </label>
-      {max > 1 && items.length > 0 && (
+      {items.length > 0 && (
         <div className="works" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(84px,1fr))' }}>
           {items.map((it, n) => (
             <button type="button" key={it.preview} disabled={disabled} className={`work${it.failed ? ' failed' : ''}`} onClick={() => remove(it)} title={t('Remove')}>

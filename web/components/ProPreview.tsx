@@ -51,7 +51,7 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
                 </div>
                 <span className="hrate">{d.reviews ? nForm(d.reviews, lang, FORMS.reviewsN) : t('No reviews yet')}</span>
                 <span className="pco" style={{ ['--pl' as string]: Math.max(8, ...`${line} ${role}`.split(/\s+/).map((w) => w.length)) + 1 }}>{line}{role && <><br />{role}</>}<b>.</b></span>
-                {d.area && <div className="locline"><Icon name="pin" size={18} /> {d.area} · San Francisco Bay Area</div>}
+                {d.area && <div className="locline"><Icon name="pin" size={18} /> {d.area} · {t('San Francisco Bay Area')}</div>}
               </div>
               <div className="pf-details"><HeroJobs title={popular ? t('Popular jobs') : ask ? t('What {name} does', { name: first }) : t('Starting prices')} note={[ask && t('Price on request'), min, fee].filter(Boolean).join(' · ')} jobs={jobs} /></div>
               <div className="figcol">

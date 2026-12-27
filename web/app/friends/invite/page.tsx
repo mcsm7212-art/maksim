@@ -12,7 +12,7 @@ import { callName } from '@/lib/display-name';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
-import { inviteById, invitePlace, inviteState, mayInvite } from '@/lib/job-invites';
+import { inviteById, invitePlace, invitesOfVisit, inviteState, mayInvite } from '@/lib/job-invites';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { asFriend, closedToMe, FRIEND_COLS, myFriends, type Friend } from '@/lib/social';
@@ -93,6 +93,10 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     uuid(sp.post) ? sb.from('lounge_posts').select('body, city, need_on').eq('id', sp.post!).eq('pro_id', me.id).maybeSingle().then(read) : null,
     sb.from('profiles').select('phone').eq('id', me.id).maybeSingle().then(read),
   ]);
+  // why nobody can be asked for the visit this was opened from: only what is so
+  const shut = asked && !one ? read<any>(await sb.from('bookings').select('status, company_id, starts_at').eq('id', asked).eq('pro_id', me.id).maybeSingle()) : null;
+  const shutWhy = !shut ? 'This visit is not in your list any more.' : shut.status === 'cancelled' ? 'This visit was cancelled.' : shut.status === 'done' ? 'This visit is finished.'
+    : shut.company_id ? 'The office of your company decides who comes to this visit.' : ['needs_time', 'requested', 'assigning'].includes(shut.status) ? 'This visit is not confirmed yet.' : 'The day of this visit has passed.';
   const asVisit = (b: any) => ({ id: b.id as string, at: b.starts_at as string, hours: b.hours as number | null, address: String(b.address ?? ''), name: jobName(b, lang, tr('Estimate visit')),
     client: b.client_name ? shownName(String(b.client_name), tr) : '' });
   const visits = (rows ?? []).map(asVisit), visit = one ? asVisit(one) : null;
@@ -116,8 +120,10 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   const need = (helpers ?? []).map((h) => h.helper).filter((p) => p?.status === 'verified' && !p.is_demo && !friends.some((f) => f.id === p.id)).map((p) => asFriend(p, 'outgoing'));
   const { mate: closed } = await closedToMe([...friends, ...need, ...(to ? [to] : [])].map((f) => f.id));
   // who said no to this very job is named as such: they are still in the list, for another day
-  const no = old && (old.status === 'no' || (old.status === 'cancelled' && old.closedBy === old.toId)) ? old.toId : null, noName = no ? [...all, ...need].find((f) => f.id === no)?.name ?? '' : '';
-  const line = (f: Friend): WhoGroup['people'][number] => ({ id: f.id, name: f.name, state: licState(f), about: `${tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} · ${tr(licWord(f))}${f.id === no ? ` · ${tr('said no to this job')}` : ''}` });
+  const saidNo = (x: { status: string; closedBy: string | null; toId: string }) => x.status === 'no' || (x.status === 'cancelled' && x.closedBy === x.toId);
+  const nos = new Set((visit ? await invitesOfVisit(visit.id) : []).filter(saidNo).map((x) => x.toId)); if (old && saidNo(old)) nos.add(old.toId);
+  const no = old && saidNo(old) ? old.toId : null, noName = no ? [...all, ...need].find((f) => f.id === no)?.name ?? '' : '';
+  const line = (f: Friend): WhoGroup['people'][number] => ({ id: f.id, name: f.name, state: licState(f), about: `${tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} · ${tr(licWord(f))}${nos.has(f.id) ? ` · ${tr('said no to this job')}` : ''}` });
   const groups: WhoGroup[] = [{ label: tr('Friends'), people: friends.filter((f) => !closed.has(f.id)).map(line) }, { label: tr('Pros I need'), people: need.filter((f) => !closed.has(f.id)).map(line) }];
   const when = (iso: string) => slotLabel(iso, tr).join(' · ');
 
@@ -128,7 +134,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   return page(<>
     <p className="mu sm" style={{ marginTop: 0 }}>{tr('They answer “Yes” or “Can’t make it”. After a “Yes” the job stands in both calendars, and they see the address and your phone.')}</p>
     {no && !to && <p className="mu sm">{inviteState(old!, true, noName, tr).text}. {tr('Pick somebody else, or another day for the same colleague.')}</p>}
-    {asked && !visit && <p className="note sm">{tr('Nobody can be invited to this visit now: it is not confirmed yet, its day has passed, or your company’s office staffs it. You can fill in the day and the address yourself.')}</p>}
+    {asked && !visit && <p className="note sm">{tr(shutWhy)} {tr('So nobody can be invited to it now. You can fill in the day and the address of another job yourself.')}</p>}
     <ActionForm action={sendInvite} draft={`helper_${[visit?.id ?? old?.id ?? uuid(sp.post), to && `to_${to.id}`].filter(Boolean).join('_')}`} className="card formcard" keep>
       {to ? <><input type="hidden" name="who" value={to.id} />
           <Person f={to} tr={tr}><Link className="xs" href={keep({ to: null })}>{tr('Pick somebody else')}</Link></Person>
