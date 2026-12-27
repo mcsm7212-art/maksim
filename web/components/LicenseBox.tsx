@@ -8,13 +8,13 @@ import { careful } from '@/lib/careful';
 import { BY_HAND } from '@/lib/pro-start';
 
 /** In the pro's account: the license and its check. Send or correct the number; NovaFides checks it with CSLB by hand. */
-export default function LicenseBox({ number, status, cslb, auto, proName }: { number: string | null; status: string; cslb: string; auto?: CslbAuto; proName?: string }) {
+export default function LicenseBox({ number, status, cslb, auto, proName, own }: { number: string | null; status: string; cslb: string; auto?: CslbAuto; proName?: string; /** of a company's technician: for the jobs that are not the company's */ own?: boolean }) {
   const t = useT();
   const [st, action, pending] = useActionState(careful(sendLicense), undefined);
   const state = st?.ok && status !== 'verified' ? 'pending' : ['verified', 'pending', 'expired'].includes(status) ? status : 'none';
   return (
     <div className={`card formcard lic-box ${state}`} style={{ marginBottom: 12 }}>
-      <b>{t('CSLB license')}{number && state !== 'none' ? ` #${number}` : ''}</b>
+      <b>{t(own ? 'Your own CSLB license' : 'CSLB license')}{number && state !== 'none' ? ` #${number}` : ''}</b>
       {state === 'verified' && <span className="sm">✅ {t('Checked by NovaFides. Jobs that need a license are open to you.')}</span>}
       {state === 'verified' && <span className="mu xs">{t('A new number needs a new check: write to support@novafides.pro.')}</span>}
       {state === 'pending' && auto && auto.result !== 'no_list' && <CslbMark a={auto} proName={proName} />}

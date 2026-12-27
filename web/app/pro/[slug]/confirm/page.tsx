@@ -22,7 +22,10 @@ export default async function ConfirmPast({ params }: { params: Promise<{ slug: 
   if (!me) redirect(`/login?next=${encodeURIComponent(`/pro/${pro.slug}/confirm`)}`);
   const year = new Date().getFullYear(); const first = callName(pro.name);
   // One review of a person for a pro: written again, it takes the place of the first (add_outside_review, 0103), so the form opens with it.
-  const was = me.pro ? null : read(await (await supabaseServer()).from('outside_reviews').select('job, job_year, rating, body').eq('pro_id', pro.id).eq('client_id', me.id).maybeSingle()) as { job: string; job_year: number | null; rating: number; body: string | null } | null;
+  const sb = await supabaseServer();
+  // Not for somebody of the pro's own company, its owner or manager: the database refuses it (0109), and the page says it before.
+  const team = !me.pro && me.companies.length > 0 && (read(await sb.from('company_members').select('company_id').eq('profile_id', pro.id).in('company_id', me.companies.map((c) => c.id)).limit(1)) ?? []).length > 0;
+  const was = me.pro || team ? null : read(await sb.from('outside_reviews').select('job, job_year, rating, body').eq('pro_id', pro.id).eq('client_id', me.id).maybeSingle()) as { job: string; job_year: number | null; rating: number; body: string | null } | null;
   const years = Array.from({ length: 12 }, (_, i) => year - i); if (was?.job_year && !years.includes(was.job_year)) years.push(was.job_year);
   return (
     <section className="sec pad" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 640 }}>
@@ -31,8 +34,8 @@ export default async function ConfirmPast({ params }: { params: Promise<{ slug: 
         <span><h1 className="pt" style={{ margin: 0 }}>{tr('Did {name} work for you?', { name: first })}</h1><span className="mu sm">{pro.name} · {tr(tradeLabel(pro))}</span></span>
       </header>
       <p className="mu sm">{tr('Confirm a job this pro did for you before or outside NovaFides and say how it went. Your review is shown on a separate shelf “Work outside NovaFides” with your first name and last initial. It does not change the rating.')}</p>
-      {me.id === pro.id || me.pro
-        ? <div className="card empty">{tr(me.id === pro.id ? 'This is your own link. Send it to people you worked for: by text, email or on a business card.' : 'A pro account cannot leave this kind of review.')}</div>
+      {me.id === pro.id || me.pro || team
+        ? <div className="card empty">{tr(me.id === pro.id ? 'This is your own link. Send it to people you worked for: by text, email or on a business card.' : team ? 'You are in the same company as this pro, so you cannot review their work.' : 'A pro account cannot leave this kind of review.')}</div>
         : <ActionForm action={addOutsideReview} draft={`past_${pro.id}`} className="card formcard" okText keep>
           {was && <p className="note sm" role="note" style={{ margin: 0 }}>{tr('You already wrote about {name}: here is your review. What you save now takes its place.', { name: first })}</p>}
           {/* the name stands under the review; sign-in asks for none */}

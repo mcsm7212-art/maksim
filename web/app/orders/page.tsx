@@ -11,7 +11,7 @@ import { clientBill } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
 import { namedPrice, noPriceWords, ownPriceWords, ownUnit, priceFrom, priceKind, quoteWaits } from '@/lib/order-price';
 import AutoRefresh from '@/components/AutoRefresh';
-import { ANSWER_HOURS, bookAgainHref, orderEnd, orderPhrase, visitUnclosed, type OrderRole } from '@/lib/orders';
+import { ANSWER_HOURS, bookAgainHref, clientGone, orderEnd, orderPhrase, visitUnclosed, type OrderRole } from '@/lib/orders';
 import { lengthWords, visitDays } from '@/lib/visit-length';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -84,11 +84,13 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const acts = (b: any) => orderPhrase(b, roleOf(b)).tone === 'act' || quoted(b);
   // How many there are in all; null, and no number stands there, when the database did not say it: this page of them is not all of them.
   const inAll = (c: { count: number | null; error: unknown }, here: number) => (c.error || c.count == null ? null : Math.max(c.count, here));
-  const finished = rows.filter((b) => b.status === 'done' && b.client_confirmed_at);
+  // (a client who has closed the account confirms nothing any more: the job is over)
+  const over = (b: any) => b.status === 'done' && Boolean(b.client_confirmed_at || (roleOf(b) !== 'client' && clientGone(b)));
+  const finished = rows.filter(over);
   const groups = [
     // what waits for me, the longest wait first
     { key: 'act', title: 'Needs your action', list: rows.filter(acts).sort((a, b) => a.created_at.localeCompare(b.created_at)) },
-    { key: 'now', title: 'In progress', list: rows.filter((b) => !acts(b) && ['wait', 'ok'].includes(orderPhrase(b, roleOf(b)).tone) && !(b.status === 'done' && b.client_confirmed_at)) },
+    { key: 'now', title: 'In progress', list: rows.filter((b) => !acts(b) && ['wait', 'ok'].includes(orderPhrase(b, roleOf(b)).tone) && !over(b)) },
     { key: 'done', title: 'Finished', list: finished, n: inAll(done, finished.length) },
   ].map((g) => ({ n: openRes.failed ? null : g.list.length, ...g })) as { key: string; title: string; list: any[]; n: number | null }[];
   const cancelled = rows.filter((b) => b.status === 'cancelled'), offN = inAll(off, cancelled.length);

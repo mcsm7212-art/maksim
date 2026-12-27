@@ -5,8 +5,11 @@ export type OrderRole = 'client' | 'pro' | 'office';
 /** How a cancelled order ended, when it was not simply cancelled: nobody confirmed it in time, a "no" to the request, a visit
  *  that did not take place (0102), a job that was started and not done (0109), or NovaFides stopped the page of the pro or the company (0103). */
 export type OrderEnd = 'expired' | 'declined' | 'missed' | 'undone' | 'stopped' | null;
-export type OrderLike = { status: string; client_confirmed_at?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null;
+export type OrderLike = { status: string; client_confirmed_at?: string | null; /** as public_name says it: 'Former client' once the account is closed */ client_name?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null;
   starts_at?: string | null; /** the length of the visit (0104), null: nobody said; undefined: the page does not know it */ hours: number | null | undefined; end?: OrderEnd };
+
+/** The client of this order has closed the account (delete_my_account): nobody reads it on their side any more. */
+export const clientGone = (b: { client_name?: string | null }): boolean => b.client_name === 'Former client';
 
 /** The day of a visit is over in the Bay Area (and `days` more days after it): the database counts the same (0102). */
 export function dayPassed(startsAt: string | null | undefined, days = 0, now = Date.now()): boolean {
@@ -60,7 +63,8 @@ export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone
     case 'on_the_way': return { text: role === 'client' ? 'The pro is on the way' : role === 'office' ? 'The technician is on the way' : 'You are on the way', tone: 'ok' };
     case 'in_progress': return { text: 'Work in progress', tone: 'ok' };
     case 'done': return b.client_confirmed_at ? { text: 'Job complete', tone: 'ok' }
-      : role === 'client' ? { text: 'The pro reported the job done: please confirm', tone: 'act' } : { text: 'Waiting for the client to confirm', tone: 'wait' };
+      : role === 'client' ? { text: 'The pro reported the job done: please confirm', tone: 'act' }
+      : clientGone(b) ? { text: 'Job done: the client closed the account', tone: 'ok' } : { text: 'Waiting for the client to confirm', tone: 'wait' };
     case 'cancelled': return { text: b.end === 'expired' ? 'Not confirmed in time' : b.end === 'declined' ? 'Request declined' : b.end === 'missed' ? 'The visit did not take place' : b.end === 'undone' ? 'The work was not done' : b.end === 'stopped' ? 'Closed by NovaFides' : 'Cancelled', tone: 'off' };
     default: return { text: b.status, tone: 'wait' };
   }
@@ -183,8 +187,11 @@ export function stepIndex(b: OrderLike & { quote_id?: string | null }): number {
   if (i < 0) return 0;
   return [1, 2, 3, 3, 3][i] ?? 0;
 }
+/** The price was agreed on after the visit was confirmed (at the door): the steps stand as they happened. */
+export const DOOR_STEPS = ['Request sent', 'Visit confirmed', 'Price agreed', 'Work done', 'Client confirmed'] as const;
 /** The steps this order really goes through and how many are complete: "Price agreed" only after a quote was accepted. */
-export function orderSteps(b: OrderLike & { quote_id?: string | null }, priced: boolean): { steps: readonly string[]; at: number } {
+export function orderSteps(b: OrderLike & { quote_id?: string | null }, priced: boolean, atDoor = false): { steps: readonly string[]; at: number } {
+  if (priced && atDoor && ['confirmed', 'on_the_way', 'in_progress', 'done'].includes(b.status)) return { steps: DOOR_STEPS, at: b.status !== 'done' ? 3 : b.client_confirmed_at ? 5 : 4 };
   if (priced || b.quote_id) return { steps: STEPS, at: stepIndex(b) };
   const at = b.status === 'done' ? (b.client_confirmed_at ? 4 : 3) : ['confirmed', 'on_the_way', 'in_progress'].includes(b.status) ? 2 : 1;
   return { steps: REQUEST_STEPS, at };

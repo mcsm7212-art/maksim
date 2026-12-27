@@ -69,7 +69,8 @@ export async function removedThings(which: 'again' | 'all', ask?: string): Promi
   const [shut, ...stand] = await Promise.all([ids.length ? sb.rpc('closed_people', { ids }).then((r) => extra(r) as string[] | null) : null,
     ...kinds.map(({ k, over }) => sb.from(OVER[k]![0]).select('id').in('id', over).then((r) => extra(r) as { id: string }[] | null))]);
   const closed = new Set(shut ?? []), there = new Map(kinds.map(({ k }, i) => [k, stand[i] && new Set(stand[i]!.map((x) => x.id))]));
-  for (const r of got.list) { const of = there.get(r.what), over = overId(r); r.closed = closed.has(r.author_id); r.under = Boolean(of && over && !of.has(over)); } // (not read: nothing is said)
+  for (const r of got.list) { const of = there.get(r.what), over = overId(r); r.closed = closed.has(r.author_id); r.under = Boolean(of && over && !of.has(over)); // (not read: nothing is said)
+    r.again = got.list.some((x) => x.what === r.what && x.thing_id === r.thing_id && Date.parse(x.created_at) > Date.parse(r.created_at)); } // put back, and removed once more later: the newer card says how it stands (the list is newest first)
   return { ...got, n };
 }
 
@@ -134,7 +135,7 @@ export function Removed({ list, tr, lang }: { list: any[] } & Say) {
       <Head r={r} tr={tr} lang={lang} />
       {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
       <span className="sm"><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <> <span className="rep-text">“{r.words}”</span></>}</span>
-      {r.decision === 'back' ? r.under ? <span className="mu sm">{tr('Allowed again, but nobody sees it now: what it stood under is removed.')}</span> : <span className="badge ok">{tr('Back on the site')}</span> : r.closed ? <span className="mu sm">{tr('The writer’s account is closed, so it cannot be put back: nobody would answer for it.')}</span>
+      {r.decision === 'back' ? r.again ? <span className="mu sm">{tr('Put back, and later removed once more: see its newer card.')}</span> : r.under ? <span className="mu sm">{tr('Allowed again, but nobody sees it now: what it stood under is removed.')}</span> : <span className="badge ok">{tr('Back on the site')}</span> : r.closed ? <span className="mu sm">{tr('The writer’s account is closed, so it cannot be put back: nobody would answer for it.')}</span>
         : <ActionForm action={putBack} keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value={r.decision ?? 'none'} />{r.under && <UnderSay tr={tr} />}<button className="btn ghost sm">{tr('Put it back on the site')}</button></ActionForm>}
     </article>))}</>);
 }

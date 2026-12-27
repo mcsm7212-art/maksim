@@ -45,12 +45,6 @@ function done(did: Did, at: Queue, more: Record<string, string | number | undefi
 /** The queue the form stands in (a pro can wait among the new ones or among the ones that were refused). */
 const queueOf = (f: FormData, or: Queue): Queue => { const at = s(f, 'at'); return isQueue(at) ? at : or; };
 
-/** Moderation journal: what was decided, about whom, and why. (Everything but the reviews is written there by the database itself, in the
- *  same step as the decision and the note to the person.) */
-async function log(sb: Sb, action: string, target: string, note?: string) {
-  await sb.from('admin_log').insert({ action, target: target.slice(0, 200), note: note?.trim().slice(0, 500) || null });
-}
-
 /** Nothing was changed by the press: the pro sent another number meanwhile, or this one does not wait any more (it was decided, or the
  *  page was stopped, in another window). */
 const licenseMoved = async (sb: Sb, id: string, lic: string) => {
@@ -216,12 +210,6 @@ export async function writePerson(_p: S, f: FormData): Promise<S> {
 }
 
 const REVIEW_REASONS = ['not_a_customer', 'extortion', 'abuse', 'personal_data', 'competitor', 'other'];
-/** "Anna C. → Max Solo": how the journal names a review. */
-const reviewName = async (sb: Sb, id: string) => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const r = (await sb.from('reviews').select('author_name, pro:pros(display_name)').eq('id', id).maybeSingle()).data as any;
-  return [r?.author_name, r?.pro?.display_name].filter(Boolean).join(' → ') || `review ${id}`;
-};
 /** Whether the writer had used the one correction when the page was opened (reviews.updated_once): a review is not decided about by
  *  words that were corrected since. The card is drawn again with the new words, and what was typed stays. */
 const edited = (f: FormData) => (s(f, 'edited') ? s(f, 'edited') === '1' : null);
@@ -229,7 +217,8 @@ const REWRITTEN = 'The client has changed this review since you opened this page
 const REWRITTEN_KEPT = 'The client has changed this review since you opened this page, and the new words stand above now. Read them, then press the button again: your words are still here.';
 const rewritten = (f: FormData): S => { revalidatePath('/admin'); return { error: words(f) ? REWRITTEN_KEPT : REWRITTEN }; };
 /** Hides a review with a reason. Hiding it and closing its reports are one step in the database: a report is never closed with its
- *  review still shown, nor a hidden review left in a queue; the log says only what was done (Codex Part 6 reviews 13, 14). */
+ *  review still shown, nor a hidden review left in a queue. The journal of the decisions is written by the database in the same step
+ *  (review_journal, 0112): written here, a decision whose answer was lost had no line in it. */
 async function hide(sb: Sb, f: FormData, report: number | null, at: Queue): Promise<S> {
   if (!REVIEW_REASONS.includes(s(f, 'why'))) return { error: 'Pick a reason.' };
   if (s(f, 'why') === 'other' && words(f).length < 5) return { error: 'Write in a few words why.' };
@@ -249,23 +238,21 @@ export async function decideReport(_p: S, f: FormData): Promise<S> {
     if (error?.message.includes('changed since')) return rewritten(f);
     if (error) return notSaved(error, f); if (!data) return done('before', 'review-reports');
   } else return { error: 'Press one of the two buttons.' };
-  await log(sb, what === 'hide' ? 'Review hidden after a report' : 'Review kept after a report', await reviewName(sb, s(f, 'review')), words(f));
   return done(what === 'hide' ? 'hidden' : 'kept', 'review-reports');
 }
 /** Suspicious-pattern queue: count in full, keep the reduced weight, or hide (only when a rule is broken).
- *  A decision that was not saved says so and is not logged (Codex Part 6 review 14). */
+ *  A decision that was not saved says so (Codex Part 6 review 14). */
 export async function decideFlagged(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const what = s(f, 'do');
   const { data: r, error } = await sb.from('reviews').select('needs_review, hidden').eq('id', s(f, 'review')).maybeSingle();
   if (error) return NOT_SAVED; if (!r?.needs_review || r.hidden) return done('before', 'patterns');
   if (what === 'hide') { const no = await hide(sb, f, null, 'patterns'); if (no) return no; }
   else if (what === 'count' || what === 'keep') {
-    const { data, error: no } = await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: what, edited: edited(f) });
+    const { data, error: no } = await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: what, edited: edited(f), words: words(f) || null });
     if (no?.message.includes('changed since')) return rewritten(f);
     if (no) return notSaved(no, f); if (!data) return done('before', 'patterns');
   }
   else return { error: 'Press one of the buttons.' };
-  await log(sb, what === 'hide' ? 'Flagged review hidden' : what === 'count' ? 'Flagged review counted in full' : 'Flagged review kept with reduced weight', await reviewName(sb, s(f, 'review')), words(f));
   return done(what === 'hide' ? 'hidden-own' : what === 'count' ? 'counted' : 'reduced', 'patterns');
 }
 

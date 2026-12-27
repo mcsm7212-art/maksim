@@ -406,6 +406,14 @@ grant execute on function public.refuse_check(text, uuid, text, text, timestampt
 
 -- 4. Reviews -------------------------------------------------------------------------------------------------------------------
 -- `edited`: whether the writer's one correction stood on the page (reviews.updated_once). False: decided already, nothing is changed.
+-- The line of the journal belongs to the decision, as with every other one: the site wrote it afterwards, and when the answer to the decision was lost, a
+-- review was hidden and the journal said nothing about it.
+create or replace function public.review_journal(rv public.reviews, act text, words text) returns void
+language sql security definer set search_path = public as $$
+  insert into public.admin_log (admin_id, action, target, note)
+    values (auth.uid(), act, left(concat_ws(' → ', nullif(rv.author_name, ''), (select nullif(p.display_name, '') from public.pros p where p.id = rv.pro_id)), 200), nullif(left(btrim(coalesce(words, '')), 500), ''));
+$$;
+revoke all on function public.review_journal(public.reviews, text, text) from public, anon, authenticated;
 drop function if exists public.admin_review_hide(uuid, bigint, text, text);
 create or replace function public.admin_review_hide(rid uuid, report bigint default null, why text default null, words text default null, edited boolean default null) returns boolean
 language plpgsql security definer set search_path = public as $$
@@ -428,15 +436,16 @@ begin
   for x in update public.review_reports set status = 'upheld', answer = case when id = report then t end, decided_at = now() where review_id = rid and status = 'open' returning reporter_id loop
     perform public.notify(x.reporter_id, format('The review from %s that you reported is hidden now.', rv.author_name), public.review_place(rv, x.reporter_id));
   end loop;
+  perform public.review_journal(rv, case when report is null then 'Flagged review hidden' else 'Review hidden after a report' end, t);
   if rv.hidden then return true; end if; -- hidden before: its writer knows
   nm := coalesce(public.public_name(rv.pro_id), 'the pro');
   perform public.notify(rv.client_id, format(case reason
-      when 'not_a_customer' then 'Your review of %s is hidden: it does not come from a customer of this pro.'
-      when 'extortion' then 'Your review of %s is hidden: it was used to ask for money or a discount.'
+      when 'not_a_customer' then 'Your review of %s is hidden: it is not about a real job with this pro.'
+      when 'extortion' then 'Your review of %s is hidden: it was used to demand free work or money.'
       when 'abuse' then 'Your review of %s is hidden: it has insults or threats.'
       when 'personal_data' then 'Your review of %s is hidden: it shows private data.'
       when 'competitor' then 'Your review of %s is hidden: it comes from a competitor of this pro.'
-      else 'Your review of %s is hidden: it breaks the rules of the site.' end, nm), '/orders/' || rv.booking_id);
+      else 'Your review of %s is hidden: it breaks the rules of the site.' end, nm), '/orders/' || rv.booking_id || '#review');
   return true;
 end;
 $$;
@@ -457,6 +466,7 @@ begin
   if edited is not null and edited is distinct from coalesce(rv.updated_once, false) then raise exception 'review: changed since'; end if;
   update public.review_reports set status = 'rejected', answer = nullif(left(btrim(coalesce(words, '')), 500), ''), decided_at = now() where id = report;
   perform public.notify(q.reporter_id, format('We looked at the review from %s that you reported: it stays.', rv.author_name), public.review_place(rv, q.reporter_id));
+  perform public.review_journal(rv, 'Review kept after a report', words);
   return true;
 end;
 $$;
@@ -464,7 +474,8 @@ revoke all on function public.admin_review_keep(bigint, text, boolean) from publ
 grant execute on function public.admin_review_keep(bigint, text, boolean) to authenticated;
 
 drop function if exists public.admin_review_decide(uuid, text);
-create or replace function public.admin_review_decide(rid uuid, decision text, edited boolean default null) returns boolean
+drop function if exists public.admin_review_decide(uuid, text, boolean);
+create or replace function public.admin_review_decide(rid uuid, decision text, edited boolean default null, words text default null) returns boolean
 language plpgsql security definer set search_path = public as $$
 declare rv public.reviews;
 begin
@@ -478,11 +489,12 @@ begin
   else
     update public.reviews set weight_by_admin = true, needs_review = false where id = rid;
   end if;
+  perform public.review_journal(rv, case when decision = 'count' then 'Flagged review counted in full' else 'Flagged review kept with reduced weight' end, words);
   return true;
 end;
 $$;
-revoke all on function public.admin_review_decide(uuid, text, boolean) from public, anon;
-grant execute on function public.admin_review_decide(uuid, text, boolean) to authenticated;
+revoke all on function public.admin_review_decide(uuid, text, boolean, text) from public, anon;
+grant execute on function public.admin_review_decide(uuid, text, boolean, text) to authenticated;
 
 -- 5. Who wrote what in the chat of a report ------------------------------------------------------------------------------------
 -- The client talks with the office and with the technician of a company. The office's words stood under the technician's name.
@@ -508,9 +520,10 @@ $$;
 revoke all on function public.admin_problem_chat(uuid) from public, anon;
 grant execute on function public.admin_problem_chat(uuid) to authenticated;
 
+-- (and how many messages the chat has: of 130 the newest 100 stand there, and its line said "The chat (100)")
 drop function if exists public.admin_report_chat(bigint);
 create or replace function public.admin_report_chat(r_id bigint)
-returns table (at timestamptz, who text, body text, photo_url text, name text)
+returns table (at timestamptz, who text, body text, photo_url text, name text, of_all int)
 language plpgsql stable security definer set search_path = public as $$
 declare r public.user_reports; c public.conversations;
 begin
@@ -520,7 +533,7 @@ begin
   if c.id is null then return; end if;
   return query
     select m.created_at, case when m.auto then 'auto' when (m.sender_id = c.client_id) = (r.reporter_id = c.client_id) then 'reporter' else 'other' end, m.body, m.photo_url,
-           case when m.auto then null when c.peer_id is not null then public.neighbor_name(m.sender_id) else public.public_name(m.sender_id) end
+           case when m.auto then null when c.peer_id is not null then public.neighbor_name(m.sender_id) else public.public_name(m.sender_id) end, (count(*) over ())::int
       from public.messages m where m.conversation_id = c.id order by m.created_at desc, m.id desc limit 100;
 end;
 $$;
@@ -596,7 +609,7 @@ language sql stable security definer set search_path = public as $$
     cross join (select exists (select 1 from public.cslb_imports i where i.done_at is not null and i.rows > 10000) as whole, (select max(updated) from public.cslb_licenses) as last) l
    where (x.c ->> 'result' = 'inactive' or (x.c ->> 'result' = 'not_found' and l.whole))
      and (x.seen is null or (x.seen at time zone 'America/Los_Angeles')::date < coalesce((x.c ->> 'list_date')::date, l.last)
-          or ((x.c ->> 'expires')::date < current_date and (x.c ->> 'expires')::date >= (x.seen at time zone 'America/Los_Angeles')::date))
+          or ((x.c ->> 'expires')::date < (now() at time zone 'America/Los_Angeles')::date and (x.c ->> 'expires')::date >= (x.seen at time zone 'America/Los_Angeles')::date))
    order by x.name, x.id;
 $$;
 -- (last text: 0103) `visits`: the open visits that need this license: their clients hear of it with "It ended" (license_decide).
@@ -695,8 +708,9 @@ begin
   had := case when p.insured then p.insurance_kind end;
   if p.status <> 'verified' then return 'before'; end if;
   if not public.same_name(nm, p.display_name) or face is distinct from public.pro_face(p.photo_url, p.figure_url) then return 'face-changed'; end if; -- (then the ID mark went off too)
-  if seen is distinct from (case when p.id_verified then 'id' else '' end || '|' || coalesce(had, '')) then return 'before'; end if;
+  -- (first: they stand there already, also by an earlier press of this very form whose answer was lost; "changed in another window", that one read)
   if idn = p.id_verified and ins is not distinct from had then return 'same'; end if;
+  if seen is distinct from (case when p.id_verified then 'id' else '' end || '|' || coalesce(had, '')) then return 'before'; end if;
   if idn and not p.id_verified and not public.face_seen(p.photo_url, p.figure_url, who) then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
   update public.pros set id_verified = idn, insured = ins is not null, insurance_kind = ins where id = who;
   if idn <> p.id_verified then

@@ -311,8 +311,10 @@ grant execute on function public.mark_notes_read(text, bigint[], int[]) to authe
 -- 6. The client hears that a promised helper does not come ----------------------------------------------------------------------------------
 -- also while the visit they moved still waits for the pro's "Confirm"
 -- `why` = 'license': the one who invited has no confirmed contractor license any more, and without one nobody may work for them (invites_need_license).
--- 'stopped': NovaFides stopped the page of the one who invited (invites_end below).
+-- 'stopped': NovaFides stopped the page of the one who invited (invites_end below). 'done': the visit is over, before the hour the helper was to come.
 alter table public.job_invites add column if not exists closed_why text;
+-- The visit ended while its helper was there (or on the way): the invite stays a "yes", but nothing is left to call off, and the hours are free again.
+alter table public.job_invites add column if not exists over_at timestamptz;
 drop function if exists public.close_invite(public.job_invites, uuid, text);
 -- (last text: 0103)
 -- What the client of a visit reads when a colleague of their pro who had promised to help does not come. (The visit may have begun already, and the
@@ -341,6 +343,7 @@ begin
     perform public.notify(v.to_id, case
       when why = 'license' then format('You do not need to come to the job with %s on %s: this pro has no confirmed contractor license now, and without one nobody may work for them.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
       when why = 'stopped' then format('You do not need to come to the job with %s on %s: NovaFides stopped their page.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
+      when why = 'done' then format('You do not need to come to the job with %s on %s: the work is done already.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
       when who is null then format('You do not need to come to the job with %s on %s: the visit was cancelled or changed.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
       else public.public_name(v.from_id) || ' called off the job on ' || public.pacific_stamp(v.starts_at) || '.' end, '/friends/job/' || v.id);
   end if;
@@ -365,7 +368,7 @@ begin
   if tg_table_name = 'user_blocks' then
     a := new.user_id; z := new.blocked_id;
     for v in select i.* from public.job_invites i join public.bookings b on b.id = i.booking_id
-               where i.status in ('asked', 'yes') and i.starts_at + make_interval(hours => i.hours) > now()
+               where i.status in ('asked', 'yes') and i.over_at is null and i.starts_at + make_interval(hours => i.hours) > now()
                  and ((b.client_id = a and i.to_id = z) or (b.client_id = z and i.to_id = a)) order by i.id for update of i loop
       perform public.close_invite(v, case when v.to_id = a then a end, '');
       if v.to_id <> a then
@@ -375,7 +378,7 @@ begin
     end loop;
   else a := new.id; stopped := new.status = 'suspended';
   end if;
-  for v in select * from public.job_invites where status in ('asked', 'yes') and starts_at + make_interval(hours => hours) > now()
+  for v in select * from public.job_invites where status in ('asked', 'yes') and over_at is null and starts_at + make_interval(hours => hours) > now()
              and ((from_id = a and (z is null or to_id = z)) or (to_id = a and (z is null or from_id = z))) order by id for update loop
     if stopped and v.from_id = a then perform public.close_invite(v, null, '', 'stopped'); else perform public.close_invite(v, a, ''); end if;
   end loop;
@@ -415,7 +418,8 @@ revoke all on function public.invites_need_license(uuid) from public, anon, auth
 -- Since when an invite waits for its answer: a visit that moved asks anew, and "waiting 2 days" stood beside a question of a minute ago (null: since it
 -- was sent). And the word "has not answered yet" to the one who invited leaves the colleague half an hour from that moment.
 alter table public.job_invites add column if not exists asked_at timestamptz;
--- (last text: 0103)
+-- (last text: 0103) "Lena moved the job", the colleague read, though it was her client who had asked for another time. And a visit that ends before its helper
+-- was to come: the "yes" stayed as it was, and they drove there for nothing; one that ends while the helper is there: the page went on offering them to call off.
 create or replace function public.invites_follow_visit() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v public.job_invites; t timestamptz;
@@ -425,11 +429,16 @@ begin
     if new.status = 'cancelled' or new.pro_id is distinct from v.from_id or new.starts_at is null then
       perform public.close_invite(v, null, '');
     elsif new.status = 'done' then
-      if v.status = 'asked' then perform public.close_invite(v, null, ''); else delete from public.pro_busy where invite_id = v.id; end if;
+      if v.status = 'asked' or v.starts_at > now() then perform public.close_invite(v, null, '', 'done');
+      elsif v.over_at is null then
+        update public.job_invites set over_at = now() where id = v.id;
+        delete from public.pro_busy where invite_id = v.id;
+      end if;
     elsif new.starts_at is distinct from old.starts_at and old.starts_at is not null then
       t := v.starts_at + (new.starts_at - old.starts_at);
       update public.job_invites set starts_at = t, status = 'asked', moved = true, was_yes = v.was_yes or v.status = 'yes', silent_told = null, answered_at = null, answer_note = '', asked_at = now() where id = v.id;
-      perform public.notify(v.to_id, public.public_name(v.from_id) || ' moved the job to ' || public.pacific_stamp(t) || '. Can you still come?', '/friends/job/' || v.id);
+      perform public.notify(v.to_id, case when auth.uid() = new.client_id then format('The client moved the job with %s to %s. Can you still come?', public.public_name(v.from_id), public.pacific_stamp(t))
+        else public.public_name(v.from_id) || ' moved the job to ' || public.pacific_stamp(t) || '. Can you still come?' end, '/friends/job/' || v.id);
     end if;
   end loop;
   return null;
@@ -474,7 +483,7 @@ begin
   if (v.status = 'asked' and v.to_id = me and v.moved) or (seen is not null and seen <> v.starts_at) then raise exception 'invite: changed'; end if;
   if v.status = 'asked' and v.to_id = me then raise exception 'invite: not found'; end if; -- (never answered: a "no" is the answer)
   if was is not null and was <> v.status then raise exception '%', case when v.status = 'yes' then 'invite: answered meanwhile' else 'invite: changed' end; end if;
-  if v.starts_at + make_interval(hours => v.hours) <= now() then raise exception 'invite: too late'; end if;
+  if v.over_at is not null or v.starts_at + make_interval(hours => v.hours) <= now() then raise exception 'invite: too late'; end if;
   perform public.close_invite(v, me, words);
 end;
 $$;

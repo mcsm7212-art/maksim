@@ -197,7 +197,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   // Why the button did not open a chat (app/messages/actions sends the reason), said near the top, where the reader lands.
   const chatWhy = [sp.chat].flat()[0];
   const chatNote = !chatWhy || staff ? null : chatWhy === 'signin' ? (me ? null : tr('Sign in to write to {name}.', { name: c.name }))
-    : chatWhy === 'busy' ? tr('You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.')
+    : chatWhy === 'busy' ? tr('You opened too many new chats in the last 24 hours. You can open new ones later. The chats you already have stay open.')
     : chatWhy === 'blocked' || chatWhy === 'closed' ? tr('{name} does not take messages right now.', { name: c.name })
     : chatWhy === 'demo' ? tr('Demo mode: chat turns on when the database is connected.')
     : tr('The chat did not open. Press “Chat with the office” once more.');

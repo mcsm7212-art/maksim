@@ -16,21 +16,22 @@ import { blockedSay } from './things';
 export type InviteStatus = 'asked' | 'yes' | 'no' | 'withdrawn' | 'cancelled';
 export type JobInvite = { id: string; fromId: string; toId: string; startsAt: string; hours: number; city: string; task: string; pay: string; bookingId: string | null;
   status: InviteStatus; moved: boolean; /** they had said yes, and the visit moved since: a promised job is always told about (0103) */ wasYes: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; /** null: nobody of the two (the visit was cancelled, moved to another pro or is over) */ closedBy: string | null; closeNote: string; createdAt: string; /** when the colleague was last asked: with the invite, or when the visit moved (0111) */ askedAt: string;
-  /** closed by the site: the inviter has no confirmed license any more, or NovaFides stopped their page (0111) */ closedWhy: 'license' | 'stopped' | null };
+  /** closed by the site: the inviter has no confirmed license any more, NovaFides stopped their page, or the visit was done before this time (0111) */ closedWhy: 'license' | 'stopped' | 'done' | null;
+  /** the visit ended while the helper was there: the time after it is free again in both calendars (0111) */ overAt: string | null };
 /** The other one of the two, as a list line shows them. */
 export type InviteWith = JobInvite & { mine: boolean; name: string; slug: string | null };
 
-const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, was_yes, answer_note, answered_at, closed_at, closed_by, close_note, created_at, asked_at, closed_why';
+const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, was_yes, answer_note, answered_at, closed_at, closed_by, close_note, created_at, asked_at, closed_why, over_at';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const map = (r: any): JobInvite => ({ id: r.id, fromId: r.from_id, toId: r.to_id, startsAt: r.starts_at, hours: Number(r.hours), city: r.city, task: r.task, pay: r.pay, bookingId: r.booking_id ?? null,
-  status: r.status, moved: Boolean(r.moved), wasYes: Boolean(r.was_yes), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at, askedAt: r.asked_at ?? r.created_at, closedWhy: r.closed_why ?? null });
+  status: r.status, moved: Boolean(r.moved), wasYes: Boolean(r.was_yes), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at, askedAt: r.asked_at ?? r.created_at, closedWhy: r.closed_why ?? null, overAt: r.over_at ?? null });
 const WITH = `${COLS}, from:pros!job_invites_from_id_fkey(display_name, slug), to:pros!job_invites_to_id_fkey(display_name, slug)`;
 const withName = (me: string) => (r: any): InviteWith => { const mine = r.from_id === me; const p = mine ? r.to : r.from; return { ...map(r), mine, name: p?.display_name ?? '', slug: p?.slug ?? null }; };
 
 /** When the job ends. */
 export const inviteEnd = (v: Pick<JobInvite, 'startsAt' | 'hours'>) => new Date(new Date(v.startsAt).getTime() + v.hours * 36e5);
 /** Still ahead or going on, and nobody said no: waits for an answer, or agreed. */
-export const inviteOpen = (v: JobInvite, now = Date.now()) => (v.status === 'asked' && new Date(v.startsAt).getTime() > now) || (v.status === 'yes' && inviteEnd(v).getTime() > now);
+export const inviteOpen = (v: JobInvite, now = Date.now()) => (v.status === 'asked' && new Date(v.startsAt).getTime() > now) || (v.status === 'yes' && !v.overAt && inviteEnd(v).getTime() > now);
 
 /** My invites, both ways: the open ones by day, and the latest of the closed ones. */
 export async function myInvites(o: { past?: number } = {}): Promise<{ open: InviteWith[]; past: InviteWith[] }> {
@@ -85,6 +86,7 @@ export function inviteState(v: JobInvite, mine: boolean, name: string, tr: T, no
   const first = name ? callName(name) : tr('A colleague'); // (a stopped profile has no name to show)
   const past = v.status === 'asked' ? new Date(v.startsAt).getTime() <= now : inviteEnd(v).getTime() <= now;
   if (v.status === 'asked') return past ? { text: tr(mine ? 'No answer in time' : 'You did not answer in time'), tone: 'n' } : mine ? { text: tr('No answer yet'), tone: 'p' } : { text: tr('Needs your answer'), tone: 'p' };
+  if (v.status === 'yes' && v.overAt) return { text: tr('The work is done'), tone: 'n' };
   if (v.status === 'yes') return past ? { text: tr('The day has passed'), tone: 'n' } : { text: mine ? tr('{name} is coming', { name: first }) : tr('You said yes'), tone: 'ok' };
   if (v.status === 'no') return { text: mine ? tr('{name} can’t make it', { name: first }) : tr('You said you can’t make it'), tone: mine ? 'e' : 'n' };
   const promised = v.wasYes || v.status === 'cancelled'; // they had said yes: whoever was to come reads it in red
@@ -122,7 +124,7 @@ const SAY: [RegExp, string][] = [
   [/invite: already answered/, 'You already answered this invite.'],
   [/invite: already closed/, 'This invite is closed already.'],
   [/invite: changed/, 'The time of this job changed a moment ago. Look at the new time and answer again.'],
-  [/invite: too late/, 'The time of this job has passed.'],
+  [/invite: too late/, 'This job is over, or its time has passed.'],
 ];
 export const inviteRefusal = (msg: string | null | undefined): string =>
   SAY.find(([re]) => re.test(msg ?? ''))?.[1] ?? openRefusal(msg) ?? blockedSay(msg) ?? 'Could not save. Try again.';

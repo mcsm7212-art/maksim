@@ -3,8 +3,8 @@ import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_
 // Same rule as public.bad_text() in the database (migrations 0033, 0094 and 0103): rude words in English, Spanish and
 // Russian, also with tricks like sh1t or f*ck. Used to warn in the form; the database refuses them anyway.
 // The lists are kept letter for letter as in the database: scripts/check-open-text.mts compares them.
-/** Anywhere in a word: no ordinary word has these inside ("Matsushita", "niggling" and «скипидар», turpentine, are looked at). */
-export const RUDE_ANY = '(fuck|shit(?!a|o|su|zu|eru)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn(?!chai|sak|thip|tip)|pussy(?![ -]willow)|motherf|mierda|chinga(?!ri)|hijuep|hijoput|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп(?!ил|лен)|пидор|(?<!ски)пидар|гандон|pizd|blyad|blyat|pidor|zalup)';
+/** Anywhere in a word: no ordinary word has these inside ("Matsushita", "niggling", «скипидар», turpentine, and "pichinga", a jug, are looked at). */
+export const RUDE_ANY = '(fuck|shit(?!a|o|su|zu|eru)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn(?!chai|sak|thip|tip)|pussy(?![ -]willow)|motherf|mierda|(?<!pi)ching(a(?!ri)|ue(?!tt))|hijuep|hijoput|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп(?!ил|лен)|пидор|(?<!ски)пидар|гандон|pizd|blyad|blyat|pidor|zalup)';
 /** Whole words only ("sex bolt" is a door bolt, "bastard file" is a file). */
 export const RUDE_WORD = '(^|[^a-zа-я])(cock|cocks|sex(?![ -]bolt)|sexy|anal|cum|tits|boobs?|penis|vagina|rape|slut|bastard(?![ -](file|cut|rasp|saw|thread|size))|retard|nude|ass|puta|puto|culo|verga|joto|pinche|жоп[аыуе]|сук[аи]|мудак|мраз[ьи]|еба[лт]|ебл[аио]|zhop[ae]|suka)($|[^a-zа-я])';
 /** At the start of a word: "страхуем" (we insure) and "ослаблять" (to loosen) are ordinary words with the same letters inside. */
@@ -13,9 +13,9 @@ export const RUDE_START = '(^|[^a-zа-я])(ебан|заеб|уеб|выеб|о�
 export const VALVES = '(ball|sill|stop|pet|bib|gas|curb|corporation|drain|hose|air|water|angle|test|gauge|pilot|shut-?off|cut-?off)[ -]?cocks?|boob lights?|nude (paint|colou?r|shade|tone)s?|ass[\'’]y|cum laude|same[ -]sex|pinche (aqui|aca|el boton|el enlace|de cocina)';
 /** Plain numbers are not letters in disguise: "455 dollars" is not "ass dollars". */
 export const PLAIN_NUMBER = '(^|[^a-z0-9@$!|*])[0-9][0-9.,]*(?![a-z0-9@$!|*])';
-// (an old iPhone cannot read a pattern that looks behind, the whole page would stop: «скипидар» is taken out of the text instead)
-const ANY = new RegExp(RUDE_ANY.replace('(?<!ски)', '')), WORD = new RegExp(RUDE_WORD), START = new RegExp(RUDE_START), VALVE = new RegExp(VALVES, 'g'), NUMBER = new RegExp(PLAIN_NUMBER, 'g');
-const plain = (s: string) => { const t = s.replace(VALVE, ' ').replace(/скипидар/g, 'ски'); return ANY.test(t) || WORD.test(t) || START.test(t); };
+// (an old iPhone cannot read a pattern that looks behind, the whole page would stop: «скипидар» and "pichinga" are taken out of the text instead)
+const ANY = new RegExp(RUDE_ANY.replace('(?<!ски)', '').replace('(?<!pi)', '')), WORD = new RegExp(RUDE_WORD), START = new RegExp(RUDE_START), VALVE = new RegExp(VALVES, 'g'), NUMBER = new RegExp(PLAIN_NUMBER, 'g');
+const plain = (s: string) => { const t = s.replace(VALVE, ' ').replace(/скипидар/g, 'ски').replace(/piching/g, 'pi '); return ANY.test(t) || WORD.test(t) || START.test(t); };
 
 export function badText(t: string | null | undefined): boolean {
   const map: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '@': 'a', $: 's', '5': 's', '!': 'i', '|': 'i' };

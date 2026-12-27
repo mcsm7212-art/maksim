@@ -23,8 +23,8 @@ type Opt = { id: string; label: string; name?: string; price?: number | null; li
    *  the job ('': for one or for the whole job, the page cannot tell). null or absent: the price of the whole job. */ unit?: string | null };
 /** An open job with this client. `agreed`: a quote for it was accepted; until then the client's order says the price comes in the quote.
  *  `now`: the quote the next one takes the place of (the newest one accepted or still waiting): the form starts from its lines.
- *  `hours`: how long the visit stands in the calendar (null: nobody said). `fee`: the visit fee the client read when asking for it. */
-type Job = Opt & { agreed?: boolean; svc?: string | null; now?: OpenQuote | null; hours?: number | null; fee?: number | null };
+ *  `hours`: how long the visit stands in the calendar (null: nobody said). `fee`, `urgent`: the visit fee and the fee of an urgent visit the client read when asking for it. */
+type Job = Opt & { agreed?: boolean; svc?: string | null; now?: OpenQuote | null; hours?: number | null; fee?: number | null; urgent?: number | null };
 /** An open quote for a new job in this chat: a new one either replaces it ("new version") or is another job. */
 export type OpenQuote = { id: string; /** 'sent' = waits for the client's answer, 'accepted' */ status?: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null; hours?: number | null; duration?: string | null; validUntil?: string | null };
 /** `hrs`: the length chosen (0104); `duration`: the words of a quote or a draft from before it, only shown beside the choice. */
@@ -781,6 +781,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       {materials > 0 && <span className="mu xs">{t('The client reads this as the price before sales tax. Tax on materials, if you charge it, has its own field on the bill.')}</span>}
       {taxOver && <div className="note law xs">⚖ {t('With sales tax on the materials the bill can reach $1,000. Without a CSLB license the bill has to stay under $1,000 with the tax too.')}</div>}
       {forJob?.fee ? <span className="mu xs">{t('The client saw a visit fee of {fee} when asking. It is part of this price, not on top of it: count it in.', { fee: usdShort(forJob.fee) })}</span> : null}
+      {forJob?.urgent ? <span className="mu xs">{t('The client saw {fee} for an urgent visit when asking. It is part of this price, not on top of it: count it in.', { fee: `+${usdShort(forJob.urgent)}` })}</span> : null}
       <textarea className="inp" name="includes" {...x('includes')} maxLength={1000} placeholder={t('What is included (e.g. parts, cleanup, 1-year warranty on labor)')} />
       <textarea className="inp" name="notes" {...x('notes')} maxLength={1000} placeholder={t('What may need a separate agreement (e.g. if the valve body is damaged)')} />
       <label className="f sm">{t('About how long the job takes')}

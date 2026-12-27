@@ -120,7 +120,7 @@ export async function GET(req: Request) {
   const [mates, useful, invites, link] = !me.pro ? [] : await Promise.all([
     all('friends', (a, b) => sb.rpc('my_friends').range(a, b)),
     all('useful_pros', (a, b) => sb.from('pro_helpers').select(`helper_id, note, created_at, pro:pros!pro_helpers_helper_id_fkey(${WHO})`).eq('pro_id', me.id).order('created_at').order('helper_id').range(a, b)),
-    all('job_invites', (a, b) => sb.from('job_invites').select(`id, starts_at, hours, city, task, pay, status, answer_note, answered_at, closed_at, close_note, created_at, from:pros!job_invites_from_id_fkey(${WHO}), to:pros!job_invites_to_id_fkey(${WHO})`).order('created_at').order('id').range(a, b)),
+    all('job_invites', (a, b) => sb.from('job_invites').select(`id, starts_at, hours, city, task, pay, status, answer_note, answered_at, closed_at, closed_why, close_note, over_at, created_at, from:pros!job_invites_from_id_fkey(${WHO}), to:pros!job_invites_to_id_fkey(${WHO})`).order('created_at').order('id').range(a, b)),
     me.pro.status === 'verified' ? sb.rpc('my_pro_link') : null,
   ]);
   if (link?.error) incomplete.push('personal_link');

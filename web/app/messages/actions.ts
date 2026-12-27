@@ -163,7 +163,7 @@ export async function answerHandoff(_p: { error?: string } | undefined, f: FormD
     if (was?.status === (yes ? 'agreed' : 'declined')) { revalidatePath(`/messages/${conv}`); if (yes && was.new_conversation_id) redirect(`/messages/${was.new_conversation_id}`); return; }
   }
   if (error?.message.includes('nothing to answer')) { revalidatePath(`/messages/${conv}`); return { error: 'The pro took this suggestion back, or it has an answer already. The chat shows how it stands now.' }; }
-  if (error) return { error: /not available any more/.test(error.message) ? 'This pro is not available.' : blockedSay(error.message) ?? 'Could not send. Please try again.' };
+  if (error) return { error: /not available any more/.test(error.message) ? 'This pro is not available.' : /too many new chats/.test(error.message) ? 'You opened too many new chats in the last 24 hours. You can open new ones later. The chats you already have stay open.' : blockedSay(error.message) ?? 'Could not send. Please try again.' };
   if (data) redirect(`/messages/${data}`);
   revalidatePath(`/messages/${conv}`);
 }

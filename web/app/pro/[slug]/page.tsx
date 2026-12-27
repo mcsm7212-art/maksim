@@ -305,7 +305,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const chatNote = sp.chat === 'closed' ? tr('{name} does not take messages from other pros right now.', { name: first })
     : sp.chat === 'blocked' ? (iBlocked ? tr('You blocked {name}. To write to them, press “Unblock” first.', { name: first }) : tr('{name} does not take messages right now.', { name: first }))
     : sp.chat === 'own' && isOwner ? tr('This is your own page. Clients write to you from here, and you answer in Messages.')
-    : sp.chat === 'busy' ? tr('You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.')
+    : sp.chat === 'busy' ? tr('You opened too many new chats in the last 24 hours. You can open new ones later. The chats you already have stay open.')
     : sp.chat === 'gone' || sp.chat === 'error' ? tr('The chat did not open. Press “Message” once more.')
     : sp.chat === 'signin' && !me ? tr('Sign in to write to {name}.', { name: first })
     : sp.chat === 'demo' ? tr('Demo mode: chat turns on when the database is connected.') : null;

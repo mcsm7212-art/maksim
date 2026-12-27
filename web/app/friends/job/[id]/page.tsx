@@ -40,7 +40,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
   const v = await inviteById(id); if (!v) { await notesSeen(sb, page, unread); notFound(); }
   const mine = v.fromId === me.id; const other = mine ? v.toId : v.fromId;
   const from = new Date(v.startsAt), end = inviteEnd(v);
-  const asked = v.status === 'asked' && from.getTime() > Date.now(), agreed = v.status === 'yes', ahead = end.getTime() > Date.now();
+  const asked = v.status === 'asked' && from.getTime() > Date.now(), agreed = v.status === 'yes', ahead = end.getTime() > Date.now() && !v.overAt;
   const [p, place, visits, busy, job] = await Promise.all([
     sb.from('pros').select(FRIEND_COLS).eq('id', other).maybeSingle().then((r) => read<any>(r)),
     invitePlace(id),
@@ -80,7 +80,11 @@ export default async function InviteView({ params, searchParams }: { params: Pro
       <div className="card formcard">
         <span><span className={`badge ${st.tone}`}>{st.text}</span></span>
         {v.moved && asked && <p className="note sm" style={{ margin: 0 }}>🗓 {tr(mine ? 'The visit moved, so {name} is asked about the new time.' : 'The visit moved. This is the new time: can you still come?', { name: first })}</p>}
-        {v.closedWhy && <p className="note sm" style={{ margin: 0 }}>{tr(v.closedWhy === 'stopped'
+        {agreed && v.overAt && end.getTime() > Date.now() && <p className="note sm" style={{ margin: 0 }}>{tr(mine ? 'The visit is done before the planned end, so this job is over for both of you.' : 'The visit is done before the planned end, so the rest of this time is free in your calendar again.')}</p>}
+        {v.closedWhy && <p className="note sm" style={{ margin: 0 }}>{tr(v.closedWhy === 'done'
+          ? !mine ? 'The work was done before this time, so you do not need to come.' : knew ? 'The visit was done before this time, so this invite is closed. Your colleague knows that they do not need to come.'
+            : 'The visit was done before this time, so this invite is closed. Your colleague had not answered it and got no note.'
+          : v.closedWhy === 'stopped'
           ? !mine ? 'NovaFides stopped the page of the pro who invited you, so you do not need to come.' : knew ? 'NovaFides stopped your page, so this invite is closed. Your colleague knows that they do not need to come.'
             : 'NovaFides stopped your page, so this invite is closed. Your colleague had not answered it and got no note.'
           : mine ? knew ? 'You had no confirmed contractor license any more, and without one nobody may work for you: that is why this invite is closed. Your colleague knows.'
@@ -94,7 +98,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
           <div><dt>{tr('When')}</dt><dd><b>{todayWords(lang, from)}</b><br />{clock(v.startsAt)}–{clock(end.toISOString())} <span className="mu sm">({nForm(v.hours, lang, FORMS.hours)})</span></dd></div>
           <div><dt>{tr('Where')}</dt><dd>{place?.address ? <>{place.address}{area ? <><br /><span className="mu xs">{tr(mine ? 'The street comes when you confirm the new time of the visit.' : 'The street comes when {name} confirms the new time.', { name: first })}</span></>
             : <> <a className="xs" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.address)}`} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a></>}</> : v.city}
-            {!place && asked && <><br /><span className="mu xs">{tr('You see the address and the phone after you say yes.')}</span></>}</dd></div>
+            {!place && asked && <><br /><span className="mu xs">{tr(v.bookingId && (v.moved || since) ? 'You see the phone after you say yes, and the address once {name} has confirmed the new time.' : 'You see the address and the phone after you say yes.', { name: first })}</span></>}</dd></div>
           <div><dt>{tr('What to do')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{v.task}</dd></div>
           <div><dt>{tr('Pay')}</dt><dd>{v.pay}</dd></div>
           {mine && job && <div><dt>{tr('Your visit')}</dt><dd><Link href={`/orders/${v.bookingId}`}>{nameOf(job)}</Link>{(job as any).status === 'cancelled' && <> · {tr('the visit was cancelled')}</>}</dd></div>}

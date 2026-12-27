@@ -25,24 +25,28 @@ export default async function Removed({ searchParams }: { searchParams: Promise<
   const tr = await getT(); const lang = await getLang(); const sp = await searchParams; const n = howMany(sp.n);
   if (!isLive()) redirect('/account');
   const me = await getMe(); if (!me) redirect('/login?next=/account/removed');
-  const sb = await supabaseServer(); const mine = () => sb.from('removed_things').select('id, what, body, photos, link, reason, words, objection, objected_at, decision, answer, decided_at, created_at').eq('author_id', me.id);
+  const sb = await supabaseServer(); const mine = () => sb.from('removed_things').select('id, what, thing_id, body, photos, link, reason, words, objection, objected_at, decision, answer, decided_at, created_at').eq('author_id', me.id);
   const { list: rows, more } = cut((read(await mine().order('created_at', { ascending: false }).order('id').limit(n + 1)) ?? []) as any[], n);
   // the record a note leads to, when it is older than the ones shown (ToRecord): it stands above the list
   const far = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(sp.r ?? '') && !rows.some((r) => r.id === sp.r) ? read(await mine().eq('id', sp.r!).maybeSingle()) as any : null;
   const shut = me.pro?.status === 'suspended'; // the page of the pro is closed, and the posts with it (posts_read)
   // put back, but what it stood under is removed: nobody sees it, and its link opens nothing (0112)
   const under = new Set(rows.concat(far ?? []).some((r) => r.decision === 'back') ? ((extra(await sb.rpc('my_removed_under')) ?? []) as { id: string }[]).map((x) => x.id) : []);
+  // put back, and removed once more after that: it has a newer card, and this one does not say that it stands on the site
+  const same = (a: any, b: any) => a.what === b.what && a.thing_id === b.thing_id && Date.parse(b.created_at) > Date.parse(a.created_at);
+  const later = far?.decision === 'back' ? Boolean((extra(await mine().eq('what', far.what).eq('thing_id', far.thing_id).gt('created_at', far.created_at).limit(1)) ?? []).length) : false;
+  const gone = (r: any) => r.decision === 'back' && (r.id === far?.id ? later : rows.some((x) => same(r, x)));
   const Card = ({ r }: { r: any }) => (
     <article id={`r-${r.id}`} className="card formcard rep-card">
       {/* (closed photos: it was a post for friends; without them nothing says who read it) */}
       <span><b>{tr(isThing(r.what) ? thingSay(r.what, (r.photos ?? []).some((u: string) => u.startsWith(CLOSED)) || undefined).name : 'A post or a comment')}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span>{' '}
-        <span className={`badge ${r.decision === 'back' && !under.has(r.id) ? 'ok' : 'n'}`}>{tr(r.decision === 'back' ? under.has(r.id) ? 'Allowed again' : 'Back on the site' : 'Removed')}</span></span>
+        <span className={`badge ${r.decision === 'back' && !gone(r) && !under.has(r.id) ? 'ok' : 'n'}`}>{tr(r.decision === 'back' && !gone(r) ? under.has(r.id) ? 'Allowed again' : 'Back on the site' : 'Removed')}</span></span>
       {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
       <PhotoGrid photos={ourPhotos(r.photos)} tr={tr} />
       <span><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <><br /><span className="rep-text">“{r.words}”</span></>}<br /><Link className="sm tap" href="/rules#community">{tr('Read the rule')}</Link></span>
       {r.objection && <span className="sm"><b>{tr('You asked to look again:')}</b> <span className="rep-text">{r.objection}</span></span>}
       {r.decision
-        ? <p className="note" style={{ margin: 0 }}>{tr(r.decision !== 'back' ? 'We looked again. It stays removed.' : under.has(r.id) ? 'We looked again: it may stand on the site. But what it stood under was removed, so nobody sees it now.' : 'We looked again and put it back.')}{r.answer && <><br /><span className="rep-text">“{r.answer}”</span></>}{r.decision === 'back' && !under.has(r.id) && r.link && <> <Link href={r.link}>{tr('Open it')}</Link></>}</p>
+        ? <p className="note" style={{ margin: 0 }}>{tr(r.decision !== 'back' ? 'We looked again. It stays removed.' : gone(r) ? 'We looked again and put it back. Later it was removed once more: the reason stands on its newer card.' : under.has(r.id) ? 'We looked again: it may stand on the site. But what it stood under was removed, so nobody sees it now.' : 'We looked again and put it back.')}{r.answer && <><br /><span className="rep-text">“{r.answer}”</span></>}{r.decision === 'back' && !gone(r) && !under.has(r.id) && r.link && <> <Link href={r.link}>{tr('Open it')}</Link></>}</p>
         : r.objection ? <p className="note" style={{ margin: 0 }}>{tr('A person looks at it again and answers within 3 business days.')}</p>
         : <details className="rep-ask"><summary className="btn ghost sm">{tr('Do not agree? Ask to look again')}</summary>
             <ActionForm action={askAgain} draft={`again_${r.id}`} className="list" style={{ marginTop: 10 }}>

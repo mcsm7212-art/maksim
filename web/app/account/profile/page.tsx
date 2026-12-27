@@ -36,10 +36,11 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
     sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
     sb.rpc('pro_license_no', { p: me.id }), // own checked license, or the company's once the company is verified
     sb.from('pro_stats').select('reviews, jobs').eq('pro_id', me.id).maybeSingle(),
+    sb.from('bookings').select('id').eq('pro_id', me.id).is('company_id', null).not('status', 'in', '(done,cancelled)').limit(1), // jobs of their own, not the company's
   ]);
   // a database that does not answer never looks like a profile without services, hours, reviews or a license
   got.forEach((r) => { read<unknown>(r); });
-  const [{ data: p }, { data: own }, { data: svcs }, { data: hours }, { data: worksUnder }, { data: stats }] = got;
+  const [{ data: p }, { data: own }, { data: svcs }, { data: hours }, { data: worksUnder }, { data: stats }, { data: ownJobs }] = got;
   const lic = licenseOf(p); const company = (me.companies.find((c) => c.id === p.company_id)?.name ?? tr('Company')).replace(/\.$/, ''); // a sentence ends with it: “Bay Plumbing Inc.”
   const noNumber = Boolean(p.company_id) || p.trade === 'handyman'; // a technician works under the company's license, a handyman without one
   // Lists saved another way may hold a list inside a list or other values: the form shows only the text items.
@@ -86,6 +87,8 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
               : lic.license ? `✅ ${tr('Checked by NovaFides. Jobs that need a license are open to you.')}`
                 : p.company_id ? tr('You work under the license of {company}. It is not checked now. Until then: jobs under $1,000 total (labor and materials), with no permit, working alone.', { company })
                   : `${tr('Handyman work: jobs under $1,000 total (labor and materials), with no permit, working alone. Bigger jobs need a CSLB license.')} ${tr('If you hold a CSLB license, write to support@novafides.pro: the trade on your page has to change first.')}`}</span>
+            {p.company_id && p.trade !== 'handyman' && (ownJobs ?? []).length > 0 && <><span className="sm">{tr('You also have jobs of your own, taken before you joined the company. Its license does not cover them: the ones that need a license need your own.')}</span>
+              <LicenseBox number={p.license_no ?? null} status={p.license_status ?? 'none'} auto={p.license_auto ?? null} proName={p.display_name} cslb="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" own /></>}
           </div>
         : <LicenseBox number={p.license_no ?? null} status={p.license_status ?? 'none'} auto={p.license_auto ?? null} proName={p.display_name} cslb="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" />}</div>
       <ProForm uid={me.id} initial={initial} />

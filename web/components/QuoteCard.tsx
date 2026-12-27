@@ -17,6 +17,9 @@ export type QuoteView = { id: string; conv: string; title: string; lines: QuoteL
   validUntil: string | null; /** How long the job takes (0104); a quote from before it has only words. */ hours?: number | null; duration?: string | null; license?: string | null; /** That license covers the job of this open quote no more. */ licenseGone?: boolean; permit?: boolean | null; service?: string | null; servicePermit?: boolean; version: number; status: string; bookingId: string | null; at: string;
   /** When it was accepted, declined, withdrawn, replaced or closed. */
   decidedAt?: string | null; declineReason?: string | null;
+  /** Why it was closed (0109): the page of its pro was stopped, or of the company; the pro left the company; the client closed the account.
+   *  null: with its job (finished, cancelled, given to somebody else), or before this was kept. */
+  closedWhy?: 'stopped' | 'company' | 'left' | 'account' | null;
   /** Its job goes on with the same pro: a closed quote was not closed with the job (the page of the pro was stopped, or another technician had the job for a while). */
   jobStays?: boolean;
   /** Its title and lines that are the exact name of a catalog job, with the names in the other languages (quoteViews). */
@@ -81,6 +84,13 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
   const total = usd(q.total);
   const decided = q.decidedAt ? momentDayWords(q.decidedAt, lang) : '';
   const ver = q.version > 1 ? ` (${t('version {n}', { n: q.version })})` : '';
+  // Why it is not open any more. A quote for a new job from before the reason was kept was closed by one thing only: its pro's page was stopped.
+  const why = q.closedWhy ?? (q.bookingId ? null : 'stopped'), reads = role === 'client' || !mine;
+  const closed = why === 'stopped' ? (reads ? 'No longer open: NovaFides stopped this pro’s page on {d}.' : 'No longer open: NovaFides stopped your page on {d}. Once the page is approved again, send a new quote.')
+    : why === 'company' ? (role === 'client' ? 'No longer open: NovaFides stopped this company’s page on {d}.' : 'No longer open: NovaFides stopped the page of your company on {d}.')
+    : why === 'left' ? (reads ? 'No longer open since {d}: this pro left the company the quote was from.' : 'No longer open since {d}: you are no longer with the company it was for.')
+    : why === 'account' ? 'No longer open since {d}: the client closed the account.'
+    : q.jobStays ? 'No longer open since {d}.' : 'No longer open: the job was finished, cancelled or given to another technician.';
   // the way on from a pro whose page NovaFides stopped: the pros of the same job
   const another = <Link className="tap sm" href={q.service ? `/search?svc=${q.service}` : '/search'}>{t('Find another pro')} →</Link>;
   return (
@@ -115,9 +125,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
         : <div className="mu xs">{t('Valid until {d}', { d: dayWords(q.validUntil, lang) })}</div>)}
       {q.status === 'withdrawn' && decided && <div className="mu xs">{t('Withdrawn by the pro on {d}.', { d: decided })}</div>}
       {q.status === 'declined' && decided && <div className="mu xs">{t(DECLINED[q.declineReason ?? ''] ?? 'Declined on {d}.', { d: decided })}</div>}
-      {/* a quote for a new job is closed by one thing only: NovaFides stopped the page of its pro (stop_visits) */}
-      {q.status === 'closed' && <div className="mu xs">{t(q.bookingId ? q.jobStays ? 'No longer open since {d}.' : 'No longer open: the job was finished, cancelled or given to another technician.'
-        : role === 'client' || !mine ? 'No longer open: NovaFides stopped this pro’s page on {d}.' : 'No longer open: NovaFides stopped your page on {d}. Once the page is approved again, send a new quote.', { d: decided })}</div>}
+      {q.status === 'closed' && <div className="mu xs">{t(closed, { d: decided })}</div>}
       {q.status === 'closed' && !q.bookingId && role === 'client' && another}
       {open && role === 'client' && q.together != null && <div className="note law xs">⚖ {t('With the other quotes of this pro this makes {sum}. A pro without a CSLB license may not take a job of $1,000 or more, also not in parts. If all of it is one job, choose a pro with a license.', { sum: usd(q.together) })}</div>}
       {open && role === 'client' && (step === 'accept'

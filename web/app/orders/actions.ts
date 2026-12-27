@@ -247,9 +247,11 @@ export async function closeOfficeRequest(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'req'); const back = safePath(str(f, 'back', 300), '/business');
   const { sb } = await who(back);
-  const { error } = await sb.rpc('close_office_request', { req: id }); if (silent(error)) return { error: LOST_PRESS };
+  const { data: closed, error } = await sb.rpc('close_office_request', { req: id }); if (silent(error)) return { error: LOST_PRESS };
   revalidatePath(back); revalidatePath('/business'); revalidatePath('/business/board');
-  return error ? { error: 'Could not save. Reload the page and try again.' } : { ok: 'Done: the technician stays on the visit, and the one who asked is told.' };
+  // (settled before: by a colleague, or by the technician who set off after all; nobody is told anything by this press)
+  return error ? { error: 'Could not save. Reload the page and try again.' } : closed === false && !pressedAgain(f) ? { error: 'This was settled already, so nothing was sent now. The page shows how the visit stands.' }
+    : { ok: 'Done: the technician stays on the visit, and the one who asked is told.' };
 }
 
 /** The client moves a visit to another free time; the pro confirms again. It is the visit the page showed: one that was confirmed, moved or given

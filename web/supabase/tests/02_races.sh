@@ -52,8 +52,8 @@
 #    a bill of the company is closed to who left it). Then the other way round: the note goes to the office, not to the
 #    manager who left (their open job went back to the office).
 # 20) The client accepts a quote for a new job at the moment its pro joins another company (Codex Part 6 review 5): the
-#    accept waits for the move and is refused, because the client saw the license of the pro's old company; the job is
-#    never made for the new company under a license the client did not see (0078).
+#    accept waits for the move and is refused: the offers of who leaves a company close with it (0109; before that the
+#    license of the old company, which the client saw, had lapsed, 0078). The job is never made for the new company.
 # 21) A pro sends a change quote for a job of the old team at the moment they accept a link to another company (Codex
 #    Part 6 review 6): both take the pro's row before the job (the send since 0109), so one waits for the other. The
 #    move behind the send gives the job back to the office and closes the quote; the send behind the move is refused,
@@ -649,10 +649,10 @@ wait || true
 grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
 grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
 grep -q 'ERROR' "$T/w" && fail "the move to the other company failed: $(cat "$T/w")"
-grep -q 'license lapsed' "$T/x" || fail "the quote was accepted under the old company's license after the pro moved: $(cat "$T/x")"
-[ "$(q "select status || ',' || coalesce(booking_id::text, 'none') from public.quotes where id = '$Q20'"),$(q "select company_id from public.pros where id = '$P20'")" = "sent,none,$CO20" ] \
+grep -q 'no longer open' "$T/x" || fail "the quote was accepted under the old company's license after the pro moved: $(cat "$T/x")"
+[ "$(q "select status || ',' || coalesce(closed_why, '-') || ',' || coalesce(booking_id::text, 'none') from public.quotes where id = '$Q20'"),$(q "select company_id from public.pros where id = '$P20'")" = "closed,left,none,$CO20" ] \
   || fail "the quote or the pro is not as expected after case 20"
-echo "ok  a quote for a new job accepted at the moment its pro joins another company waits and is refused: the client saw the old company's license (0078)"
+echo "ok  a quote for a new job accepted at the moment its pro joins another company waits and is refused: the pro's offers for the old company closed with the move (0078, 0109)"
 
 # 21) a pro sends a change quote for a job of the old team at the moment they accept a link to another company
 P21=00000000-0000-0000-0000-000000000ad1; C21=40000000-0000-0000-0000-000000000ad1; JOB21=70000000-0000-0000-0000-000000000ad1

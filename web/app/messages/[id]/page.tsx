@@ -23,7 +23,7 @@ import { askedBeyond } from '@/lib/license-note';
 import { getLang } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { getT } from '@/lib/i18n';
-import { momentDayWords, pacificToday, slotLabel, TZ } from '@/lib/time';
+import { inlineSlot, momentDayWords, pacificToday, slotLabel, TZ } from '@/lib/time';
 import { QUOTE_COLS, quoteViews } from '@/lib/quote-views';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { officeBookable } from '@/lib/office';
@@ -154,7 +154,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
   if (iAmPro && !shut) {
     const pr = read(await sb.from('pros').select('trade').eq('id', me.id).maybeSingle());
-    const open = read<any[] | null>(await sb.from('bookings').select(`id, pro_id, starts_at, status, hours, trip_fee, quote_id, price_estimate, price_usual, price_whole, price_by, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at'));
+    const open = read<any[] | null>(await sb.from('bookings').select(`id, pro_id, starts_at, status, hours, trip_fee, urgent_fee, quote_id, price_estimate, price_usual, price_whole, price_by, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at'));
     // The license the database checks for a quote (0078): a new job, the pro's own or current company's license for this
     // trade; a change quote, the license that covers that job (a job of a team the pro left keeps that team's license).
     const [works, jobLic] = await Promise.all([
@@ -169,11 +169,17 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     const keyOf = new Map(((qs ?? []) as any[]).filter((q) => q.pro_id === me.id && q.submit_key).map((q) => [q.id as string, q.submit_key as string]));
     quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at, key: keyOf.get(q.id) ?? null }))} licensed={licensed} job={typeof spx.job === 'string' ? spx.job : undefined}
       openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null, hours: q.hours ?? null, duration: q.duration ?? null, validUntil: q.validUntil ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null, unit: perPiece(s) ? priceUnit(s) : null }))}
-      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), fee: Number(b.trip_fee) || null, svc: b.service_id, price: proPrice(b), unit: priceFrom(b) ? ownUnit(b) ?? '' : null, name: jobName(b, 'en', ''), hours: b.hours, now: quotes.filter((q) => q.bookingId === b.id && (q.status === 'sent' || q.status === 'accepted')).pop() ?? null, label: `${jobName(b, lang, tr('Job'))}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
+      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), fee: Number(b.trip_fee) || null, urgent: Number(b.urgent_fee) || null, svc: b.service_id, price: proPrice(b), unit: priceFrom(b) ? ownUnit(b) ?? '' : null, name: jobName(b, 'en', ''), hours: b.hours, now: quotes.filter((q) => q.bookingId === b.id && (q.status === 'sent' || q.status === 'accepted')).pop() ?? null, label: `${jobName(b, lang, tr('Job'))}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
   const isClientChat = Boolean(cc.pro_id && !cc.peer_id && !cc.company_id && !colleagueChat);
   const ho = isClientChat ? read<any[] | null>(await sb.from('handoffs').select('id, status, note, from_pro, to_pro, new_conversation_id, to:pros!handoffs_to_pro_fkey(display_name, slug)').eq('conversation_id', id).order('created_at', { ascending: false }).limit(1))?.[0] ?? null : null;
+  // Passing the job on cancels nothing: what stands between the client and the first pro is said on both sides, before the yes and after it (answer_handoff
+  // tells the first pro of the same visits).
+  const stands = isClientChat && (iAmPro || iAmClient) ? ((visits ?? []) as any[]).filter((b) => b.pro_id === cc.pro_id && !b.company_id && ['needs_time', 'requested', 'confirmed'].includes(b.status) && !requestClosing(b)
+    && (!b.starts_at || Date.parse(b.starts_at) > Date.now())).slice(0, 3) : [];
+  const Stands = ({ say }: { say: [timed: string, open: string] }) => stands.length > 0 && <span className="sm">{stands.map((b) => <span key={b.id} style={{ display: 'block' }}>
+    {tr(say[b.starts_at ? 0 : 1], { name: other, time: b.starts_at ? inlineSlot(b.starts_at, tr, lang) : '' })}{' '}<Link className="tap" href={`/orders/${b.id}`}>{tr(b.starts_at ? 'Open the visit' : 'Open the order')}{'\u00a0'}→</Link></span>)}</span>;
   const colleagues = iAmPro ? ((read<any[] | null>(await sb.from('pro_contacts').select('colleague:pros!pro_contacts_colleague_id_fkey(id, display_name, status)').eq('pro_id', me.id).order('created_at').limit(60)) ?? []).map((x) => x.colleague).filter((x) => x?.status === 'verified')) : [];
   // A technician does not give the company's client away: the database says whose office decides (client_office), and refuses it (offer_handoff).
   // An open visit from it: "I can’t make it" stands on its order until the work starts. Else a word to the office, where they are still on its team.
@@ -273,14 +279,18 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         <span><Link href={`/pro/${ho.to?.slug}`} target="_blank"><b>{ho.to?.display_name}</b></Link> · <Link href={`/pro/${ho.to?.slug}`} target="_blank">{tr('See the profile')}</Link></span>
         {ho.note && <span className="mu sm" style={{ whiteSpace: 'pre-wrap' }}>“{ho.note}”</span>}
         <span className="mu xs">{tr('If you agree, a chat with {name} opens and they see this note. Your phone and address are not passed on. If not, nothing changes.', { name: ho.to?.display_name ?? '' })}</span>
+        <Stands say={['A yes does not cancel your visit with {name} ({time}). If you do not need it, cancel it on its page.', 'A yes does not close your request to {name}. If you do not need it, cancel it on its page.']} />
         <div className="chips">
           <Press action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><input type="hidden" name="yes" value="1" /><button className="btn sm">{tr('Yes, open a chat with {name}', { name: callName(ho.to?.display_name ?? '') })}</button></Press>
           <Press action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><button className="btn ghost sm">{tr('No, thanks')}</button></Press>
         </div>
       </div>}
-      {ho && cc.client_id === me.id && ho.status === 'agreed' && <div className="note">🤝 {tr('This job was passed to {name}.', { name: ho.to?.display_name ?? '' })}{ho.new_conversation_id && <> <Link href={`/messages/${ho.new_conversation_id}`}>{tr('Open the chat')}</Link></>}</div>}
+      {ho && cc.client_id === me.id && ho.status === 'agreed' && <div className="note">🤝 {tr('This job was passed to {name}.', { name: ho.to?.display_name ?? '' })}{ho.new_conversation_id && <> <Link href={`/messages/${ho.new_conversation_id}`}>{tr('Open the chat')}</Link></>}
+        <Stands say={['Your visit with {name} ({time}) still stands. If you do not need it, cancel it on its page.', 'Your request to {name} is still open. If you do not need it, cancel it on its page.']} /></div>}
       {ho && iAmPro && ho.status !== 'withdrawn' && <div className="note">🤝 {tr(ho.status === 'asked' ? 'You suggested {name}. Waiting for the client to answer.' : ho.status === 'agreed' ? 'The client agreed: the job went to {name}.' : 'The client preferred not to be passed to {name}.', { name: ho.to?.display_name ?? '' })}
-        {ho.status === 'asked' && <Press action={withdrawHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><button className="linkbtn">{tr('Take it back')}</button></Press>}</div>}
+        {ho.status === 'asked' && <Press action={withdrawHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><button className="linkbtn">{tr('Take it back')}</button></Press>}
+        {ho.status === 'asked' ? <Stands say={['Your visit ({time}) stands until one of you cancels it. If the client agrees and you are not coming, cancel it on its page.', 'This job stays yours until one of you cancels it. If the client agrees, cancel it on its page.']} />
+          : ho.status === 'agreed' && <Stands say={['Your visit ({time}) still stands. If you are not coming, cancel it on its page.', 'This job is still open on your side. If you are not doing it, cancel it on its page.']} />}</div>}
       {formerFirm && <div className="note sm" role="note" style={{ margin: '6px 0 0' }}>{tr('{name} is not with {company} any more. Questions and payments for the job they did for {company} go to its office.', { name: first, company: formerFirm.name })}{' '}
         {formerFirm.slug ? <Press action={openChat} nav><input type="hidden" name="company" value={formerFirm.slug} /><button className="linkbtn">💬 {tr('Write to the office')}</button></Press> : <Link className="tap" href={`/orders/${formerFirm.order}`}>{tr('Open the order')}{'\u00a0'}→</Link>}</div>}
       {!shut && officeVisit && <p className="note sm" role="note" style={{ margin: '6px 0 0' }}>{tr(OFFICE_JOB)} <Link className="tap" href={`/orders/${officeVisit.id}`}>{tr('Open the order')}{'\u00a0'}→</Link></p>}
@@ -295,7 +305,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
             {colleagues.map((x: any) => <option key={x.id} value={x.id}>{x.display_name}</option>)}</select>
           <textarea className="inp" name="note" maxLength={600} style={{ minHeight: 56 }} placeholder={tr('What the job is, in a few words. No client name, phone or address.')} />
           <OpenText names="note" say="Your client reads this first, then the colleague." quiet />
-          <span className="mu xs">{tr('The client is asked first. Your colleague sees the job only after the client agrees.')}</span>
+          <span className="mu xs">{tr('The client is asked first. Your colleague sees the job only after the client agrees.')}{stands.length > 0 && ` ${tr('It does not cancel your visit: do that on its page.')}`}</span>
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the client')}</button>
         </ActionForm> : <p className="mu sm">{tr('Add a pro to your friends first: open their page and press “Add as a friend”.')}</p>}
       </details>}

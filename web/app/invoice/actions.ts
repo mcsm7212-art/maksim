@@ -241,6 +241,6 @@ async function reminders(f: FormData, fn: string, args: Record<string, unknown>,
   revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/account/invoices');
   const m = error && !(done && error.message.includes(done)) ? error.message : null;
   if (m) return { error: m.includes('too soon') ? 'A reminder went out less than a day ago. One reminder a day at most.' : m.includes('too many') ? 'Five reminders went out already. Write to the client in the job’s chat instead.'
-    : m.includes('not waiting') ? STALE : invError(m, SAME) };
+    : m.includes('account closed') ? 'This client closed the account, so nobody would read it.' : m.includes('not waiting') ? STALE : invError(m, SAME) };
   redirect(`/invoice/${id}?ok=${ok}`);
 }

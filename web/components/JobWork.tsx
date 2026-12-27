@@ -41,7 +41,7 @@ export type PhotoConsent = { asked: string | null; ok: boolean | null; answered:
 
 /** The photos on the pro's page: the pro asks, the client answers on the order; the pro can take them off the page again.
  *  Photos added after the client's yes wait for a new question. */
-function ShowPhotos({ booking, after, photos, consent, tr, lang, vision }: { booking: string; after: boolean; photos: Photo[]; consent: PhotoConsent; tr: T; lang: Lang; vision: boolean }) {
+function ShowPhotos({ booking, after, photos, consent, tr, lang, vision, gone }: { booking: string; after: boolean; photos: Photo[]; consent: PhotoConsent; tr: T; lang: Lang; vision: boolean; gone?: boolean }) {
   const at = (x: string | null | undefined) => (x ? new Date(x).getTime() : 0);
   const waits = Boolean(consent.asked) && at(consent.answered) < at(consent.asked);
   const agreed = photos.filter((p) => consent.ok && p.agreed); const fresh = photos.length - agreed.length;
@@ -51,7 +51,8 @@ function ShowPhotos({ booking, after, photos, consent, tr, lang, vision }: { boo
     {agreed.length > 0 && <ActionForm action={showJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={booking} /><input type="hidden" name="on" value={shown ? '0' : '1'} />
       <span className="sm">{tr(shown ? '✓ On your page: the client agreed.' : 'The client agreed, and the photos are not on your page.')}</span>
       <button className="btn ghost sm">{tr(shown ? 'Take them off my page' : 'Show them on my page')}</button></ActionForm>}
-    {waits ? <span className="mu xs">✉ {tr('You asked the client on {date}. The photos show on your page after a yes.', { date: dateLabel(consent.asked!, lang) })}</span>
+    {gone ? fresh > 0 && <span className="mu xs">{tr('This client closed the account, so nobody can agree. The photos stay private.')}</span>
+      : waits ? <span className="mu xs">✉ {tr('You asked the client on {date}. The photos show on your page after a yes.', { date: dateLabel(consent.asked!, lang) })}</span>
       : !after ? <span className="mu xs">{tr('Once the work has started, you can ask the client to show the photos on your page.')}</span>
       : fresh > 0 && <ActionForm action={askJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={booking} />
           <button className="btn ghost sm wrapbtn">{tr(consent.ok ? 'Ask the client about the new photos' : 'Ask the client to show these photos on my page')}</button>
@@ -63,15 +64,15 @@ function ShowPhotos({ booking, after, photos, consent, tr, lang, vision }: { boo
  * The pro's work on one job, on the job's own page (it used to fill Today): BEFORE and AFTER photos with the question to
  * the client about showing them on the pro's page, and the parts installed. Shown from the confirmed visit on.
  */
-export default function JobWork({ booking, status, photos, earlier, parts, tr, lang, consent, vision }: { booking: string; status: string; photos: Photo[]; /** of a technician who had this visit before */ earlier: Photo[]; parts: Part[]; tr: T; lang: Lang; consent: PhotoConsent;
-  /** search by photo is switched on: only then the page promises that clients find the pro by it */ vision: boolean }) {
+export default function JobWork({ booking, status, photos, earlier, parts, tr, lang, consent, vision, gone }: { booking: string; status: string; photos: Photo[]; /** of a technician who had this visit before */ earlier: Photo[]; parts: Part[]; tr: T; lang: Lang; consent: PhotoConsent;
+  /** search by photo is switched on: only then the page promises that clients find the pro by it */ vision: boolean; /** the client has closed the account: nobody can be asked */ gone?: boolean }) {
   const after = status === 'in_progress' || status === 'done';
   return (
     <section className="card formcard job-work" id="job-photos" aria-labelledby="job-photos-h">
       <h2 id="job-photos-h" className="h3">{tr('Job photos and parts')}</h2>
       <EarlierPhotos photos={earlier} tr={tr} />
       <JobPhotos photos={photos} tr={tr} />
-      {photos.length > 0 && <ShowPhotos booking={booking} after={after} photos={photos} consent={consent} tr={tr} lang={lang} vision={vision} />}
+      {photos.length > 0 && <ShowPhotos booking={booking} after={after} photos={photos} consent={consent} tr={tr} lang={lang} vision={vision} gone={gone} />}
       <ActionForm action={addPhotos} className="list">
         <input type="hidden" name="booking" value={booking} /><input type="hidden" name="kind" value={after ? 'after' : 'before'} />
         {/* saved photos leave the picker, so BEFORE photos are not sent again as AFTER */}

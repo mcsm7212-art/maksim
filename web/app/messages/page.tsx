@@ -140,7 +140,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       {sp.sent === 'ask' && <><div className="note">✓ {!whom(asked.to) ? tr('Sent only to the pros you chose. Each answers in their own chat below.')
         : tr(sp.same === '1' ? 'This request is with them already, so nothing was sent twice: {names}.' : 'Sent to {names}, and to nobody else. Each answers in their own chat below.', { names: whom(asked.to) })}
         {whom(asked.paused) && <><br />{tr('Not taking new jobs right now, so the answer may take longer: {names}.', { names: whom(asked.paused) })}</>}
-        {asked.not.length > 0 && <><br />{sp.why === 'busy' ? `${tr('Not everyone you chose got it.')} ${tr('You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.')}`
+        {asked.not.length > 0 && <><br />{sp.why === 'busy' ? `${tr('Not everyone you chose got it.')} ${tr('You opened too many new chats in the last 24 hours. You can open new ones later. The chats you already have stay open.')}`
           : <>{whom(asked.not) ? tr('Did not get it, because they cannot take requests right now: {names}. You can choose someone else.', { names: whom(asked.not) }) : tr('Not everyone you chose got it: some cannot take requests right now. You can choose someone else.')} <Link href="/search">{tr('Find a pro')} →</Link></>}</>}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
       {older && <p className="mu sm" style={{ marginBottom: 10 }}>{tr('Older chats')} · <Link href={newest}>{tr('Newest chats')}</Link></p>}

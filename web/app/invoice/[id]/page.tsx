@@ -8,12 +8,15 @@ import { makeT, svcName } from '@/lib/i18n-core';
 import { jobWords } from '@/lib/job-name';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { read } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificToday } from '@/lib/time';
 import { claimsLicense, cslbNo } from '@/lib/claims';
 import { clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, lineCents, madeOf, mayBill, nothingToPay, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
-import { usd } from '@/lib/money';
+import { usd, usdShort } from '@/lib/money';
+import { clientGone } from '@/lib/orders';
+import AutoRefresh from '@/components/AutoRefresh';
 import PrintButton from '@/components/PrintButton';
 import Press, { PressStep } from '@/components/Press';
 import Said from '@/app/friends/Said';
@@ -31,15 +34,17 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // The notes that lead here (sent, the client says it is paid, a reminder went out) are read once the bill has been shown.
   const page = `/invoice/${id}`, unread = await notesTo(sb, me.id, page);
   const inv = read<any>(await sb.from('invoices')
-    .select('*, client_name, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status, company_id), jco:companies(license_no, status))')
+    .select('*, client_name, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, trip_fee, urgent_fee, work_license, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status, company_id), jco:companies(license_no, status))')
     .eq('id', id).maybeSingle());
   if (!inv) { await notesSeen(sb, page, unread); notFound(); } // a bill that is no longer theirs: its notes lead nowhere
   const i = inv as any; const b = i.booking ?? {};
   const isClient = i.client_id === me.id;
   // Who changes it: the pro on the job and the office of its company (can_bill in the database). An administrator only reads it.
   const mine = !isClient && mayBill(me, b);
-  const [acc, jobInvs, chats, writer] = await Promise.all([
-    sb.from('quotes').select('title').eq('booking_id', i.booking_id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
+  // The client closed the account: nobody reads the bill on the site, is told of anything, or is reminded (0109).
+  const shut = !isClient && clientGone(i);
+  const [quotes, jobInvs, chats, writer] = await Promise.all([
+    sb.from('quotes').select('title, total, status, pro_id, created_at, decided_at').eq('booking_id', i.booking_id).in('status', ['accepted', 'sent', 'closed']).order('created_at', { ascending: false }).then(read),
     sb.from('invoices').select('id, status, subtotal, issued_at, submit_key').eq('booking_id', i.booking_id).order('created_at', { ascending: false }).then(read), // what the job is billed
     // This job's chats: the client with the pro on the job, and with the office of the company.
     b.pro_id || b.company_id ? sb.from('conversations').select('id, pro_id').eq('client_id', i.client_id).is('peer_id', null)
@@ -47,6 +52,10 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
     // A company's bill is written by its office or by the technician: the office sees by whom.
     i.company_id && !isClient ? sb.rpc('public_name', { uid: i.created_by }).then(read) : null,
   ]);
+  const at = (x: string | null) => Date.parse(x ?? '') || 0;
+  const acc = (quotes ?? []).filter((q: any) => q.status === 'accepted').sort((x: any, y: any) => at(y.decided_at) - at(x.decided_at))[0] ?? null;
+  // A price the client never said yes or no to: it was not agreed, and the bill may be made of it all the same.
+  const unanswered = !b.quote_id && !acc ? (quotes ?? []).find((q: any) => q.pro_id === b.pro_id) ?? null : null;
   // A question about the bill goes to the one who wrote it: the office about its own bill, else the pro on the job. A technician who is
   // not with the company any more answers for none of its bills (0109): then it is the office too, also when they wrote it.
   const proChat = (chats ?? []).find((c: any) => c.pro_id), coChat = (chats ?? []).find((c: any) => !c.pro_id);
@@ -56,13 +65,13 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // one that covers the job (as the database picks it, job_license_no): a company job's company license, else the
   // technician's own; a pro's own job's own license (never the company the pro works for today). The job as it is now:
   // its technician may have changed since the draft was saved (the database reads the job when it is sent). Only a
-  // license NovaFides checked: a typed, unchecked number is not printed.
+  // license NovaFides checked: a typed, unchecked number is not printed. Work that was begun under a license is billed under it (0109).
   const jp = b.id ? b.jpro : i.pro; const jc = b.id ? b.jco : i.company; const jcid = b.id ? b.company_id : i.company_id;
   const ownLic = jp?.license_status === 'verified' ? cslbNo(jp.license_no) : null;
   // The technician next to that license: a draft's is the job's technician now, a sent invoice keeps the one it was sent with.
   const tech = i.status === 'draft' ? jp : i.pro;
   const license: string | null = i.status !== 'draft' ? (i.cslb_no ? cslbNo(i.cslb_no) : null)
-    : jcid ? ((jc?.status === 'verified' ? cslbNo(jc.license_no) : null) ?? ownLic)
+    : cslbNo(b.work_license) ? cslbNo(b.work_license) : jcid ? ((jc?.status === 'verified' ? cslbNo(jc.license_no) : null) ?? ownLic)
     : ownLic;
   // A sent invoice shows the names it was sent with (kept with it): the job, who sent it, the technician, whom it was
   // billed to, the address and the visit. A quote accepted later, a renamed business or a moved visit does not change
@@ -76,7 +85,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // (a company invoice names its technician also when the client can no longer see the company: Codex Part 6 review 15)
   const techName: string | null = sent ? (sent.tech ?? null) : (tech?.display_name ?? null);
   // a sent bill keeps the name its job went out with; the pro's words stay as written, the name of a catalog job is read in the reader's language
-  const own: string = sent?.job || (acc as any)?.title || b.photo?.title || b.own_job || '';
+  const own: string = sent?.job || acc?.title || b.photo?.title || b.own_job || '';
   const job = jobWords(own, lang) || svcName(serviceById(b.service_id ?? ''), lang) || tr('Service visit');
   const lineWords = (w: string) => <span lang={jobWords(w, lang) === w ? 'en' : undefined}>{jobWords(w, lang)}</span>;
   const billTo: string | null = sent ? (sent.bill ?? null) : (i.client?.full_name || i.client_name || null);
@@ -96,6 +105,9 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const billed = (jobInvs ?? []).filter((x: any) => x.id === i.id ? i.status !== 'void' : (x.status === 'sent' || x.status === 'paid') && (i.status === 'draft' || x.issued_at < i.issued_at))
     .reduce((s: number, x: any) => s + Math.round(Number(x.subtotal) * 100), 0);
   const over = agreed != null && i.status !== 'void' ? billed - agreed : null;
+  // The fees the request named beside the price (0102): a bill of no more than these was said before the visit, though no quote was agreed on.
+  const fees = [Number(b.trip_fee) > 0 && tr('visit fee {sum}', { sum: usdShort(Number(b.trip_fee)) }), Number(b.urgent_fee) > 0 && tr('urgent visit {sum}', { sum: `+${usdShort(Number(b.urgent_fee))}` })].filter(Boolean).join(', ');
+  const feesOnly = !b.quote_id && !acc && fees !== '' && billed <= Math.round((Number(b.trip_fee) || 0) * 100) + Math.round((Number(b.urgent_fee) || 0) * 100);
   // A bill above the agreed price goes out only with a word why in its notes (the database refuses it without one, 0103).
   const sayWhy = mine && i.status === 'draft' && over != null && over > 0 && !String(i.notes ?? '').trim();
   // A sent invoice keeps the agreed price it was sent with: when a later quote changed it, both are shown.
@@ -117,12 +129,12 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
     return slug ? <Press action={askPro} nav><input type="hidden" name={k} value={slug} /><input type="hidden" name="inv" value={i.id} /><button className={cls} style={two}>{label}</button></Press> : <Link className={cls} style={two} href={`/orders/${i.booking_id}`}>{label}</Link>;
   };
   // Reminders about the unpaid invoice, for whoever bills the job: what went out, what goes next, "Remind now" (0083).
-  const rem = !mine ? null : reminderPlan(i, tr, (iso) => momentDayWords(iso, lang), (iso) => inlineSlot(iso, tr, lang));
+  const rem = !mine || shut ? null : reminderPlan(i, tr, (iso) => momentDayWords(iso, lang), (iso) => inlineSlot(iso, tr, lang));
   // The client still has to pay it.
   const toPay = isClient && i.status === 'sent' && !free && !i.client_paid_at;
   // What a button of this page did (app/invoice/actions.ts puts the word into the address), said where the button was, as long as it is so.
   const did = isClient ? (ok === 'told' && i.status === 'sent' && i.client_paid_at ? tr('{name} was told that you paid. They mark the bill paid when the money arrives.', { name: from }) : null)
-    : ok === 'sent' && ['sent', 'paid'].includes(i.status) ? tr('Invoice sent to the client.') : ok === 'paid' && i.status === 'paid' ? tr('Invoice marked as paid.') : ok === 'void' && i.status === 'void' ? tr('This invoice was cancelled.') : null;
+    : ok === 'sent' && ['sent', 'paid'].includes(i.status) ? tr(shut ? 'The bill is issued. Print it or save it as PDF, and send it yourself.' : 'Invoice sent to the client.') : ok === 'paid' && i.status === 'paid' ? tr('Invoice marked as paid.') : ok === 'void' && i.status === 'void' ? tr('This invoice was cancelled.') : null;
   const reminded = !rem ? null : ok === 'reminded' && !rem.can ? 'Reminder sent to the client.' : ok === 'auto-off' && i.auto_remind === false ? 'Automatic reminders are off for this invoice.'
     : ok === 'auto-on' && i.auto_remind !== false ? 'Automatic reminders are on again for this invoice.' : null;
   await notesSeen(sb, page, unread);
@@ -130,6 +142,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div className="noprint eyebrow"><Link href={`/orders/${i.booking_id}`}>{tr('Order')}</Link> · {tr('Invoice')}</div>
       {!isClient && !mine && <div className="note noprint" style={{ marginTop: 10 }}>👁 {tr('You see this bill as the NovaFides team. Only the pro on the job or the company changes it.')}</div>}
+      {shut && mine && i.status !== 'void' && <div className="note noprint" role="note" style={{ marginTop: 10 }}>{tr(i.status === 'draft' ? 'This client closed the account, so nobody reads this bill on NovaFides. Issue it here, then print it or save it as PDF and send it yourself.'
+        : i.status === 'paid' ? 'This client closed the account, so nobody reads this bill on NovaFides. It stays here for your records.' : 'This client closed the account, so nobody reads this bill on NovaFides, and no reminders go out. Print it or save it as PDF, and send it yourself.')}</div>}
       <div className="card formcard inv" style={{ marginTop: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div>
@@ -143,7 +157,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
             {i.paid_at && !free && <><br /><span className="mu">{tr('Paid')}: {momentDayWords(i.paid_at, lang)}</span></>}
             {i.voided_at && <><br /><span className="mu">{tr('Voided')}: {momentDayWords(i.voided_at, lang)}</span></>}
             {!isClient && i.status === 'sent' && i.reminded_at && <><br /><span className="mu">{tr('Reminder sent to the client')}: {momentDayWords(i.reminded_at, lang)}</span></>}
-            {writer && <><br /><span className="mu noprint">{tr('Written by {name}', { name: String(writer) })}</span></>}
+            {writer && <><br /><span className="mu noprint">{tr('Written by {name}', { name: shownName(String(writer), tr) })}</span></>}
           </div>
         </div>
         {/* What the bill is: how much and by when, for which job and visit. */}
@@ -156,7 +170,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
                 {i.status === 'draft' && Number(i.total) === 0 && <span className="sm">{tr('The total is $0: the client will read “Nothing to pay”.')}</span>}</>}
           <span className="sm"><span className="mu">{tr('Job')}:</span> <Link href={`/orders/${i.booking_id}`} lang={job === own ? 'en' : undefined}>{job}</Link>{visit ? <> · {tr('Visit')}: {dateLabel(visit, lang)}</> : null}</span>
         </div>
-        <div className="sm"><span className="mu">{tr('Bill to')}:</span> <b>{billTo || tr('Client')}</b>{address ? ` · ${address}` : ''}</div>
+        <div className="sm"><span className="mu">{tr('Bill to')}:</span> <b>{shownName(billTo, tr, 'Client')}</b>{address ? ` · ${address}` : ''}</div>
         <div className="invtable" tabIndex={0} role="region" aria-label={tr('Invoice lines')}>
           <table>
             <caption className="sr-only">{tr('Invoice lines')}</caption>
@@ -182,9 +196,12 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
                 <Link href={`/invoice/new?edit=${i.id}#inv-notes`}>{tr('Say why')} →</Link></div>}</>
           : <div className="mu sm">{tr('Agreed price of the job: {agreed} (before tax).', { agreed: usd(agreed / 100) })}</div>)}
         {/* before the client pays: what was not agreed on the site is said, with the way to ask */}
-        {toPay && (over != null && over > 0 || !b.quote_id && !acc) && <div className="note noprint">{over != null && over > 0
+        {toPay && feesOnly && <div className="mu sm noprint">{tr('Your request named these fees: {fees}. This bill is not above them.', { fees })}</div>}
+        {toPay && !feesOnly && (over != null && over > 0 || !b.quote_id && !acc) && <div className="note noprint">{over != null && over > 0
           ? tr('You agreed on {agreed}. The extra {over} is asked for, not agreed: write to the pro before you pay if you do not accept it.', { agreed: usd(agreed! / 100), over: usd(over / 100) })
-          : tr('No price was agreed on NovaFides before this job. Compare the bill with what you agreed in person, and ask the pro before you pay if something is not clear.')}
+          : <>{unanswered ? tr('The pro sent a quote of {sum}, and you did not answer it, so no price was agreed on NovaFides before this job. Compare the bill with what you agreed in person, and ask the pro before you pay if something is not clear.', { sum: usd(Number(unanswered.total)) })
+            : tr('No price was agreed on NovaFides before this job. Compare the bill with what you agreed in person, and ask the pro before you pay if something is not clear.')}
+            {fees && ` ${tr('Your request named these fees: {fees}.', { fees })}${Number(b.trip_fee) > 0 ? ` ${tr('The visit fee goes toward the price if you hire the pro.')}` : ''}`}</>}
           <div className="chips" style={{ marginTop: 6 }}>{ask(tr('Question about this bill? Ask the pro'), 'btn ghost sm')}</div></div>}
         {agreedThen != null && agreedThen !== agreed && <div className="mu sm">{tr('When this invoice was sent, the agreed price was {then} (before tax).', { then: usd(agreedThen / 100) })}</div>}
         {/* a draft saved before a new quote changed the agreed price says so here too, next to its Send button */}
@@ -202,8 +219,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         {asked && (i.payment_instructions
           ? <div className="note"><b>{tr('How to pay')}:</b><br /><span style={{ whiteSpace: 'pre-wrap' }} lang="en">{i.payment_instructions}</span></div>
           : isClient ? <div className="note"><b>{tr('How to pay')}:</b><br />{tr('It is not written on this bill. Ask in the job’s chat, and pay only with the details you get there.')}<div className="chips noprint" style={{ marginTop: 6 }}>{ask(tr('Ask how to pay'), 'btn ghost sm')}</div></div>
-          : mine && <div className="note noprint">⚠ {i.status === 'draft'
-            ? <>{tr('You have not written how to pay. The client will have to ask you: add it before you send the bill.')}{' '}<Link href={`/invoice/new?edit=${i.id}#inv-pay`}>{tr('Add how to pay')} →</Link></>
+          : mine && !(shut && i.status !== 'draft') && <div className="note noprint">⚠ {i.status === 'draft'
+            ? <>{tr(shut ? 'You have not written how to pay: add it before you issue the bill.' : 'You have not written how to pay. The client will have to ask you: add it before you send the bill.')}{' '}<Link href={`/invoice/new?edit=${i.id}#inv-pay`}>{tr('Add how to pay')} →</Link></>
             : <>{tr('This bill does not say how to pay: write it to the client in the job’s chat.')}{' '}{conv?.id && <Link href={`/messages/${conv.id}`}>{tr('Open the chat')} →</Link>}</>}</div>)}
         {asked && i.status === 'sent' && i.payment_instructions && <div className="sm">🔒 {tr('Pay only with the details on this invoice. If anyone asks you to pay another way or to another account, ask the pro in this job’s chat first.')}</div>}
         {i.notes && <div className="sm" style={{ whiteSpace: 'pre-wrap' }} lang="en">{i.notes}</div>}
@@ -237,15 +254,15 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
               ? <label className="sm invcheck"><input type="checkbox" name="agreed" value={agreed != null ? (agreed / 100).toFixed(2) : ''} required />{' '}
                   {agreed != null ? tr('I checked the lines against the new agreed price of {now}', { now: usd(agreed / 100) }) : tr('I checked the lines: the job has no agreed price now')}</label>
               : <input type="hidden" name="agreed" value={agreed != null ? (agreed / 100).toFixed(2) : ''} />}
-            <button className="btn">{tr('Send to client')}</button></Press>}</>}
+            <button className="btn">{tr(shut ? 'Issue the bill' : 'Send to client')}</button></Press>}</>}
         {/* keyed by the invoice's version: a refresh that brings a newer one (a teammate's edit) closes an open question, so
             "Yes" never acts on a version the question was not asked about (Codex Part 6 review 9) */}
         {mine && i.status === 'sent' && !free && <PressStep key={`paid-${i.id}-${i.status}-${i.rev ?? ''}`} act={markPaid} fields={{ id: i.id }} className="btn" label={tr('Mark as paid')}
-          ask={tr('Mark invoice {n} as paid?', { n: i.number })} note={tr('Do it when the money has arrived. The client is told, and a paid invoice cannot be changed.')} yes={tr('Yes, it is paid')} />}
+          ask={tr('Mark invoice {n} as paid?', { n: i.number })} note={tr(shut ? 'Do it when the money has arrived. A paid invoice cannot be changed.' : 'Do it when the money has arrived. The client is told, and a paid invoice cannot be changed.')} yes={tr('Yes, it is paid')} />}
         {mine && ['draft', 'sent'].includes(i.status) && <PressStep key={`void-${i.id}-${i.status}-${i.rev ?? ''}`} act={voidInvoice} fields={{ id: i.id, was: i.status, ...(i.status === 'draft' && i.rev != null ? { rev: String(i.rev) } : {}), ...(i.status === 'sent' ? { told: i.client_paid_at ? '1' : '0' } : {}) }} label={tr('Void invoice')}
-          ask={tr('Void invoice {n}?', { n: i.number })} note={i.status === 'sent' && said
+          ask={tr('Void invoice {n}?', { n: i.number })} note={i.status === 'sent' && said && !shut
             ? tr('The client says they paid {sum} on {d}{how}. If the money has arrived, press “Mark as paid” instead. Void the bill only if it is wrong: the client is told to agree with you on the money. This cannot be undone.', said)
-            : tr(i.status === 'sent' ? 'This cannot be undone. The client is told that no payment is due.' : 'This cannot be undone.')} yes={tr('Yes, void it')} />}
+            : tr(i.status === 'sent' && !shut ? 'This cannot be undone. The client is told that no payment is due.' : 'This cannot be undone.')} yes={tr('Yes, void it')} />}
         {toPay && (
           <Press action={clientPaid} className="chips">
             <input type="hidden" name="id" value={i.id} />
@@ -256,6 +273,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           </Press>)}
         {isClient && ask(tr('Question about this bill? Ask the pro'), 'btn ghost')}
       </div>
+      {/* the other side pays, marks it paid or cancels it while the page stands open */}
+      <AutoRefresh calm seconds={i.status === 'sent' ? 60 : 0} />
     </div></section>
   );
 }

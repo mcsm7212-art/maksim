@@ -21,8 +21,9 @@ export function ChatLog({ rows, who, office, about, label, tr, lang }: { rows: a
   const by = (m: any) => m.who === 'auto' ? tr('Automatic') : office && m.who === office.side ? (m.name ? `${office.name} (${m.name})` : office.name) : m.name || who[m.who] || '—';
   if (!rows) return <span className="err xs">{tr('The chat could not be loaded. Reload the page.')}</span>;
   if (!rows.length) return <span className="mu xs">{tr('There are no messages in this chat.')}</span>;
+  const all = Number(rows[0].of_all ?? rows.length); // (a long chat: its newest hundred stand here, admin_report_chat in 0112)
   return (
-    <details className="admin-chat"><summary className="sm">💬 {label} ({rows.length})</summary>
+    <details className="admin-chat"><summary className="sm">💬 {label} ({all > rows.length ? tr('the last {n} of {all}', { n: rows.length, all }) : rows.length})</summary>
       <ol className="admin-chat-list">{rows.map((m, k) => <li key={k} className={`xs${about.includes(m.who) ? ' who-client' : ''}`}>
         <span className="mu">{sentAt(m.at, lang)} · {by(m)}:</span> <span className="rep-text">{m.body}</span>
         {/* a private chat photo opens through the site's own address, which lets admins in (chat_photo_visible) */}
@@ -52,7 +53,7 @@ export function Problem({ p, chat, about, tr, lang }: { p: any; chat: any[] | nu
     </article>);
 }
 
-const REASON: Record<string, string> = { not_a_customer: 'Not a real customer', extortion: 'Threat or demand', abuse: 'Abuse or hate', personal_data: 'Personal data', competitor: 'Competitor', other: 'Other' };
+const REASON: Record<string, string> = { not_a_customer: 'Not about a real job with this pro', extortion: 'Threat or demand for free work or money', abuse: 'Abuse or hate', personal_data: 'Personal data', competitor: 'Competitor', other: 'Other' };
 /** The six reasons a review may be hidden for (/rules): being negative is none of them. */
 const Reasons = ({ is, tr }: { is?: string; tr: T }) => (
   <fieldset className="rep-why"><legend className="sm"><b>{tr('Which rule does it break?')}</b></legend>

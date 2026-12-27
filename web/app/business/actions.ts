@@ -57,6 +57,7 @@ export type AssignState = { error?: string; ok?: string; changed?: boolean } | u
 const no = (e: { code?: string }, say: string, typed = false): { error: string } => ({ error: refused(e.code) ? say : typed ? LOST : LOST_PRESS });
 
 const CHANGED = 'This visit has changed since you opened the page. Look at it as it is now, then decide again.';
+const ASK_OVER = 'This was settled already, so nothing was sent now. The page shows how the visit stands.';
 
 /** The page a form of a visit stands on (the office page or a day of the board), with that visit in its address: its card says what was
  *  done, wherever it stands by now (Saved.tsx): in another place of the list, in a technician's column. */
@@ -118,13 +119,14 @@ export async function confirmVisit(_p: OfficeState, f: FormData): Promise<Office
  *  a colleague gives the visit to somebody else, and the database then does nothing with this press: the visit says who stays on it. */
 export async function keepTechnician(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const sb = await need(); const id = s(f, 'id');
-  const { error } = await sb.rpc('close_office_request', { req: s(f, 'req') });
+  const { data: closed, error } = await sb.rpc('close_office_request', { req: s(f, 'req') });
   const { data: b, error: silent } = await sb.from('bookings').select('pro_id, status').eq('id', id).maybeSingle();
   if (noAnswer(error) || silent) return { error: LOST_PRESS };
   if (out(error)) return { error: OUT };
   revalidatePath('/business'); revalidatePath('/business/board');
   if (error) return { error: 'Could not save. Reload the page and try again.' };
   if (!b || ['done', 'cancelled'].includes(b.status) || (f.has('shown') && b.pro_id !== s(f, 'shown'))) return { error: CHANGED };
+  if (closed === false && !pressedAgain(f)) return { error: ASK_OVER }; // (nobody is told anything by this press)
   redirect(atCard(f, id, 'stays'));
 }
 /** The office opens the chat with a technician of its own team: the same one the technician opens with "Write to the office". */

@@ -58,18 +58,18 @@ export const adminWaiting = cache(async (): Promise<Record<Queue, number>> => {
 export const adminWaitingCount = async (): Promise<number> => Object.values(await adminWaiting()).reduce((a, b) => a + b, 0);
 
 /** What stopping a page does to its visits (database: stop_visits, 0109): how many are closed, how many of a technician go back to the
- *  office of the company, and how many are under way and go on; and the pro's quotes nobody has answered yet, which close too, but not the one
- *  of a job under way. By the id of the pro or the company. */
+ *  office of the company, and how many are under way and go on; and the quotes nobody has answered yet, which close too (a company's technicians'
+ *  with it), but not the one of a job under way. By the id of the pro or the company. */
 export type Visits = { closes: number; back: number; on: number; quotes: number };
 export async function openVisits(pros: string[], cos: string[] = []): Promise<Map<string, Visits>> {
   const m = new Map<string, Visits>([...pros, ...cos].map((id) => [id, { closes: 0, back: 0, on: 0, quotes: 0 }])); if (!m.size) return m;
   const or = [pros.length ? `pro_id.in.(${pros.join(',')})` : '', cos.length ? `company_id.in.(${cos.join(',')})` : ''].filter(Boolean).join(',');
   const sb = await supabaseServer();
   const [jobs, sent] = await Promise.all([sb.from('bookings').select('id, pro_id, company_id, status, last_day').not('status', 'in', '(done,cancelled)').or(or).limit(1000),
-    // (one that has run out is no news: stop_visits, 0109)
-    pros.length ? sb.from('quotes').select('pro_id, booking_id, valid_until').in('pro_id', pros).eq('status', 'sent').limit(1000) : null]);
-  const rows = (read(jobs) ?? []) as any[]; const going = new Set(rows.filter((b) => b.status === 'in_progress').map((b) => `${b.id} ${b.pro_id}`));
-  for (const q of (sent ? read(sent) ?? [] : []) as any[]) { const v = m.get(q.pro_id); if (v && (!q.valid_until || q.valid_until >= pacificToday()) && !going.has(`${q.booking_id} ${q.pro_id}`)) v.quotes += 1; }
+    // (counted as stop_visits closes them: one that has run out is no news)
+    sb.rpc('page_quotes', { ids: [...pros, ...cos] })]);
+  const rows = (read(jobs) ?? []) as any[];
+  for (const q of (read(sent) ?? []) as { id: string; n: number }[]) { const v = m.get(q.id); if (v) v.quotes = Number(q.n); }
   const today = dayStart();
   for (const b of rows) for (const id of [b.pro_id, b.company_id]) {
     const v = id && m.get(id); if (!v) continue;

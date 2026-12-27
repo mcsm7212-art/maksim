@@ -17,5 +17,5 @@ export const reviewIsPublic = (r: { publish_at?: string | null; hidden?: boolean
 export const ratedSkills = (r: Partial<Record<SkillKey, number | null>>) => SKILL_KEYS.filter((k) => r[k] != null).map((k) => [k, Number(r[k])] as const);
 export const SKILL_NAMES: Record<SkillKey, string> = { punctuality: 'Punctuality', workmanship: 'Workmanship', cleanliness: 'Cleanliness', communication: 'Communication', pricing: 'Pricing transparency' };
 /** Why a moderator hid a review (reviews.hidden_reason), after "A moderator hid this review: …": for its author and for the pro. */
-export const HIDDEN_WHY: Record<string, string> = { not_a_customer: 'it is not about a real job', extortion: 'it has a threat or a demand', abuse: 'it has insults or threats',
+export const HIDDEN_WHY: Record<string, string> = { not_a_customer: 'it is not about a real job with this pro', extortion: 'it was used to demand free work or money', abuse: 'it has insults or threats',
   personal_data: 'it has personal data', competitor: 'it comes from a competitor', other: 'it breaks the rules for reviews' };
