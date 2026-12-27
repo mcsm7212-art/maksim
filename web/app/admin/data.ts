@@ -191,6 +191,6 @@ export async function didSay(sp: Record<string, string | undefined>, tr: T): Pro
     back > 0 && company ? tr('Open visits given back to the office of {company}: {n}. The clients got a note.', { company, n: back }) : '',
     quotes > 0 ? tr('Open quotes closed: {n}. The clients got a note.', { n: quotes }) : '',
     need > 0 ? tr('Open visits that need this license: {n}. They cannot start now, and the clients got a note.', { n: need }) : '',
-    helpers > 0 ? tr('Invites to colleagues closed: {n}. The helpers got a note.', { n: helpers }) : '',
+    helpers > 0 ? tr('Invites to colleagues closed: {n}. Those who had said yes got a note.', { n: helpers }) : '',
     on > 0 ? tr('Under way right now: {n}. These visits go on.', { n: on }) : ''].filter(Boolean).join(' ') };
 }

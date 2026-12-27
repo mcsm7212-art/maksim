@@ -26,6 +26,16 @@ export function JobPhotos({ photos, tr }: { photos: Photo[]; tr: T }) {
   );
 }
 
+/** Photos of a technician who had this visit before: the people of the job see them, nobody is asked about them (the question to the client is
+ *  about the photos of the one who asks, 0109). */
+export function EarlierPhotos({ photos, tr }: { photos: Photo[]; tr: T }) {
+  if (!photos.length) return null;
+  return <div className="list earlier-pics" style={{ gap: 6, marginTop: 8 }}>
+    <span className="mu xs">{tr('Taken by a technician who had this visit before. Only the people of this job see these photos.')}</span>
+    <div className="jobstrip">{photos.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={tr(p.kind === 'after' ? 'After' : 'Before')} /></a>)}</div>
+  </div>;
+}
+
 /** What the client said about showing the photos of their home (0103): asked when, yes or no, answered when. */
 export type PhotoConsent = { asked: string | null; ok: boolean | null; answered: string | null };
 
@@ -53,12 +63,13 @@ function ShowPhotos({ booking, after, photos, consent, tr, lang, vision }: { boo
  * The pro's work on one job, on the job's own page (it used to fill Today): BEFORE and AFTER photos with the question to
  * the client about showing them on the pro's page, and the parts installed. Shown from the confirmed visit on.
  */
-export default function JobWork({ booking, status, photos, parts, tr, lang, consent, vision }: { booking: string; status: string; photos: Photo[]; parts: Part[]; tr: T; lang: Lang; consent: PhotoConsent;
+export default function JobWork({ booking, status, photos, earlier, parts, tr, lang, consent, vision }: { booking: string; status: string; photos: Photo[]; /** of a technician who had this visit before */ earlier: Photo[]; parts: Part[]; tr: T; lang: Lang; consent: PhotoConsent;
   /** search by photo is switched on: only then the page promises that clients find the pro by it */ vision: boolean }) {
   const after = status === 'in_progress' || status === 'done';
   return (
     <section className="card formcard job-work" id="job-photos" aria-labelledby="job-photos-h">
       <h2 id="job-photos-h" className="h3">{tr('Job photos and parts')}</h2>
+      <EarlierPhotos photos={earlier} tr={tr} />
       <JobPhotos photos={photos} tr={tr} />
       {photos.length > 0 && <ShowPhotos booking={booking} after={after} photos={photos} consent={consent} tr={tr} lang={lang} vision={vision} />}
       <ActionForm action={addPhotos} className="list">

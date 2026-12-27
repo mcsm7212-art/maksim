@@ -315,6 +315,17 @@ grant execute on function public.mark_notes_read(text, bigint[], int[]) to authe
 alter table public.job_invites add column if not exists closed_why text;
 drop function if exists public.close_invite(public.job_invites, uuid, text);
 -- (last text: 0103)
+-- What the client of a visit reads when a colleague of their pro who had promised to help does not come. (The visit may have begun already, and the
+-- helper was to come in its afternoon: the client waited for a second person, and heard nothing.)
+create or replace function public.helper_not_coming(b public.bookings, pro uuid, helper uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select case when b.status = 'requested' -- the pro has not said yes to the new time: nothing is promised
+      then format('%s will come without %s if the visit on %s is confirmed.', public.public_name(pro), public.public_name(helper), public.pacific_stamp(b.starts_at))
+    when b.starts_at <= now() or b.status = 'in_progress'
+      then format('%s will not come to help %s with your visit of %s.', public.public_name(helper), public.public_name(pro), public.pacific_stamp(b.starts_at))
+    else format('%s will come to your visit on %s without %s.', public.public_name(pro), public.pacific_stamp(b.starts_at), public.public_name(helper)) end;
+$$;
+revoke all on function public.helper_not_coming(public.bookings, uuid, uuid) from public, anon, authenticated;
 create or replace function public.close_invite(v public.job_invites, who uuid, words text, why text default null) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -335,10 +346,8 @@ begin
   end if;
   -- the client of a visit was told that a second person comes: now they hear that this one does not
   if (v.status = 'yes' or v.was_yes) and v.booking_id is not null and public.is_verified_pro(v.from_id) then
-    perform public.notify(b.client_id, case when b.status = 'requested' -- the pro has not said yes to the new time: nothing is promised
-          then format('%s will come without %s if the visit on %s is confirmed.', public.public_name(v.from_id), public.public_name(v.to_id), public.pacific_stamp(b.starts_at))
-          else format('%s will come to your visit on %s without %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(v.to_id)) end, '/orders/' || b.id)
-      from public.bookings b where b.id = v.booking_id and b.pro_id = v.from_id and b.starts_at > now() and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress')
+    perform public.notify(b.client_id, public.helper_not_coming(b, v.from_id, v.to_id), '/orders/' || b.id)
+      from public.bookings b where b.id = v.booking_id and b.pro_id = v.from_id and v.starts_at > now() and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress')
         -- (the job itself needs the license that ended, or the page is stopped: its client reads that the pro cannot come at all, license_visits_told in
         -- 0112 and stop_visits in 0109)
         and coalesce(why, '') <> 'stopped' and not (coalesce(why, '') = 'license' and public.booking_job_needs_license(v.from_id, b));
@@ -501,10 +510,8 @@ begin
       then format('%s will bring a helper if the visit on %s is confirmed: %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(me))
       else format('%s will bring a helper to your visit on %s: %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(me)) end, '/orders/' || b.id);
   -- the visit moved, and the helper the client was told about cannot come any more
-  elsif not yes and v.was_yes and b.starts_at > now() and b.pro_id = v.from_id and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress') then
-    perform public.notify(b.client_id, case when b.status = 'requested'
-      then format('%s will come without %s if the visit on %s is confirmed.', public.public_name(v.from_id), public.public_name(me), public.pacific_stamp(b.starts_at))
-      else format('%s will come to your visit on %s without %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(me)) end, '/orders/' || b.id);
+  elsif not yes and v.was_yes and b.pro_id = v.from_id and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress') then
+    perform public.notify(b.client_id, public.helper_not_coming(b, v.from_id, me), '/orders/' || b.id);
   end if;
 end;
 $$;
@@ -518,6 +525,30 @@ language sql security definer set search_path = public as $$
   select pg_advisory_xact_lock(hashtextextended('nf_friend_pair:' || least(a, b)::text || ':' || greatest(a, b)::text, 0));
 $$;
 revoke all on function public.friend_pair(uuid, uuid) from public, anon, authenticated;
+
+-- (last text: 0098) The personal link takes this lock as well, before it writes the two sides: "Add as a friend" of the same moment held it with one side
+-- written, each of the two waited for the other, and the database stopped one of them.
+create or replace function public.link_friends(p uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare y record; a uuid; b uuid; new_pro boolean;
+begin
+  for y in select l.by_id, l.said_at from public.pro_link_yes l where l.pro_id = p and l.done_at is null and public.is_verified_pro(l.by_id) order by l.said_at loop
+    perform pg_advisory_xact_lock(hashtextextended('nf_link:' || least(p, y.by_id)::text || greatest(p, y.by_id)::text, 0)); -- two who open each other's link at once
+    perform public.friend_pair(p, y.by_id);
+    if public.blocked_between(p, y.by_id) then delete from public.pro_link_yes where pro_id = p and by_id = y.by_id; continue; end if;
+    if not public.are_friends(p, y.by_id) then
+      -- first the side that does not act right now: for the other one this is then an answer, not a new request
+      a := case when auth.uid() = y.by_id then p else y.by_id end; b := case when a = p then y.by_id else p end;
+      insert into public.pro_contacts (pro_id, colleague_id) values (a, b) on conflict do nothing;
+      insert into public.pro_contacts (pro_id, colleague_id) values (b, a) on conflict do nothing;
+      new_pro := auth.uid() is distinct from p;
+      perform public.notify(y.by_id, format(case when new_pro then '%s joined NovaFides by your link. You are friends now.' else '%s opened your link. You are friends now.' end, public.public_name(p)), '/friends?tab=friends');
+      if new_pro then perform public.notify(p, format('You and %s are friends now.', public.public_name(y.by_id)), '/friends?tab=friends'); end if;
+    end if;
+    update public.pro_link_yes set done_at = now() where pro_id = p and by_id = y.by_id;
+  end loop;
+end;
+$$;
 
 -- "Take back" is about a request. Accepted meanwhile, the same press ended a friendship nobody wanted to end, and the other one heard nothing of it.
 -- `asked`: the button spoke of a request. (last text: 0093)

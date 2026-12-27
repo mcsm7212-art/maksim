@@ -325,7 +325,7 @@ language sql stable security definer set search_path = public as $$
   select count(*)::int, round(avg(r.agreements), 1), round(avg(r.access), 1), round(avg(r.payment), 1)
     from public.bookings b join public.client_ratings r on r.client_id = b.client_id and r.booking_id <> b.id and r.pro_id is distinct from b.pro_id and r.pro_id is distinct from auth.uid()
    where b.id = b_id and b.status in ('assigning', 'needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress')
-     and (b.pro_id = auth.uid() or (b.company_id is not null and public.is_company_staff(b.company_id)) or public.is_admin())
+     and ((b.pro_id = auth.uid() and public.open_to_tech(b.company_id, b.status)) or (b.company_id is not null and public.is_company_staff(b.company_id)) or public.is_admin())
   having count(*) > 0;
 $$;
 
@@ -356,6 +356,7 @@ $$;
 create or replace function public.note_kind(link text, body text) returns text
 language sql immutable as $$
   select case
+    when link = '/friends?tab=friends#jobs' then null -- (invites to a job that were closed: about work, it always comes)
     when link like '/feed/%' and body ~ ' (commented on your post|new comments on your post|answered the comments on their post|new comments on a post you commented on)[.]$' then 'comments'
     when link like '/lounge%' and body ~ ' (replied in the Lounge|new replies in the Lounge)[.]$' then 'comments'
     when link like '/questions/%' and body ~ ' (answered your question|new answers to your question|picked your answer as the best)[.]$' then 'answers'
@@ -424,6 +425,14 @@ insert into public.job_photo_files (file, booking_id, at) -- (the photo beside a
   on conflict (file) do nothing;
 -- (One that a pro had put on their own page as well stays with the job: there the client says yes to it, and only then others see it.)
 delete from public.pro_photos f where f.booking_id is null and exists (select 1 from public.job_photo_files x where x.file = public.photo_file(f.url));
+-- Whether the owner of a folder still finds a file of it in the list (photos_read, 0110). A photo taken at a job is found by the people of that job:
+-- who has left the company since reads its visits and their photos no more, and the list of the own folder still gave the address of every one.
+create or replace function public.photo_listed(name text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select not exists (select 1 from public.job_photo_files x where x.file = public.photo_file($1) and not public.is_booking_party(x.booking_id));
+$$;
+revoke all on function public.photo_listed(text) from public, anon;
+grant execute on function public.photo_listed(text) to authenticated, service_role;
 
 -- Is one of these files of mine a photo of a client's job? The site asks before it copies photos for a post to friends or for the Lounge into
 -- the closed storage (lib/photo-place.ts): the copy gets a name of its own, and nobody would know any more what it shows.
@@ -707,6 +716,21 @@ create policy pro_photos_update on public.pro_photos for update using (
 -- (last text: 0017) Who installed this part before: the pro and how often, for whoever looks for the part. Not the photo of it any more: it was
 -- taken in the home of a client, and nobody asked them. (The column stays, empty.)
 
+-- (last text: 0003) A pro had room for 200 photos in all, the ones "before" and "after" of every job among them. Those of a finished job are kept, and
+-- those of a company somebody has left cannot be deleted by them any more: after enough jobs no photo could be added anywhere. Now 200 stand for
+-- the pro's own page, and each job has room for 40 of its own.
+create or replace function public.limit_pro_photos() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.booking_id is null then
+    if (select count(*) from public.pro_photos where pro_id = new.pro_id and booking_id is null) >= 200 then raise exception 'photo limit reached (200)'; end if;
+  elsif (select count(*) from public.pro_photos where pro_id = new.pro_id and booking_id = new.booking_id) >= 40 then
+    raise exception 'photo limit: 40 for one job';
+  end if;
+  return new;
+end;
+$$;
+
 create or replace function public.parts_lookup(part_nos text[] default '{}', brand text default null, words text default null)
 returns table (pro_id uuid, times bigint, part_no text, name text, photo_url text, exact boolean)
 language sql stable security definer set search_path = public as $$
@@ -731,7 +755,7 @@ begin
   if b.id is null or b.pro_id is distinct from auth.uid() or not public.open_to_tech(b.company_id, b.status) then raise exception 'not your job'; end if;
   if b.status not in ('in_progress', 'done') then raise exception 'photos: after the work'; end if;
   if public.account_closed(b.client_id) then raise exception 'account closed: this client closed the account'; end if;
-  select count(*), count(*) filter (where not ph.agreed) into n, fresh from public.pro_photos ph where ph.booking_id = b_id and ph.kind in ('before', 'after');
+  select count(*), count(*) filter (where not ph.agreed) into n, fresh from public.pro_photos ph where ph.booking_id = b_id and ph.pro_id = b.pro_id and ph.kind in ('before', 'after');
   if n = 0 then raise exception 'photos: none yet'; end if;
   if b.photos_ok is false then raise exception 'photos: the client said no'; end if;
   if b.photos_asked_at is not null and (b.photos_answered_at is null or b.photos_answered_at < b.photos_asked_at) then raise exception 'photos: asked already'; end if;
@@ -758,9 +782,10 @@ begin
   update public.bookings set photos_ok = ok, photos_answered_at = now() where id = b_id;
   perform set_config('nf.photos_answer', b_id::text, true);
   if ok then
-    -- (one that was agreed before and that the pro took off the page stays off: the pro puts it back)
+    -- (one that was agreed before and that the pro took off the page stays off: the pro puts it back. The yes is given to the pro who asks: a
+    -- photo of a technician who was on this visit before would have come onto the page of that one, and nobody asked the client about it.)
     update public.pro_photos ph set agreed = true, client_hidden = false, public = ph.public or not ph.agreed
-     where ph.booking_id = b_id and ph.kind in ('before', 'after') and ph.id = any (seen) and (files is null or ph.url = any (files));
+     where ph.booking_id = b_id and ph.pro_id = b.pro_id and ph.kind in ('before', 'after') and ph.id = any (seen) and (files is null or ph.url = any (files));
     get diagnostics n = row_count;
     if n = 0 then raise exception 'photos: the photos changed, look again'; end if;
   else
@@ -820,6 +845,9 @@ begin
     if new_status not in ('done', 'cancelled') and seen_pro is not null and b.pro_id is distinct from seen_pro then raise exception 'technician changed: another technician is on this visit now'; end if;
     return;
   end if;
+  -- Who has left the team keeps only the visit they are on the way to or at work on (open_to_tech). One of a past day that still bears their name
+  -- waits for the office: they could set off to it again, and have the client's street and phone once more.
+  if b.pro_id = auth.uid() and not public.open_to_tech(b.company_id, b.status) then raise exception 'not allowed'; end if;
   -- A finished or cancelled job stays closed: it cannot be opened again, and "done" counts once in the pro's
   -- job count (marking it done again added another job every time).
   if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
@@ -1122,8 +1150,8 @@ $$;
 -- (office_requests_settle ends it when the technician sets off again).
 -- Somebody who has left the team keeps the visit they are on the way to, and only that one. When they turn back it is not theirs any more: it goes
 -- to the office and waits for another technician, as their other visits did on the day they left (company_remove_member). It would have stayed with
--- somebody who cannot open it, and the office could have pressed "Keep the technician". Their words to the office are written after that: a visit that
--- changes its technician closes the asks that stood on it, and the office never read why the visit came back.
+-- somebody who cannot open it, and the office could have pressed "Keep the technician". Their words to the office stay open with it
+-- (office_requests_settle): the office reads why the visit came back.
 -- (`told` in the event: a visit whose day had passed is not told to its client, and the office does not read that it was.)
 drop function if exists public.cant_make_it(uuid, text);
 drop function if exists public.cant_make_it(uuid, text, timestamptz);
@@ -1144,6 +1172,8 @@ begin
   if exists (select 1 from public.office_requests r where r.booking_id = b_id and r.kind = 'cant_make' and r.closed_at is null) then
     perform public.office_words(b_id, 'cant_make', words); return;
   end if;
+  -- (who has left the team says it only of the visit they are on the way to; the words sent already may still be put right, above)
+  if not public.open_to_tech(b.company_id, b.status) then raise exception 'not allowed'; end if;
   who := coalesce(public.public_name(auth.uid()), 'The technician');
   -- the day of the visit has passed: the technician says that it did not take place (0102)
   missed := b.status in ('confirmed', 'on_the_way') and public.visit_day_passed(public.visit_last_day(b.starts_at, b.hours));
@@ -1405,7 +1435,8 @@ begin
   end if;
   if new.status in ('on_the_way', 'in_progress') and new.status is distinct from old.status and new.pro_id is not null and new.company_id is null
      and public.job_license_no(new.pro_id, new) is null
-     and exists (select 1 from public.job_invites i where i.booking_id = new.id and i.from_id = new.pro_id and i.status = 'yes') then
+     and exists (select 1 from public.job_invites i where i.booking_id = new.id and i.from_id = new.pro_id and i.status = 'yes'
+          and i.starts_at + make_interval(hours => i.hours) > now()) then -- (one whose hours are over does not come any more)
     raise exception 'license needed: a helper comes with you, and nobody may work for you without a confirmed license';
   end if;
   return new;
@@ -1492,7 +1523,7 @@ declare b public.bookings; nxt timestamptz; who text; staff boolean; meets recor
 begin
   select * into b from public.bookings where id = b_id for update;
   staff := b.company_id is not null and coalesce(public.is_company_staff(b.company_id), false);
-  if b.id is null or auth.uid() is null or not (b.pro_id is not distinct from auth.uid() or staff) then raise exception 'not allowed'; end if;
+  if b.id is null or auth.uid() is null or not ((b.pro_id is not distinct from auth.uid() and public.open_to_tech(b.company_id, b.status)) or staff) then raise exception 'not allowed'; end if;
   if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
   if not public.visit_hours_ok(hrs) then raise exception 'visit hours: pick how long the visit takes'; end if;
   if b.hours is not distinct from hrs then return 'same'; end if;
@@ -2710,7 +2741,7 @@ declare b public.bookings; eta timestamptz; who text;
 begin
   select * into b from public.bookings where id = b_id for update;
   if b.id is null or auth.uid() is null
-     or not coalesce(b.pro_id = auth.uid() or (b.company_id is not null and public.is_company_staff(b.company_id)), false) then
+     or not coalesce((b.pro_id = auth.uid() and public.open_to_tech(b.company_id, b.status)) or (b.company_id is not null and public.is_company_staff(b.company_id)), false) then
     raise exception 'not allowed';
   end if;
   if b.status not in ('confirmed', 'on_the_way') then raise exception 'step changed: the job is now %', b.status; end if;
@@ -2895,7 +2926,7 @@ begin
     -- The job's row before its quotes, the order every other step takes (marking a job done locks the job and then
     -- closes its open quotes, 0075; accept_quote locks the job and then the quote): never two steps waiting on each other.
     select * into b from public.bookings where id = booking for update;
-    if b.id is null or b.pro_id is distinct from auth.uid() or b.client_id <> c.client_id or b.status in ('done', 'cancelled') then raise exception 'not your job'; end if;
+    if b.id is null or b.pro_id is distinct from auth.uid() or not public.open_to_tech(b.company_id, b.status) or b.client_id <> c.client_id or b.status in ('done', 'cancelled') then raise exception 'not your job'; end if;
   end if;
   if booking is null and replace_id is not null then
     -- "New version of": only the quote the pro picked, if it is still open
@@ -3236,10 +3267,15 @@ $function$;
 create or replace function public.office_requests_settle() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.pro_id is distinct from old.pro_id
+  if (new.pro_id is distinct from old.pro_id and new.pro_id is not null)
      or (new.status is distinct from old.status and new.status in ('on_the_way', 'in_progress', 'done', 'cancelled')) then
     update public.office_requests set closed_at = now(), closed_by = auth.uid() where booking_id = new.id and closed_at is null;
-  elsif new.starts_at is distinct from old.starts_at then
+  elsif new.pro_id is distinct from old.pro_id then
+    -- Nobody is on the visit any more: who was on it has left the team, or their page was stopped. What they wrote to the office about it stays
+    -- until somebody else is chosen (it was closed with their name, and the office never read why they could not come). The client's wish for
+    -- another technician is met.
+    update public.office_requests set closed_at = now(), closed_by = auth.uid() where booking_id = new.id and kind <> 'cant_make' and closed_at is null;
+  elsif new.starts_at is distinct from old.starts_at and new.pro_id is not null then
     update public.office_requests set closed_at = now(), closed_by = auth.uid() where booking_id = new.id and kind = 'cant_make' and closed_at is null;
   end if;
   return null;

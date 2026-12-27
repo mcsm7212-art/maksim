@@ -14,7 +14,7 @@ import QuoteCard from '@/components/QuoteCard';
 import NextSteps from '@/components/NextSteps';
 import QuickReview, { SkillSelects, StarRadios } from '@/components/QuickReview';
 import RateClientForm from '@/components/RateClientForm';
-import JobWork from '@/components/JobWork';
+import JobWork, { EarlierPhotos } from '@/components/JobWork';
 import StepButton, { LateButton } from '@/components/StepButton';
 import Stars from '@/components/Stars';
 import Figure from '@/components/Figure';
@@ -122,7 +122,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
     sb.from('quotes').select(QUOTE_COLS).eq('booking_id', id).order('created_at'),
     sb.from('problems').select('*').eq('booking_id', id).order('created_at'),
     o.pro_id ? sb.from('conversations').select('id').eq('client_id', o.client_id).eq('pro_id', o.pro_id).is('peer_id', null).maybeSingle() : Promise.resolve({ data: null }),
-    sb.from('pro_photos').select('id, url, kind, public, agreed, created_at').eq('booking_id', id).in('kind', ['before', 'after']).order('created_at'),
+    sb.from('pro_photos').select('id, pro_id, url, kind, public, agreed, created_at').eq('booking_id', id).in('kind', ['before', 'after']).order('created_at'),
     sb.from('booking_events').select('type, created_at, payload, actor_id').eq('booking_id', id).order('created_at'),
     // The client's own full address and phone (kept apart from the order until the visit is confirmed).
     role === 'client' ? sb.from('booking_address').select('address, phone').eq('booking_id', id).maybeSingle() : Promise.resolve({ data: null }),
@@ -215,8 +215,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // "Start work" on a job whose price is not agreed yet, and "Job done" while a quote has no answer, ask the pro first (F4).
   const askBefore = (to: string) => (mineAsPro ? stepAsk(to, o, waits, est != null && kind !== 'agreed' ? `${usdShort(est)}${unit ? ` ${tr(unit)}` : ''}` : null, tr) : null);
   // Photos of the client's home (0103): shown on the pro's page only after the client's yes, photo by photo: `agreed` is the yes to
-  // this very one (0109); one added later waits for a new question.
-  const pics = ourShots((photos ?? []) as { id: string; url: string; kind: string; public: boolean | null; agreed: boolean; created_at: string }[]), shown = ourPhotos(o.photos); const okPics = pics.filter((p) => p.agreed).length;
+  // this very one (0109); one added later waits for a new question. Those of a technician who had this visit before stand apart: nobody asks about them.
+  const allPics = ourShots((photos ?? []) as { id: string; pro_id: string; url: string; kind: string; public: boolean | null; agreed: boolean; created_at: string }[]), shown = ourPhotos(o.photos);
+  const pics = allPics.filter((p) => p.pro_id === o.pro_id), prior = allPics.filter((p) => p.pro_id !== o.pro_id); const okPics = pics.filter((p) => p.agreed).length;
   const consent = { asked: (o.photos_asked_at ?? null) as string | null, ok: (o.photos_ok ?? null) as boolean | null, answered: (o.photos_answered_at ?? null) as string | null };
   const photosWait = Boolean(consent.asked && (!consent.answered || new Date(consent.answered) < new Date(consent.asked)));
   const bills = role === 'pro' && mayBill(me, o) && ['in_progress', 'done'].includes(o.status); // (who may write a bill for it now)
@@ -326,9 +327,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {o.status === 'done' && <span className="opro-save noprint"><SaveButton proId={o.pro.id} initial={saves.get(o.pro.id) ?? null} count={0} compact /></span>}
       </div>}
       {helpers.length > 0 && <div className="card opro-also">
-        <b className="sm">🤝 {tr(helpers.length > 1 ? 'Colleagues come along' : 'A colleague comes along')}</b>
+        <b className="sm">🤝 {tr(o.status === 'done' ? (helpers.length > 1 ? 'Colleagues came along' : 'A colleague came along') : helpers.length > 1 ? 'Colleagues come along' : 'A colleague comes along')}</b>
         {helpers.map(({ f }) => <span key={f.id} className="sm"><Link href={`/pro/${f.slug}`}><b>{f.name}</b></Link> · {tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} <LicenseTag license={f.license} state={f.state} company={f.company} tr={tr} className="lic-tag xs" /></span>)}
-        <span className="mu xs">{tr('Your pro asked for this help. The helper knows the day, the address and the job.')}</span>
+        <span className="mu xs">{tr(o.status === 'done' ? 'Your pro asked for this help.' : o.status === 'requested' ? 'Your pro asked for this help. The helper knows the day and the job, and gets the address when the pro confirms the visit.' : 'Your pro asked for this help. The helper knows the day, the address and the job.')}</span>
       </div>}
       {/* a company's order before the office picks the technician: who is coming shows here later */}
       {asClient && !o.pro && o.company_id && ['assigning', 'requested'].includes(o.status) && <div className="card opro opro-wait">
@@ -613,12 +614,13 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {theirWords && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{notesText(theirWords, tr, lang)}</p>}
         {myPhone && <p className="sm" style={{ marginTop: 0 }}>📞 <span className="num">{myPhone}</span> <span className="mu xs">· {tr(phoneShown || ['confirmed', 'on_the_way', 'in_progress'].includes(o.status) ? 'your phone: the pro sees it' : 'your phone: the pro sees it once the visit is confirmed')}</span></p>}
         {shown.length > 0 && <div className="jobstrip">{shown.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
-      <div id="photos" style={{ scrollMarginTop: 90 }}>{myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={pics} parts={(parts ?? []) as any[]} tr={tr} lang={lang} consent={consent} vision={visionEnabled()} /></div>
-        : pics.length > 0 && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Photos')}</h2>
-        <div className="jobstrip">{pics.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={tr(p.kind === 'after' ? 'After' : 'Before')} />
-          {asClient && p.agreed && okPics < pics.length && <span className="pic-ok" role="img" aria-label={tr('you agreed to show this photo')}>✓</span>}</a>)}</div>
+      <div id="photos" style={{ scrollMarginTop: 90 }}>{myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={pics} earlier={prior} parts={(parts ?? []) as any[]} tr={tr} lang={lang} consent={consent} vision={visionEnabled()} /></div>
+        : allPics.length > 0 && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Photos')}</h2>
+        <EarlierPhotos photos={prior} tr={tr} />
+        {pics.length > 0 && <div className="jobstrip" style={prior.length ? { marginTop: 10 } : undefined}>{pics.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={tr(p.kind === 'after' ? 'After' : 'Before')} />
+          {asClient && p.agreed && okPics < pics.length && <span className="pic-ok" role="img" aria-label={tr('you agreed to show this photo')}>✓</span>}</a>)}</div>}
         {/* the client decides about pictures of their home; the note about the pro's question leads here */}
-        {asClient && <ActionForm action={answerJobPhotos} className={photosWait ? 'note photo-ask noprint' : 'photo-ask noprint'} style={{ marginTop: 8 }}><input type="hidden" name="booking" value={id} />
+        {asClient && pics.length > 0 && <ActionForm action={answerJobPhotos} className={photosWait ? 'note photo-ask noprint' : 'photo-ask noprint'} style={{ marginTop: 8 }}><input type="hidden" name="booking" value={id} />
           {/* a yes is a yes to the photos that stand here now: these records with these files */}
           {pics.map((p) => <span key={p.id} hidden><input type="hidden" name="seen" value={p.id} /><input type="hidden" name="file" value={p.url} /></span>)}
           {photosWait ? <><b className="sm">{tr('{name} asks to show the photos of this job on their page.', { name: who })}</b>

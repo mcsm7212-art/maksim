@@ -116,7 +116,7 @@ export async function addPhotos(_p: S, f: FormData): Promise<S> {
   if (!sent.length) return { error: 'Choose a photo first.' };
   if (urls.length) {
     const { error } = await sb.from('pro_photos').insert(urls.map((url) => ({ pro_id: me.id, url, kind, booking_id: kind === 'portfolio' ? null : booking, ...(service ? { service_id: service } : {}) })));
-    if (error) return { error: /photo limit/.test(error.message) ? 'A page holds up to 200 work photos. Delete some old ones first.' : failed(error, 'Could not save the photos. Check the connection and try again.') };
+    if (error) return { error: /photo limit: 40/.test(error.message) ? 'One job holds up to 40 photos, and with these there would be more. So they were not saved.' : /photo limit/.test(error.message) ? 'A page holds up to 200 work photos. Delete some old ones first.' : failed(error, 'Could not save the photos. Check the connection and try again.') };
   }
   revalidatePath('/account'); if (booking) revalidatePath(`/orders/${booking}`);
   return { ok: 'ok' };

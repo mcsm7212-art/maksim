@@ -80,8 +80,9 @@ async function answerLicense(f: FormData, ok: boolean): Promise<S> {
   const twin = ok ? await unseenTwin(sb, f, 'pro') : undefined; if (twin) return twin;
   const { data, error } = await sb.rpc('license_answer', { who: id, num: lic, ok, nm: s(f, 'name') || null });
   if (error) return notSaved(error, f); if (!data) return licenseMoved(sb, id, lic);
-  if (data === 'renamed') return done('renamed', 'licenses', { who: id }); // the number was compared with the name on the card
-  return done(ok ? 'confirmed' : data === 'covered' ? 'covered' : 'not-found', 'licenses', { who: id }); // ('covered': the license of their company counts, no job is closed)
+  if (data.said === 'renamed') return done('renamed', 'licenses', { who: id }); // the number was compared with the name on the card
+  // ('covered': the license of their company counts, no job is closed; `c`, `h`: the visits that cannot start now and the invites that are closed)
+  return done(ok ? 'confirmed' : data.said === 'covered' ? 'covered' : 'not-found', 'licenses', { who: id, c: data.clients, h: data.helpers });
 }
 export async function licenseFound(_p: S, f: FormData): Promise<S> { return answerLicense(f, true); }
 export async function licenseNotFound(_p: S, f: FormData): Promise<S> { return answerLicense(f, false); }

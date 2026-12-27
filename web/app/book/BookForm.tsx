@@ -14,7 +14,7 @@ import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { sendForm } from '@/lib/keep-form';
 import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
-import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
+import { dropSent, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
 import type { Costs, Rise } from '@/lib/book-costs';
@@ -130,13 +130,13 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // An empty job choice is kept too (a client who cleared the link's job on purpose does not get it back on reload),
   // and so are the emptied fields the page had filled in.
   // `_sent`: this very request went out under its key, and no answer came. `_uid`: whose page this is (lib/drafts).
-  // `_went`: these words went along into an estimate request (components/CarryDraft): kept as it was, so they do not go a second time.
-  const owner = useRef(''), late = useRef(''), went = useRef('');
+  // `_went`, `_came`: these words went along into an estimate request, or came along into this one (components/CarryDraft): kept as they were.
+  const owner = useRef(''), late = useRef(''), along = useRef<Record<string, string>>({});
   const typedNow = (f: HTMLFormElement): Record<string, string> => { const fd = new FormData(f); return Object.fromEntries(KEEP.map((k) => [k, held(f, fd, k) || (k === 't' ? late.current : '')])); };
   const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const there = (k: string) => Boolean(f.querySelector(`[name="${k}"]`));
     const kept = Object.fromEntries(Object.entries(typedNow(f)).filter(([k, x]) => x || (['svc', 'qa', ...PREFILL].includes(k) && there(k))));
     try { keepInTab(draftKey, JSON.stringify({ ...kept, _uid: owner.current,
-      _link: linkSvc(), _key: key.current, ...(went.current ? { _went: went.current } : {}), ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
+      _link: linkSvc(), _key: key.current, ...along.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
       ...(linkTime() !== undefined ? { _base_t: linkTime() } : {}) })); } catch { /* storage off */ } };
   useEffect(() => onCameIn((uid) => { owner.current = uid; saveDraft(); }), []); // eslint-disable-line react-hooks/exhaustive-deps -- a guest who confirmed a code here
   // The time: its day is opened first, then the time is ticked if the calendar still offers it. While the calendar is not asked
@@ -201,7 +201,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const f = ref.current; if (!f) return; let left = false;
     owner.current = writer(); dropForeign(draftKey); // (what another account wrote here is forgotten)
     let d: Record<string, string> = {}; try { d = JSON.parse(sessionStorage.getItem(draftKey) ?? '{}'); } catch { /* none */ }
-    if (!d || typeof d !== 'object') d = {}; went.current = typeof d._went === 'string' ? d._went : '';
+    if (!d || typeof d !== 'object') d = {}; along.current = Object.fromEntries(['_went', '_came'].filter((k) => typeof d[k] === 'string' && d[k]).map((k) => [k, d[k]]));
     // The same request goes on under its key; the job of another link is another request.
     const here = (d._link ?? '') === linkSvc(), old = here ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
     if (d._key && d._sent) void findSent(f, d, here, () => left);
@@ -249,14 +249,15 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         el.dispatchEvent(new Event('input', { bubbles: true }));
       }
     }
-    const sent = guest && live ? keptSent(draftKey) : null; // the box "I agree" was ticked before that code was sent
-    if (sent) { const tick = f.querySelector<HTMLInputElement>('input[name="g_agree"]'); if (tick) tick.checked = true; toCode(sent); }
+    const sent = guest && live ? keptSent(draftKey) : null; // the box "I agree" was ticked before that code was sent, and may have been unticked since
+    if (sent) { const tick = f.querySelector<HTMLInputElement>('input[name="g_agree"]'); if (tick) tick.checked = !sent.off; toCode(sent); }
     read();
     // The address field shows what was put into it only after this: the summary and the draft are written once more then
     // (the draft had kept the address of before, and a second reload brought that one back).
     if (Object.keys(d).length) setTimeout(() => { read(); saveDraft(); }, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restore]);
+  const agreed = Boolean(v.g_agree); useEffect(() => { if (step === 'code') keepTick(draftKey, agreed); }, [agreed, step, sentAt, draftKey]);
   // A refusal from the server (the time was just taken, …) or a lost connection keeps the draft. After a refusal nothing has gone
   // out with that press; when no answer came, nobody knows. `off`: the request of before was called off, the next press sends a new one.
   const before = useRef(false);

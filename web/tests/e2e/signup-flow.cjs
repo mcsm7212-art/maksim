@@ -111,7 +111,11 @@ const pickTrade=(p,t='plumbing')=>p.click('.trade-pick label:has(input[value='+t
  await c.reload();const ct=await c.content();if(!ct.includes('Tom Tech')||!ct.includes('assigned by the office'))throw new Error('assigned tech not visible to client');step('office assigned Tom → client sees him + notification');
  await c.screenshot({path:D+'e_client.png',fullPage:true});
  // day board: second visit request assigned for today, then moved through statuses from the board
- await c.goto(B+'/company/peninsula-pipe-co');await c.click('.co-solo a.btn:has-text("Request a visit")');await c.waitForURL(/\/book\?company=/);await c.selectOption('select[name=svc]','faucet-replacement');await c.check('input[name=day][value=week]',{force:true});await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Request a visit")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');
+ await c.goto(B+'/company/peninsula-pipe-co');await c.click('.co-solo a.btn:has-text("Request a visit")');await c.waitForURL(/\/book\?company=/);await c.selectOption('select[name=svc]','faucet-replacement');await c.check('input[name=day][value=week]',{force:true});await c.fill('input[name=address]','200 Elm St, San Carlos');
+ // (the first request for the same job still waits: the form asks once, sends nothing, and the next press is one more visit)
+ {const n=()=>sql("select count(*) from bookings where client_id=(select id from auth.users where email='client@test.local')"),was=n();await c.click('button:has-text("Request a visit")');
+  await c.waitForSelector('.note[role=alert]:has-text("you already have an open request to Peninsula Pipe Co for this job")');if(n()!==was)throw new Error('a second request for the same job went out without a question');await c.click('button:has-text("Request a visit")');}
+ await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');
  // 23:00 today, or 00:30 tomorrow when the run starts late in the evening (the office can only pick a time in the future,
  // and "On the way" opens on the visit's day or within 3 hours before it)
  const pd=(ms)=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date(ms));

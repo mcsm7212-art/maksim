@@ -202,6 +202,7 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^(.+) will bring a helper to your visit on ${S}: (.+)\\.$`), '{a} will bring a helper to your visit on {b}: {c}.'],
   [new RegExp(`^(.+) will come to your visit on ${S} without (.+)\\.$`), '{a} will come to your visit on {b} without {c}.'],
   [new RegExp(`^(.+) will come without (.+) if the visit on ${S} is confirmed\\.$`), '{a} will come without {b} if the visit on {c} is confirmed.'],
+  [new RegExp(`^(.+) will not come to help (.+) with your visit of ${S}\\.$`), '{a} will not come to help {b} with your visit of {c}.'],
   [new RegExp(`^(.+) will bring a helper if the visit on ${S} is confirmed: (.+)\\.$`), '{a} will bring a helper if the visit on {b} is confirmed: {c}.'],
   // A job passed to a colleague (0052, 0093): the client is asked, then both sides hear the answer.
   [/^(.+) cannot take your job and suggests (.+)\. Your answer is needed\.$/, '{a} cannot take your job and suggests {b}. Your answer is needed.'],

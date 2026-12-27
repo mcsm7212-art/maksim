@@ -68,6 +68,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
   // A visit that moved shows only its area until its pro confirms the new time (0102): it is no place to drive to yet, also after the "Yes" to the new time.
   const since = Date.parse(v.askedAt) > Date.parse(v.createdAt), anew = v.moved && since; // asked about the new time, and since then
   const area = Boolean(v.bookingId && place?.address && (asked || agreed) && ahead && (mine ? (job as any)?.status === 'requested' : (v.moved || since) && AREA.test(place.address)));
+  const knew = v.status === 'cancelled' || v.wasYes; // (a note goes only to who had said yes)
   // Who hears that a promised helper does not come (close_invite, 0103): the other one of the two, and the client of the visit.
   const told = `${tr('They get a notification at once.')}${v.bookingId && from.getTime() > Date.now() ? ` ${tr('The client of the visit is told too.')}` : ''}`;
   return (
@@ -80,8 +81,10 @@ export default async function InviteView({ params, searchParams }: { params: Pro
         <span><span className={`badge ${st.tone}`}>{st.text}</span></span>
         {v.moved && asked && <p className="note sm" style={{ margin: 0 }}>🗓 {tr(mine ? 'The visit moved, so {name} is asked about the new time.' : 'The visit moved. This is the new time: can you still come?', { name: first })}</p>}
         {v.closedWhy && <p className="note sm" style={{ margin: 0 }}>{tr(v.closedWhy === 'stopped'
-          ? mine ? 'NovaFides stopped your page, so your invites are closed. Your colleagues know that they do not need to come.' : 'NovaFides stopped the page of the pro who invited you, so you do not need to come.'
-          : mine ? 'You had no confirmed contractor license any more, and without one nobody may work for you: that is why this invite is closed. Your colleague knows.' : 'The pro who invited you had no confirmed contractor license any more, and without one nobody may work for them. You do not need to come.')}</p>}
+          ? !mine ? 'NovaFides stopped the page of the pro who invited you, so you do not need to come.' : knew ? 'NovaFides stopped your page, so this invite is closed. Your colleague knows that they do not need to come.'
+            : 'NovaFides stopped your page, so this invite is closed. Your colleague had not answered it and got no note.'
+          : mine ? knew ? 'You had no confirmed contractor license any more, and without one nobody may work for you: that is why this invite is closed. Your colleague knows.'
+            : 'You had no confirmed contractor license any more, and without one nobody may work for you: that is why this invite is closed. Your colleague had not answered it and got no note.' : 'The pro who invited you had no confirmed contractor license any more, and without one nobody may work for them. You do not need to come.')}</p>}
         {f && <Person f={f} tr={tr}>
           <ChatButton f={f} closed={noChat} tr={tr} />
           {mine && (asked || agreed) && f.phone && <a className="btn ghost sm" href={`tel:${f.phone.replace(/[^\d+]/g, '')}`} aria-label={`${tr('Call')}: ${name}, ${f.phone}`}>📞 {tr('Call')}</a>}

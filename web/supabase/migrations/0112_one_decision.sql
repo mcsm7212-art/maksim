@@ -105,17 +105,19 @@ revoke all on function public.same_name(text, text) from public, anon, authentic
 
 -- "Licenses to check": the administrator looked at this number on the CSLB site and compared the name there with the one on the card (`nm`;
 -- null: the card does not say). Null: the number does not wait any more (decided in another window, the page was stopped), or the pro has sent
--- another one. 'renamed': the pro has another name now. Then nothing is changed. 'covered': the number is taken off, and the license of
--- their company covers the jobs.
+-- another one. `said`: 'done'; 'renamed': the pro has another name now, and nothing is changed; 'covered': the number is taken off, and the license of
+-- their company covers the jobs. `clients`: the visits agreed under the license of before that need one, whose clients were told; `helpers`: the
+-- colleagues whose invites are closed.
 drop function if exists public.license_answer(uuid, text, boolean);
-create or replace function public.license_answer(who uuid, num text, ok boolean, nm text default null) returns text
+drop function if exists public.license_answer(uuid, text, boolean, text);
+create or replace function public.license_answer(who uuid, num text, ok boolean, nm text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare p public.pros; co text; helpers int; visits int;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   select * into p from public.pros where id = who for no key update;
   if p.id is null or p.license_no is distinct from num or p.license_status is distinct from 'pending' or p.status <> 'verified' then return null; end if;
-  if nm is not null and not public.same_name(nm, p.display_name) then return 'renamed'; end if;
+  if nm is not null and not public.same_name(nm, p.display_name) then return '{"said": "renamed"}'; end if;
   if ok then
     if num !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     update public.pros set license_status = 'verified', license_checked_at = now() where id = who;
@@ -131,7 +133,7 @@ begin
       || public.license_tail(visits, helpers), '/account/profile#license');
   end if;
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when ok then 'License confirmed' else 'License not confirmed, number removed' end, left(p.display_name, 200), num);
-  return case when co is null then 'done' else 'covered' end;
+  return jsonb_strip_nulls(jsonb_build_object('said', case when co is null then 'done' else 'covered' end, 'clients', nullif(visits, 0), 'helpers', nullif(helpers, 0)));
 end;
 $$;
 revoke all on function public.license_answer(uuid, text, boolean, text) from public, anon;
@@ -752,6 +754,29 @@ create policy answers_read on public.answers for select using (hidden_at is null
 drop policy if exists lounge_replies_read on public.lounge_replies;
 create policy lounge_replies_read on public.lounge_replies for select using (hidden_at is null and (public.is_admin() or exists (
   select 1 from public.lounge_posts p where p.id = lounge_replies.post_id and (p.pro_id = auth.uid() or not public.i_blocked(lounge_replies.pro_id)))));
+
+-- A recommendation outlives the question it was given to and stands on the page of the pro then (0101). Where it was removed or reported, its address went
+-- on naming the question that was gone: the administrator read that it stands under something removed, and the writer's "Open it" led to nothing.
+create or replace function public.neighbor_ask_gone() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare ids text[];
+begin
+  -- (one that was removed stays, unseen: it is not given anew)
+  delete from public.neighbor_recs r where r.ask_id = old.id and r.hidden_at is null
+     and exists (select 1 from public.neighbor_recs s where s.user_id = r.user_id and s.pro_id = r.pro_id and s.ask_id is null and s.hidden_at is null);
+  with moved as (update public.neighbor_recs set ask_id = null, note = '' where ask_id = old.id returning id)
+  select array_agg(id::text) into ids from moved;
+  update public.removed_things x set link = t.link from unnest(ids) i cross join lateral public.thing('rec', i) t where x.what = 'rec' and x.thing_id = i;
+  update public.user_reports x set link = t.link from unnest(ids) i cross join lateral public.thing('rec', i) t where x.what = 'rec' and x.thing_id = i;
+  return old;
+end;
+$$;
+revoke all on function public.neighbor_ask_gone() from public, anon, authenticated;
+-- (and the ones whose question was deleted before this)
+update public.removed_things x set link = t.link from public.neighbor_recs r cross join lateral public.thing('rec', r.id::text) t
+ where x.what = 'rec' and x.thing_id = r.id::text and r.ask_id is null and x.link is distinct from t.link;
+update public.user_reports x set link = t.link from public.neighbor_recs r cross join lateral public.thing('rec', r.id::text) t
+ where x.what = 'rec' and x.thing_id = r.id::text and r.ask_id is null and x.link is distinct from t.link;
 
 -- Whether the record above this one is removed: then nobody sees this one either, whatever is decided about it.
 create or replace function public.thing_under_removed(w text, i text) returns boolean

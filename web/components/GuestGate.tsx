@@ -5,7 +5,7 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { useLang, useT } from './I18n';
 import { sendForm } from '@/lib/keep-form';
 import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
-import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
+import { dropSent, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { afterOut, cameIn, keepInTab } from '@/lib/drafts';
 import { nameError } from '@/lib/first-name';
@@ -42,10 +42,11 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   const quiet = (e: React.FormEvent) => e.preventDefault(); // no bubble (Enter in a field asks the browser to check the form)
   const say = (k: keyof typeof lack) => tried && (step === 'form' || k === 'agree') && lack[k] ? { note: <span className="err" id={`guest-${k}`}>{t(lack[k])}</span>, has: { 'aria-invalid': true, 'aria-describedby': `guest-${k}` } as const } : { note: null, has: {} };
   // The step of the code, as it is after a send. It is kept in this tab: the person goes to the mail program for the code, and the
-  // phone may load the page again. (The box "I agree" was ticked before the code was sent.)
-  const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: loginNext }); setEmail(x.email); setName(x.name ?? ''); setSends(x.n); setSentAt(x.at); setAgree(true); setMany(false); setStep('code'); };
+  // phone may load the page again. The box "I agree" stays as it is: it was ticked before the code was sent, and may have been unticked since.
+  const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: loginNext }); setEmail(x.email); setName(x.name ?? ''); setSends(x.n); setSentAt(x.at); setMany(false); setStep('code'); };
+  useEffect(() => { if (step === 'code') keepTick(loginNext, agree); }, [agree, step, sentAt, loginNext]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { const s = keptSent(loginNext), w = readWho(); if (s) toCode(s); else { if (w.name) setName((x) => x || String(w.name)); if (w.email) setEmail((x) => x || String(w.email)); } }, []);
+  useEffect(() => { const s = keptSent(loginNext), w = readWho(); if (s) { toCode(s); setAgree(!s.off); } else { if (w.name) setName((x) => x || String(w.name)); if (w.email) setEmail((x) => x || String(w.email)); } }, []);
   const form = () => box.current?.closest('form') ?? null;
   // Safari before 15.4 has no :has(): the open gate also marks its form, so the form's own send button is hidden there too.
   // eslint-disable-next-line react-hooks/exhaustive-deps

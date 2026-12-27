@@ -1867,3 +1867,23 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "\"Assign\" or the removal failed: $(cat "
 [ "$(q "select (select status || ',' || (pro_id = '$TECH2') from public.bookings where id = '$B') || ',' || (select count(*) from public.company_members where company_id = '$CO' and profile_id = '$TECH') || ',' || (select count(*) from public.notifications where user_id = '$TECH' and link = '/orders/$B')")" = 'confirmed,true,0,0' ] \
   || fail "the visit, the team or the notes are not as they should be: $(q "select (select status || ',' || coalesce(pro_id::text, 'nobody') from public.bookings where id = '$B') || ',' || (select count(*) from public.company_members where company_id = '$CO' and profile_id = '$TECH') || ',' || (select count(*) from public.notifications where user_id = '$TECH' and link = '/orders/$B')")"
 echo "ok  a technician is taken off the team at the moment their visit goes to somebody else: the removal waits, both finish, and no note leads to that visit (0109)"
+
+# 63) a pro opens the personal link of a colleague at the moment that colleague presses "Add as a friend" on their page. The link wrote one side of the
+# friendship and then wanted the lock the request held, while the request waited for that very row: the database cancelled one of the two as a deadlock.
+# Now the link takes the lock of the pair first (0111). A third session holds the row of the colleague, so that the link stands still behind its first side
+# (the "yes" to the link is there already, from before the check, so that nothing else asks for that row earlier)
+rm -f "${T:?}"/*.pid
+q "set session_replication_role = replica; update public.pros set status = 'verified' where id in ($F60); delete from public.pro_contacts where pro_id in ($F60) and colleague_id in ($F60); delete from public.friend_asks where from_id in ($F60) and to_id in ($F60); delete from public.user_blocks where user_id in ($F60) and blocked_id in ($F60); delete from public.pro_link_yes where pro_id in ($F60) and by_id in ($F60); insert into public.pro_links (pro_id, code) values ('$MIKE', 'RACEBANK63') on conflict (pro_id) do update set code = 'RACEBANK63'; insert into public.pro_link_yes (pro_id, by_id) values ('$HOST', '$MIKE');" >/dev/null
+{ me a; echo "begin; select 1 from public.pros where id = '$MIKE' for update; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$HOST"; echo "select public.accept_pro_link('RACEBANK63');"; } | $P >"$T/z" 2>"$T/x" &
+waited a b "the link did not wait for the row of the colleague:" "$T/x"
+{ me c; mid a; as "$MIKE"; echo "insert into public.pro_contacts (pro_id, colleague_id) values ('$MIKE', '$HOST') on conflict do nothing;"; } | $P >/dev/null 2>"$T/y" &
+waited b c "\"Add as a friend\" did not wait for the link:" "$T/y"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" "$T/y" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" "$T/y" && fail "the database cancelled the link or the request as a deadlock: $(cat "$T/w" "$T/x" "$T/y")"
+grep -q 'ERROR' "$T/w" "$T/x" "$T/y" && fail "the link or the request failed: $(cat "$T/w" "$T/x" "$T/y")"
+[ "$(friends60),$(q "select count(*) from public.pro_link_yes where pro_id = '$HOST' and by_id = '$MIKE' and done_at is not null")" = 'asked accepted,1' ] || fail "the two are not friends, or the link is not done: $(friends60)"
+q "set session_replication_role = replica; delete from public.pro_contacts where pro_id in ($F60) and colleague_id in ($F60); delete from public.friend_asks where from_id in ($F60) and to_id in ($F60); delete from public.pro_link_yes where pro_id in ($F60) and by_id in ($F60);" >/dev/null
+echo "ok  a personal link and \"Add as a friend\" of the same moment: the request waits, the two are friends, no deadlock (0111)"

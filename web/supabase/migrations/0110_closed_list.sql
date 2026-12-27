@@ -3,10 +3,10 @@
 -- of the storage was for everybody, so anybody with the public key of the site, also without signing in, could ask for the list of
 -- all folders and files: with the list no address is a secret any more, also not the photo of a client's bathroom in a request.
 -- Only the owner of a folder may list it now: closing an account and "Delete" need that. A public address opens as before, without
--- any rule: the bucket is public.
+-- any rule: the bucket is public. (And a photo taken at a job only as long as that job is theirs to read: photo_listed, 0109.)
 drop policy if exists photos_read on storage.objects;
 create policy photos_read on storage.objects for select to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_listed(name));
 
 -- And a photo that a record shows stays the photo it was. The site gives every file a name of its own and never writes over one, but the
 -- rules let the owner of a folder do it past the site: another face beside "ID checked", another picture than the one the client agreed
