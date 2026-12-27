@@ -225,6 +225,7 @@ export const ANSWER_HOURS = 48;
 /** An answer to a report over one that somebody of the same side has sent since the typing began. */
 export const OTHER_ANSWER = 'Another answer was sent meanwhile: it stands above. Read it, then send yours if it is still needed.';
 /** The team has answered it already, in another window or by somebody else. */
+export const ANSWERED_SINCE = 'The other side has answered since you opened this page, and its answer stands above now. Read it, then press the button again: your words are still here.';
 export const REPORT_ANSWERED = 'This report has already been answered. Reload the page to see the answer.';
 
 /** Why the question about photos of the client's home, or its answer, was refused (0103), in words. */

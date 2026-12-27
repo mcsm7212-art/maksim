@@ -5779,5 +5779,6 @@ const ES: Record<string, string> = {
 "The client has agreed to show this photo, so it stays with the job. “Take them off my page” hides it from your page.": "El cliente aceptó mostrar esta foto, así que se queda con el trabajo. “Quitarlas de mi página” la oculta de su página.",
 "It keeps the trade of your first press: {trade}. To change the trade, write to support@novafides.pro.": "Conserva el oficio de su primer envío: {trade}. Para cambiar el oficio, escriba a support@novafides.pro.",
 "The pro does not ask about these photos any more.": "El profesional ya no pregunta por estas fotos.",
+"Changed in another tab meanwhile. The button shows how it stands now.": "Mientras tanto cambió en otra pestaña. El botón muestra cómo está ahora.",
 };
 export default ES;

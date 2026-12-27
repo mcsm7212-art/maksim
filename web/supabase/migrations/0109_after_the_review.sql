@@ -582,7 +582,23 @@ create index if not exists messages_own_photos on public.messages (sender_id) wh
 create index if not exists questions_user_idx on public.questions (user_id, created_at desc);
 create index if not exists job_parts_pro_idx on public.job_parts (pro_id);
 create index if not exists user_reports_target_idx on public.user_reports (target_id);
-create index if not exists companies_owner_idx on public.companies (owner_id);
+-- One person has one company. Two tabs that sent the form at the same moment made two, and the second one stood in the administrator's queue with nobody in its team.
+drop index if exists public.companies_owner_idx;
+create unique index if not exists companies_one_owner on public.companies (owner_id);
+-- And its owner is in its team from the first moment, by the step that makes it: the site wrote that down in a step of its own, and when that one was lost the company was nobody's. (What
+-- people write themselves; the database's own steps name the team as they need it.) One that waits without its owner gets them.
+create or replace function public.owner_in_team() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.company_members (company_id, profile_id, role) values (new.id, new.owner_id, 'owner');
+  return null;
+end;
+$$;
+revoke all on function public.owner_in_team() from public, anon, authenticated;
+drop trigger if exists companies_owner_in_team on public.companies;
+create trigger companies_owner_in_team after insert on public.companies for each row when (current_user = 'authenticated') execute function public.owner_in_team();
+insert into public.company_members (company_id, profile_id, role) select c.id, c.owner_id, 'owner' from public.companies c
+ where c.owner_id is not null and not exists (select 1 from public.company_members m where m.company_id = c.id and m.profile_id = c.owner_id) on conflict do nothing;
 -- And the lists every page asks for by their owner, so that they stay as quick with a hundred thousand rows as with a hundred.
 create index if not exists availability_rules_pro_idx on public.availability_rules (pro_id);
 create index if not exists booking_events_booking_idx on public.booking_events (booking_id);
@@ -1845,13 +1861,25 @@ begin
 end;
 $function$;
 
+-- How long a job takes for its client (lib/visit-length.ts agreedLength): as the calendar keeps it, or by the accepted quote when that is longer (another visit stood in the way of all
+-- of it), as long as neither the pro nor the office has set another length since that yes. A visit that gets another time or another technician takes all of it along: it kept the
+-- short time of the day it was moved from, and another client could book the rest of what had been promised to this one.
+create or replace function public.agreed_hours(b public.bookings) returns int
+language sql stable security definer set search_path = public as $$
+  select coalesce((select q.hours from public.quotes q where q.booking_id = b.id and q.status = 'accepted' and q.hours > coalesce(b.hours, 2)
+     and coalesce((select max(e.created_at) from public.booking_events e where e.booking_id = b.id and e.type = 'visit_hours'), '-infinity')
+      <= coalesce((select max(e.created_at) from public.booking_events e where e.booking_id = b.id and e.type = 'quote_accepted'), '-infinity')
+   order by q.decided_at desc nulls last limit 1), b.hours);
+$$;
+revoke all on function public.agreed_hours(public.bookings) from public, anon, authenticated;
+
 -- (last text: 0104) The extra for an urgent visit is for a visit of today only: moved to another day by the office it goes too, as
 -- when the client moves the visit.
 
 create or replace function public.office_assign(b_id uuid, new_pro uuid, new_start timestamptz, seen_start timestamptz default null,
   seen_pro text default null, hrs int default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings; tech_name text; old_name text; co text; waits boolean; same boolean; t timestamptz; asked boolean; h int;
+declare b public.bookings; tech_name text; old_name text; co text; waits boolean; same boolean; t timestamptz; asked boolean; h int; was int;
 begin
   -- The technician's row is held first (for share), then the visit's, in the order company_remove_member takes them
   -- (the technician's row, then their visits): taking them off the team at this moment waits for this and then gives
@@ -1896,7 +1924,7 @@ begin
   same := b.pro_id is not null and new_pro = b.pro_id;
   -- How long the visit takes, when the office says it (0104).
   if hrs is not null and not public.visit_hours_ok(hrs) then raise exception 'visit hours: pick how long the visit takes'; end if;
-  h := coalesce(hrs, b.hours);
+  h := coalesce(hrs, b.hours); was := public.agreed_hours(b);
   if same and h is distinct from b.hours and (new_start is null or new_start = b.starts_at) then
     if seen_start is distinct from b.starts_at then raise exception 'time changed: the visit time changed meanwhile'; end if;
     perform public.set_visit_hours(b_id, h);
@@ -1975,10 +2003,22 @@ begin
          status = case when waits then 'needs_time' else 'confirmed' end,
          chosen_by = 'office', swap_proposed_pro = null
    where id = b_id;
+  -- (0109) Nobody touched the length, and the calendar of before could not keep all that the client has agreed to: now it does, as far as the technician is free.
+  if hrs is null and was is distinct from b.hours and not public.pro_busy_at(new_pro, t, was) then perform public.visit_takes(b_id, was); end if;
+  -- Another length is written down, as when it is changed by itself (set_visit_hours): from now on it counts, not the one of the quote (agreed_hours), and the client reads it.
+  if h is distinct from b.hours then
+    insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'visit_hours', jsonb_build_object('from', b.hours, 'to', h));
+    if t is not null and (was is not null or b.status = 'confirmed') and h <> coalesce(was, 2) then
+      perform public.notify(b.client_id, format('%s: your visit on %s will take about %s.', co, public.pacific_stamp(t), public.visit_hours_words(h)), '/orders/' || b_id);
+    end if;
+  end if;
   if same then
     insert into public.booking_events (booking_id, actor_id, type, payload)
       values (b_id, auth.uid(), 'office_time', jsonb_build_object('from', b.starts_at, 'to', t));
     perform public.notify(b.client_id, format('%s set a new arrival time for your visit: %s.', co, public.pacific_stamp(t)), '/orders/' || b_id);
+    if h is distinct from b.hours then
+      perform public.notify(new_pro, format('%s: the visit with %s on %s will take about %s.', co, public.public_name(b.client_id), public.pacific_stamp(t), public.visit_hours_words(h)), '/orders/' || b_id);
+    end if;
     perform public.notify(new_pro, format('%s set a new arrival time for your visit: %s.', co, public.pacific_stamp(t)), '/orders/' || b_id);
     return 'time_set';
   end if;
@@ -3404,7 +3444,7 @@ grant execute on function public.rate_payment(uuid, int) to authenticated;
 
 create or replace function public.set_booking_time(b_id uuid, starts timestamptz, addr text) returns void
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings; why text; stands text;
+declare b public.bookings; why text; stands text; h int;
 begin
   select * into b from public.bookings where id = b_id for update;
   if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not your job'; end if;
@@ -3418,8 +3458,9 @@ begin
   end if;
   if b.status <> 'needs_time' then raise exception 'time already set'; end if;
   if char_length(coalesce(trim(addr), '')) < 5 then raise exception 'enter the job address'; end if;
+  h := public.agreed_hours(b); -- (all that the client has agreed to, 0109)
   if b.pro_id is not null then
-    why := public.visit_time_problem(b.pro_id, starts, b.hours);
+    why := public.visit_time_problem(b.pro_id, starts, h);
     if why is not null then raise exception 'visit time: %', why; end if;
   elsif starts is null or starts < now() + interval '1 hour' then
     raise exception 'visit time: pick a time in the future';
@@ -3428,7 +3469,7 @@ begin
   if b.pro_id is not null and not public.pro_works_licensed(b.pro_id) and public.booking_job_needs_license(b.pro_id, b) then
     raise exception 'license needed: this pro has no valid CSLB license for this job now';
   end if;
-  update public.bookings set starts_at = starts, address = trim(addr), status = 'requested' where id = b_id;
+  update public.bookings set starts_at = starts, hours = h, address = trim(addr), status = 'requested' where id = b_id;
   insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'time_set', jsonb_build_object('starts_at', starts));
   perform public.notify(b.pro_id, format('%s picked a time: %s. Please confirm the visit.', public.public_name(b.client_id), public.pacific_stamp(starts)), '/orders/' || b_id);
   if b.company_id is not null then
@@ -3440,12 +3481,12 @@ end;
 $$;
 
 -- Another time is asked for the visit the page showed: an old page gave up a visit that had been confirmed meanwhile, or moved the one of another
--- technician. (last text: 0104)
+-- technician. And the calendar keeps all of the new time that the client has agreed to (agreed_hours): the page offers only times that hold it. (last text: 0104)
 drop function if exists public.reschedule_booking(uuid, timestamptz);
 
 create or replace function public.reschedule_booking(b_id uuid, starts timestamptz, seen_start timestamptz default null, seen_pro uuid default null, seen_status text default null) returns void
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings; why text;
+declare b public.bookings; why text; h int;
 begin
   select * into b from public.bookings where id = b_id for update;
   if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not your job'; end if;
@@ -3454,12 +3495,13 @@ begin
   if seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
   if seen_pro is not null and b.pro_id is distinct from seen_pro then raise exception 'technician changed: another technician is on this visit now'; end if;
   if seen_status is not null and b.status <> seen_status then raise exception 'step changed: the job is now %', b.status; end if;
-  why := public.visit_time_problem(b.pro_id, starts, b.hours);
+  h := public.agreed_hours(b);
+  why := public.visit_time_problem(b.pro_id, starts, h);
   if why is not null then raise exception 'visit time: %', why; end if;
   if not public.pro_works_licensed(b.pro_id) and public.booking_job_needs_license(b.pro_id, b) then
     raise exception 'license needed: this pro has no valid CSLB license for this job now';
   end if;
-  update public.bookings set starts_at = starts, status = 'requested',
+  update public.bookings set starts_at = starts, hours = h, status = 'requested',
     -- the extra for an urgent visit is for a visit of today only (0102)
     urgent_fee = case when (starts at time zone 'America/Los_Angeles')::date = (now() at time zone 'America/Los_Angeles')::date then urgent_fee end
    where id = b_id;
@@ -3559,7 +3601,7 @@ $$;
 
 create or replace function public.answer_swap(b_id uuid, accept boolean, shown_pro uuid default null) returns void
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings; co text; me text := public.public_name(auth.uid());
+declare b public.bookings; co text; me text := public.public_name(auth.uid()); h int;
 begin
   -- A yes holds the row of the technician it names first (for share) and then the visit's, in the order
   -- company_remove_member takes them (the technician's row, then their visits and the proposals of them): a yes at the
@@ -3600,6 +3642,9 @@ begin
   end if;
   if accept then
     update public.bookings set pro_id = b.swap_proposed_pro, swap_proposed_pro = null where id = b_id;
+    -- (0109) the calendar of before could not keep all that the client has agreed to: the one of the new technician does, as far as they are free (office_assign)
+    h := public.agreed_hours(b);
+    if h is distinct from b.hours and not public.pro_busy_at(b.swap_proposed_pro, b.starts_at, h) then perform public.visit_takes(b_id, h); end if;
     perform public.notify(b.swap_proposed_pro, case when b.starts_at is null then format('%s accepted you for a job.', me)
       when b.status = 'requested' then format('%s accepted you for the visit on %s. Please confirm it.', me, public.pacific_stamp(b.starts_at))
       else format('%s accepted you for the visit on %s.', me, public.pacific_stamp(b.starts_at)) end, '/orders/' || b_id);

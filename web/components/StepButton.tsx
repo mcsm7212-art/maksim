@@ -183,6 +183,8 @@ export function LateButton({ id, base, start, pro, me, label }: { id: string; ba
     if (open) { at('.eta-pick > b')?.focus({ preventScroll: true }); intoSight(at('.eta-pick'), .87); } else if (document.activeElement === document.body) at(':scope > button')?.focus({ preventScroll: true });
   }, [open]);
   const [state, setState] = useState<'idle' | 'send' | 'sent'>('idle'); const [err, setErr] = useState(''); const fail = (e: string) => { seenAll(); setErr(e); setState('idle'); };
+  // (nothing can be pressed while the note is on its way; refused, or no answer: the focus is on the button that sends it again)
+  useEffect(() => { if (state === 'idle' && err && document.activeElement === document.body) top.current?.querySelector<HTMLElement>('.eta-pick .btn')?.focus({ preventScroll: true }); }, [state, err]);
   // the arrival time that went out: kept, as the page then reloads with it as the new base (Codex Part 7 review 1)
   const [sentEta, setSentEta] = useState('');
   // the arrival time the client has: of the page, or, when the site said that there is another one meanwhile, that one until the page follows
@@ -205,11 +207,11 @@ export function LateButton({ id, base, start, pro, me, label }: { id: string; ba
       {!open && <button type="button" className="btn ghost sm" onClick={() => { setOpen(true); setState('idle'); }}>⏱ {label ?? t('Running late')}</button>}
       {open && <div className="card eta-pick" role="group" aria-label={t('How late?')} onKeyDown={(e) => { if (e.key === 'Escape' && state !== 'send') setOpen(false); }}>
         <b tabIndex={-1}>{t('How late?')}</b>
-        <div className="chips">{LATE_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
+        <div className="chips">{LATE_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} disabled={state === 'send'} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
         <span className="mu sm">{t('The client gets this note at once, on the site and by email if their emails are on:')}</span>
         <q className="eta-note">{t('{a} is running about {b} min late: new arrival around {c}.', { a: me, b: mins, c: eta })}</q>
         <div className="chips"><button type="button" className="btn sm" disabled={state === 'send'} onClick={send}>{t('Send the new time')}</button>
-          <button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Go back')}</button></div>
+          <button type="button" className="btn ghost sm" disabled={state === 'send'} onClick={() => setOpen(false)}>{t('Go back')}</button></div>
       </div>}
       <span role="status" aria-live="polite" className={state === 'sent' ? 'okmsg xs' : 'sr-only'}>{state === 'sent' ? `✓ ${t('Sent. New arrival around {c}.', { c: sentEta })}` : ''}</span>
       {err && <span className="err xs" role="alert">{t(err)}</span>}

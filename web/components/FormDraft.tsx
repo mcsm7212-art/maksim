@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useT } from './I18n';
+import { keptArea } from '@/lib/area';
 import { nonLatin, notEnglish } from '@/lib/clean-words';
 import { standsAt, unsent } from '@/lib/drafts';
 import { byBack, given, moved } from '@/lib/fields';
@@ -56,22 +57,23 @@ const keptPic = (key: string): string | null => {
   const d = JSON.parse(raw) as { gone?: boolean; figure?: string | null; photo?: string }; return d.gone ? '' : d.figure || d.photo || null;
 };
 
-/** The parts with a draft of their own that say in the form what they hold: the area on the map, and the list of own jobs as a save compares it (components/CustomServices). */
-const HOLDS: Record<string, (f: HTMLFormElement) => string | undefined> = {
-  _map: (f) => f.querySelector<HTMLInputElement>('input[name=service_polygon]')?.value, _custom: (f) => f.querySelector<HTMLInputElement>('input[name=custom_edit]')?.dataset.list,
+/** The parts with a draft of their own that say in the form what they hold: the area on the map (`area`: as the page has it, for as long as the map is not loaded), and the list of own jobs as a save
+ *  compares it (components/CustomServices). */
+const HOLDS: Record<string, (f: HTMLFormElement, area?: string) => string | undefined> = {
+  _map: (f, area) => f.querySelector<HTMLInputElement>('input[name=service_polygon]')?.value ?? area, _custom: (f) => f.querySelector<HTMLInputElement>('input[name=custom_edit]')?.dataset.list,
 };
-const holds = (f: HTMLFormElement): Record<string, string> => Object.fromEntries(Object.keys(HOLDS).flatMap((p) => { const v = HOLDS[p](f); return v === undefined ? [] : [[p, v]]; }));
+const holds = (f: HTMLFormElement, area?: string): Record<string, string> => Object.fromEntries(Object.keys(HOLDS).flatMap((p) => { const v = HOLDS[p](f, area); return v === undefined ? [] : [[p, v]]; }));
 
 /** The first thing in a form with a FormDraft, before the parts of it that keep a draft of their own (photo, map, own services) read theirs. A save whose page was left before the answer came has often
  *  gone through, whole or up to one of its steps: what stands on the site by now, or stood there and was changed since on another device, is no draft any more, or the older words would come back over
  *  the newer ones. */
-export function SavedMeanwhile({ form, id, photo }: { form: RefObject<HTMLFormElement | null>; id: string; /** the address of the picture as it is saved */ photo?: string | null }) {
+export function SavedMeanwhile({ form, id, photo, area }: { form: RefObject<HTMLFormElement | null>; id: string; /** the address of the picture as it is saved */ photo?: string | null; /** the area on the map as it is saved (lib/area areaText) */ area?: string }) {
   useEffect(() => {
     const f = form.current, key = `nf_draft_${id}`; if (!f) return;
     try {
-      const kept = JSON.parse(unsent.getItem(key) ?? '{}') as Saved, pic = keptPic(key), w = wentOut(key), there = said(snap(f, true), onScreen(f)), at = (k: string) => (k === '_photo' ? photo ?? '' : k in HOLDS ? HOLDS[k](f) : there(k));
-      // (a part is looked at while it is still the very one that went out)
-      const parts = Object.fromEntries(Object.keys(HOLDS).flatMap((p) => { const x = w?.f[p], raw = x ? unsent.getItem(key + p) : null; return x && raw !== null && raw === w?.p?.[p] ? [[p, String(x[1])]] : []; }));
+      const kept = JSON.parse(unsent.getItem(key) ?? '{}') as Saved, pic = keptPic(key), w = wentOut(key), there = said(snap(f, true), onScreen(f)), at = (k: string) => (k === '_photo' ? photo ?? '' : k in HOLDS ? HOLDS[k](f, area) : there(k));
+      // (a kept area says itself what it is; the list of own jobs is looked at while it is still the very one that went out)
+      const parts = Object.fromEntries(Object.keys(HOLDS).flatMap((p) => { const x = w?.f[p], raw = unsent.getItem(key + p), v = p === '_map' ? keptArea(raw) : x && raw !== null && raw === w?.p?.[p] ? String(x[1]) : null; return v === null ? [] : [[p, v]]; }));
       const open = stillOpen<string | boolean>({ ...kept, ...parts, ...(pic === null ? {} : { _photo: pic }) }, at, w, PROFILE_STEPS), left = Object.fromEntries(Object.entries(open).filter(([k]) => k in kept)), n = Object.keys(left).length;
       if (n < Object.keys(kept).length) { if (n) unsent.setItem(key, JSON.stringify(left)); else unsent.removeItem(key); }
       for (const p of [...Object.keys(parts), ...(pic === null ? [] : ['_photo'])]) if (!(p in open)) unsent.removeItem(key + p);
@@ -95,7 +97,7 @@ export function SavedMeanwhile({ form, id, photo }: { form: RefObject<HTMLFormEl
  * typed or changed since (the fields, and the parts: own services, photo, map...). A text field says "change" once more when it
  * is left, for example by the press on "Save": nothing was typed then, and nothing is written over the other tab's words (`last`).
  */
-export default function FormDraft({ form, id, done, again, photo }: { form: RefObject<HTMLFormElement | null>; id: string; done?: unknown; again?: unknown; /** the address of the picture as it is saved */ photo?: string | null }) {
+export default function FormDraft({ form, id, done, again, photo, area }: { form: RefObject<HTMLFormElement | null>; id: string; done?: unknown; again?: unknown; /** the address of the picture as it is saved */ photo?: string | null; /** the area on the map as it is saved */ area?: string }) {
   const t = useT(); const key = `nf_draft_${id}`;
   const [restored, setRestored] = useState(false); const [foreign, setForeign] = useState<string[]>([]);
   const ready = useRef(false); const base = useRef<Saved>({}); const opened = useRef(false);
@@ -117,12 +119,12 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
     setForeign(fields(f).filter((el) => isText(el) && (['name', 'business_name', 'area', 'languages'].includes(el.name) ? nonLatin(el.value) : notEnglish(el.value)))
       .map((el) => (el.closest('label')?.childNodes[0]?.textContent ?? el.getAttribute('aria-label') ?? el.name).trim()));
   };
-  /** `mine`: the fields that were filled in before the draft is looked at: they keep what they say. */
-  const restore = (mine: (HTMLInputElement | HTMLTextAreaElement)[] = []) => {
+  /** `mine`: the fields that were filled in before the draft is looked at: they keep what they say. `words`: put back instead of the draft. */
+  const restore = (mine: (HTMLInputElement | HTMLTextAreaElement)[] = [], words?: Saved) => {
     const f = form.current; if (!f) return false;
-    let data: Saved = {}; try { data = JSON.parse(unsent.getItem(key) ?? '{}'); } catch { return false; }
-    // Nothing typed in the form itself: a kept photo, map, work photos or own services still count as a draft.
-    if (!Object.keys(data).length) return ['_photo', '_map', '_work', '_custom'].some((k) => !['', '[]', 'null', '{"pts":null}'].includes(unsent.getItem(key + k) ?? ''));
+    let data: Saved = words ?? {}; try { if (!words) data = JSON.parse(unsent.getItem(key) ?? '{}'); } catch { return false; }
+    // Nothing typed in the form itself: a kept photo, map (also one that was cleared), work photos or own services still count as a draft.
+    if (!Object.keys(data).length) return ['_photo', '_map', '_work', '_custom'].some((k) => !['', '[]', 'null'].includes(unsent.getItem(key + k) ?? ''));
     const me = ++run.current; busy.current = true; touched.current = new Set<unknown>(mine.flatMap((el) => (el.type === 'radio' ? [el, `radio:${el.name}`] : [el])));
     const put = (step: 'radio' | 'tick' | 'text') => keyed(f).forEach(([k, el]) => {
       if (touched.current.has(el) || (el.type === 'radio' && touched.current.has(`radio:${el.name}`))) return; // the person's change wins
@@ -143,7 +145,7 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
         put('tick'); put('text');
         // Fields still missing (their whole group): put back when they appear, kept in the draft until then.
         const on = onScreen(f);
-        late.current = Object.fromEntries(Object.entries(data).filter(([k]) => !on(k)));
+        late.current = { ...(words ? late.current : {}), ...Object.fromEntries(Object.entries(data).filter(([k]) => !on(k))) };
         busy.current = false; f.dispatchEvent(new Event('change')); // now save the draft once, as the form shows it
         check();
       }, 80);
@@ -158,13 +160,13 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
     // What the draft is compared with: the form as the page wrote it, and again after a save went through (the form now shows
     // what is saved). Not after a failed save: the form still holds unsaved text. What the fields say beside that when the form
     // opens was typed before the page's script was there, or put back by the browser after "Back": the person's, like the draft.
-    const early = opened.current ? [] : keyed(f).flatMap(([, el]) => (moved(el) ? [el] : [])); if (!opened.current) { base.current = snap(f, true); held.current = holds(f); }
+    const early = opened.current ? [] : keyed(f).flatMap(([, el]) => (moved(el) ? [el] : [])); if (!opened.current) { base.current = snap(f, true); held.current = holds(f, area); }
     opened.current = true; last.current = JSON.stringify(snap(f));
     if (done) {
       cameBack(key); setRestored(false); // saved: “Nothing is saved on the site until you press Save” is over
       run.current++; busy.current = false; late.current = {}; // a draft still being put back stops here
       const s = sent.current; sent.current = null;
-      if (!s) { base.current = snap(f); held.current = holds(f); clearDraft(key); }
+      if (!s) { base.current = snap(f); held.current = holds(f, area); clearDraft(key); }
       else {
         // The site now has what was sent. Kept: what changed after Save was pressed (typed while the save was on its way),
         // and a part (photo, own services, map...) changed since then.
@@ -176,7 +178,7 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
           if (Object.keys(out).length) unsent.setItem(key, JSON.stringify(out)); else unsent.removeItem(key);
           for (const p of PARTS) {
             const v = unsent.getItem(key + p);
-            if (v === s.parts[p] && !another(p, v)) unsent.removeItem(key + p);
+            if (v === s.parts[p] && !another(p, v) && !(p === '_map' && (keptArea(v) ?? s.holds._map) !== s.holds._map)) unsent.removeItem(key + p); // (an area that the map, not loaded yet, had not put into the form did not go out)
           }
         } catch { /* storage off */ }
       }
@@ -216,7 +218,7 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
     appear.observe(f, { childList: true, subtree: true });
     // What Save sends: after the save went through, only what changed since then stays in the draft. (A part that another tab of this form wrote last did not go out from here.)
     const sending = () => {
-      const now = snap(f), parts = readParts(key), was = said(base.current, onScreen(f)), own = holds(f), mine = Object.fromEntries(Object.entries(parts).filter(([p, v]) => !another(p, v))); sent.current = { fields: now, parts, holds: own };
+      const now = snap(f), parts = readParts(key), was = said(base.current, onScreen(f)), own = holds(f, held.current._map), mine = Object.fromEntries(Object.entries(parts).filter(([p, v]) => !another(p, v))); sent.current = { fields: now, parts, holds: own };
       let pic: string | null = null; try { pic = '_photo' in mine ? keptPic(key) : null; } catch { /* storage off */ }
       sends(key, { p: mine, f: { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => base.current[k] !== v).map(([k, v]) => [k, [was(k) ?? null, v]])), ...(pic === null ? {} : { _photo: [photo ?? '', pic] }),
         ...Object.fromEntries(Object.entries(own).filter(([p, v]) => held.current[p] !== v).map(([p, v]) => [p, [held.current[p] ?? null, v]])) } });
@@ -226,9 +228,11 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
     return () => { f.removeEventListener('input', save); f.removeEventListener('change', save); f.removeEventListener('submit', sending); appear.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);
-  // After a failed save React clears the form: put the draft back. Refused in words ("Could not save"): the site has told what came of that press, a part of it may be saved, and all that the page does not
+  // After a failed save the words stand in the form as they were (lib/keep-form). Only a press that came before the page's script lets React clear it: then what this very tab said is put back (the draft
+  // may hold what another tab of this form has typed since). Refused in words ("Could not save"): the site has told what came of that press, a part of it may be saved, and all that the page does not
   // say yet still waits.
-  useEffect(() => { if (!again) return; const e = (again as { error?: string }).error; if (e && e !== LOST && e !== LOST_PRESS) cameBack(key); restore(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [again]);
+  useEffect(() => { if (!again) return; const e = (again as { error?: string }).error; if (e && e !== LOST && e !== LOST_PRESS) cameBack(key);
+    const f = form.current, said = last.current; if (f && said && JSON.stringify(snap(f)) !== said) restore([], JSON.parse(said) as Saved); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [again]);
 
   return <>
     {restored && <div className="note xs draft-note">↺ {t('We kept what you typed before. Nothing is saved on the site until you press Save.')} <button type="button" className="linkbtn xs" onClick={() => { clearDraft(key); location.reload(); }}>{t('Start over')}</button></div>}

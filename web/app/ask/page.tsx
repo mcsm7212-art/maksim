@@ -13,8 +13,7 @@ import { saveSearch, unsaveSearch } from '../social/actions';
 import { getLang, titled } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { CITIES } from '@/lib/areas';
-import { askJob, canAsk } from '@/lib/ask-who';
-import { mayTake } from '@/components/ProCard';
+import { askJob, canAsk, doesJob } from '@/lib/ask-who';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -56,20 +55,21 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
     ...(t === trade ? { ...(svc ? { svc: svc.id } : {}), ...(sp.pros ? { pros: sp.pros.slice(0, 260) } : {}) } : {}) })}`;
   const [loc, meNow, saves] = await Promise.all([getLoc(sp.loc || null), isLive() ? getMe() : null, listSaves()]);
   const sb = meNow ? await supabaseServer() : null;
-  // A chosen job lists only those who may take it, by the same check as the search list. A job for a contractor's license that is
+  // A chosen job lists only those who may take it, by the same check as the search list, and whose work it is (a licensed electrician puts in no water heater): whom
+  // the client ticked in the comparison stays all the same. A job for a contractor's license that is
   // only read from the words is a guess ("change the water heater" is one, "fix a stuck window" is no new window): the page says so
   // and puts those who may take it first, but it hides nobody and keeps the form, as with words typed here later (see AskForm).
   // Nor is anybody offered whom the client blocked or hid from their lists (listSaves), or the pro who reads the page.
   const guess = svc ? null : askJob(q, unsure ? 'handyman' : trade), job = svc && licenseNeeded(svc) ? svc : guess;
-  const ok = (p: Pro) => canAsk(p, svc) && p.id !== meNow?.id, fits = (p: Pro) => !job || mayTake(p, job.id), shown = (p: Pro) => saves.get(p.id) !== 'hidden';
-  const gets = async (t: Trade) => (await listPros({ trade: t })).filter(ok);
+  const ok = (p: Pro) => canAsk(p, svc) && p.id !== meNow?.id, fits = (p: Pro) => !job || (canAsk(p, job) && doesJob(p, job)), shown = (p: Pro) => saves.get(p.id) !== 'hidden', listed = (p: Pro) => ok(p) && (!svc || fits(p));
+  const gets = async (t: Trade) => (await listPros({ trade: t })).filter(listed);
   // "I don't know": handymen (small work of every kind) and those who come to look first; with nobody like that, everybody here.
-  const lookers = async () => [...new Map((await Promise.all([gets('handyman'), ...LOOK.map(async (id) => (await listPros({ serviceId: id })).filter(ok))])).flat().map((p) => [p.id, p])).values()];
+  const lookers = async () => [...new Map((await Promise.all([gets('handyman'), ...LOOK.map(async (id) => (await listPros({ serviceId: id })).filter(listed))])).flat().map((p) => [p.id, p])).values()];
   // First those ticked by the link, then those who do the chosen job (of any trade, as in the search), then the rest of the trade.
   const [picked, does, some] = choose ? [[], [], []] : await Promise.all([
     Promise.all([...new Set((sp.pros ?? '').toLowerCase().split(',').filter((x) => /^[a-z0-9-]{2,80}$/.test(x)))].slice(0, 3).map((x) => getPro(x))).then((a) => a.filter((p): p is Pro => Boolean(p) && ok(p!))),
     svc ? listPros({ serviceId: svc.id }).then((a) => a.filter(ok)) : [], unsure ? lookers() : gets(trade)]);
-  const anyone = unsure && !choose && !some.length, rest = anyone ? (await listPros()).filter(ok) : some;
+  const anyone = unsure && !choose && !some.length, rest = anyone ? (await listPros()).filter(listed) : some;
   const able = [...new Map([...picked, ...does, ...rest].map((p) => [p.id, p])).values()], may = await withBusy(able.filter(shown));
   // The order and the lines of the search list: a good reputation first, then the nearest to the client, and a company is one
   // line for its whole team. The request goes to a person's chat, so in a company's line the client picks the technician.
@@ -94,7 +94,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
   const nobody = !choose && !lines.length, aim = job?.trade ?? (trade === 'all' ? null : trade);
   const barred = lines.length > 0 && !takers.size, stop = nobody || barred; // (nobody of this list may take the job the words seem to name)
   // (the pro who reads this is the only one here: their own page works, there is only nobody else)
-  const alone = (barred || (nobody && !able.length)) && Boolean(meNow?.pro) && (await Promise.all([svc ? listPros({ serviceId: svc.id }) : [], listPros(barred ? { trade: aim } : unsure ? {} : { trade: trade as Trade })])).flat().some((p) => p.id === meNow!.id && canAsk(p, svc ?? job));
+  const alone = (barred || (nobody && !able.length)) && Boolean(meNow?.pro) && (await Promise.all([svc ? listPros({ serviceId: svc.id }) : [], listPros(barred ? { trade: aim } : unsure ? {} : { trade: trade as Trade })])).flat().some((p) => p.id === meNow!.id && canAsk(p, svc) && fits(p));
   const could = stop && job && aim ? [...able, ...(aim === trade ? [] : await gets(aim))].filter(fits) : [], others = new Set(could.filter(shown).map(lineKey)).size, hid = !others && could.length > 0; // (`hid`: the reader hid or blocked all who may take it)
   // The alert for this trade and place, and the answer to the last press (?alert=, app/social/actions), as in the search list.
   const alerts = stop && sb ? (read(await sb.from('saved_searches').select('trade, city').eq('user_id', meNow!.id).order('created_at').limit(20)) ?? []) as { trade: Trade | null; city: string | null }[] : [];

@@ -45,9 +45,11 @@ export default function Press({ action, nav = false, help, at, made, id, classNa
  *  the screen, for beside a small button there is no room. `one`: the state that counts in `count`. `at`: as above, another one for each of them
  *  on a page. */
 export function Mark<V extends string>({ action, now, one, count = 0, at, className, children }: { action: Act; now: V; one: V; count?: number; at?: string; className?: string; children: (v: V, n: number) => React.ReactNode }) {
-  const [state, run, pending] = useAnswer<S>(pressed(action), at), [first] = useState({ now, count, state }), [v, setV] = useState(now);
+  const [state, run, pending] = useAnswer<S>(pressed(action), at), [first] = useState(state), [base, setBase] = useState({ now, count }), [v, setV] = useState(now);
+  // The page was drawn anew, and the database says something else by now (a press in another tab, or of other people): so does the button, and the number goes on from there.
+  if (base.now !== now || base.count !== count) { setBase({ now, count }); setV(now); }
   const box = useRef<HTMLFormElement>(null), by = useRef<HTMLButtonElement | null>(null), to = useRef(now);
-  const fresh = state !== first.state, lost = fresh && state?.error === LOST_PRESS; // (not fresh: it was sent without the page's script, and the answer came with the page)
+  const fresh = state !== first, lost = fresh && state?.error === LOST_PRESS; // (not fresh: it was sent without the page's script, and the answer came with the page)
   useEffect(() => { if (lost) say(LOST_PRESS); else if (fresh && !state?.error) setV(to.current); }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   // the pressed button may have given way to another one: the focus goes on from there
   useEffect(() => { if (by.current && !by.current.isConnected && document.activeElement === document.body) box.current?.querySelector('button')?.focus({ preventScroll: true }); }, [v]);
@@ -56,7 +58,7 @@ export function Mark<V extends string>({ action, now, one, count = 0, at, classN
       e.preventDefault(); const b = by.current; if (pending || !b) return;
       const f = new FormData(e.currentTarget); f.set(b.name, b.value); to.current = b.value as V; startTransition(() => run(f));
     }} className={`mark ${className ?? ''}`} style={className ? { alignItems: 'center' } : { display: 'contents' }} aria-busy={pending}>
-      {children(v, first.count + Number(v === one) - Number(first.now === one))}
+      {children(v, base.count + Number(v === one) - Number(base.now === one))}
       {!lost && <FormError error={state?.error} />}
     </form>
   );

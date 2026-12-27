@@ -2249,3 +2249,20 @@ grep -q 'ERROR' "$T/x" "$T/w" && fail "the closing or the removal failed: $(cat 
 [ "$(q "select (select email like 'deleted-%' from auth.users where id = '$UH')::text || ',' || (select status || ' ' || coalesce(closed_why, '-') from public.quotes where id = '$QX76') || ',' || (select photos::text || ' ' || (photos_asked_at is not null)::text from public.bookings where id = '$BX76') || ',' || (select count(*) from public.company_members where company_id = '$CO' and profile_id = '$TECH')")" = 'true,closed account,{} false,0' ] || fail "the closed account or the removal is not whole"
 q "set session_replication_role = replica; delete from public.quotes where id = '$QX76'; delete from public.conversations where id = '$CX76'; delete from public.bookings where id = '$BX76';" >/dev/null; onteam
 echo "ok  a client closes the account at the moment the technician with an open quote for them is taken off the team: both are done, one after the other (0109)"
+
+# 77) one person sends the form of a new company in two tabs at the same moment: both looked, both found none, and two companies stood in the administrator's queue, the second one with nobody
+# in its team (0109). Now the second one waits for the first and is refused, and the owner is in the team of the one that stands
+UI=00000000-0000-0000-0000-000000000c77
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UI', 'x77@t.co', '{\"full_name\":\"Xena Owner\"}') on conflict do nothing;" >/dev/null
+rm -f "${T:?}"/*.pid
+{ me a; as "$UI"; echo "begin; insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('race-77a', 'Race One Plumbing', 'plumbing', 'pending', '$UI', '1045771'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$UI"; echo "insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('race-77b', 'Race Two Plumbing', 'plumbing', 'pending', '$UI', '1045772');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the second company did not wait for the first one of the same person:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the first company was refused: $(cat "$T/w")"
+grep -q 'companies_one_owner' "$T/x" || fail "the second company of the same person was not refused: $(cat "$T/x")"
+[ "$(q "select string_agg(c.slug || ':' || (select count(*) from public.company_members m where m.company_id = c.id and m.profile_id = c.owner_id and m.role = 'owner'), ',') from public.companies c where c.owner_id = '$UI'")" = 'race-77a:1' ] || fail "two companies of one person, or one without its owner: $(q "select string_agg(slug, ',') from public.companies where owner_id = '$UI'")"
+q "set session_replication_role = replica; delete from public.company_members where profile_id = '$UI'; delete from public.companies where owner_id = '$UI';" >/dev/null
+echo "ok  two registrations of a company by one person at the same moment: one company, with its owner in the team (0109)"

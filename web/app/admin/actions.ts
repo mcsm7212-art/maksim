@@ -9,7 +9,8 @@ import { formText } from '@/lib/form-words';
 import { INSURANCE } from '@/lib/insurance';
 import { LOST, LOST_PRESS, pressedAgain, refused } from '@/lib/lost';
 import { howMany } from '@/lib/more';
-import { clientGone, REPORT_ANSWERED } from '@/lib/orders';
+import { ANSWERED_SINCE, clientGone, REPORT_ANSWERED } from '@/lib/orders';
+import { goneSince } from '@/lib/gone';
 import { dropLeftOver } from '@/lib/photo-place';
 import { extra, read } from '@/lib/read';
 import { safePath } from '@/lib/safe-path';
@@ -270,7 +271,7 @@ export async function answerProblem(p: S, f: FormData): Promise<S> {
   // (after a press without an answer it may be this very one that closed the report: resolveProblem looks)
   if (now?.status === 'resolved' && !pressedAgain(f)) return done('before', 'problems');
   // the other side wrote its answer after this page was opened: it is read first (the card is drawn again, what was typed stays)
-  if (now?.status === 'open' && s(f, 'seen') !== (now.answered_at ?? '')) { revalidatePath('/admin'); return { error: 'The other side has answered since you opened this page, and its answer stands above now. Read it, then press the button again: your words are still here.' }; }
+  if (now?.status === 'open' && s(f, 'seen') !== (now.answered_at ?? '')) { revalidatePath('/admin'); return { error: ANSWERED_SINCE }; }
   const r = await resolveProblem(p, f), b = [now?.booking ?? []].flat()[0];
   if (r?.error === REPORT_ANSWERED) return done('before', 'problems');
   return r?.ok ? done(now?.kind === 'behavior' && b && now.reporter_id === b.client_id && clientGone(b) ? 'chat-gone' : 'answered', 'problems') : r;
@@ -317,7 +318,9 @@ export async function keepThing(_p: S, f: FormData): Promise<S> {
   if (error) return (await reportsMoved(f, error.message)) ?? notSaved(error, f);
   // (`told`: how many people got a note. None when whoever reported it has closed the account since, or is the administrator)
   if (back) { await dropLeftOver(); revalidatePath('/admin'); redirect(`${back}?done=${told === 0 ? 'kept-none' : 'kept'}`); }
-  return done(s(f, 'gone') ? told === 0 ? 'gone-none' : 'gone' : told === 0 ? 'stays-none' : 'stays', 'reports');
+  // (its writer may have deleted it while the card was open, and the people who reported it read just that: then nothing says here that it stays on the site)
+  const there = s(f, 'gone') ? null : await goneSince(sb, [{ what: s(f, 'what'), thing_id: s(f, 'id') }]);
+  return done(!there || there.lost.size || there.unread.size ? told === 0 ? 'gone-none' : 'gone' : told === 0 ? 'stays-none' : 'stays', 'reports');
 }
 /** The second look at a removed record: back on the site, or it stays removed; the writer reads the answer. */
 async function decideRemoved(f: FormData, back: boolean): Promise<S> {

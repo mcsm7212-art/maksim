@@ -102,7 +102,10 @@ const small = (id: string, s: string) => { const x = s.replace(/\b(single|double
 const WHY_WORD = '(because|[\'’]cause|cuz|porque|ya que|потому (что|как)|так как|поскольку', WHY = new RegExp(`\\s+${WHY_WORD}|since|due to|pues|debido a|т\\.\\s?к\\.|из-за)(?!\\p{L}).*$`, 'iu'), WHY_FIRST = new RegExp(`^\\s*${WHY_WORD})(?!\\p{L})`, 'iu');
 const without = (s: string, no: RegExp) => s.split(/\s+/).filter((w) => !no.test(w.replace(/[^\p{L}]/gu, ''))).join(' ');
 /** The words ask for a new thing or a change; "we have a new heater" only says so. */
-const asks = (s: string) => asksNew(s) && !(HAVE.test(s) && !asksNew(without(s, NEW)));
+const asks = (s: string) => asksNew(s) && (!HAVE.test(s) || asksNew(without(s, NEW)) || /(^|\s)нуж(ен|на|но|ны)\s/iu.test(s));
+
+/** The words name a job of their own, whoever may take it: "replace the faucet". */
+const namesJob = (s: string) => (rankExact(SERVICES, without(s, PLAIN))[0]?.score ?? 0) >= 6;
 
 /** The job these words clearly ask for when this pro may not take it, else null. */
 export function askedBeyond(said: string, pro: Asked): Service | null {
@@ -112,10 +115,14 @@ export function askedBeyond(said: string, pro: Asked): Service | null {
     let wish = false; // whether it asked for something new: "replace the toilet and the water heater"
     const parts = sentence.split(PARTS).filter((x) => x.trim().length > 2);
     for (const [k, part] of parts.entries()) {
-      const n = part.trim().split(/\s+/).length, wants = asks(part), plain = part.replace(WHY, ''), also: boolean = !wants && wish && n < 5;
-      if (!wants && k > 0 && WHY_FIRST.test(part)) { last = part; continue; } // "…, because the water heater is old" asks for nothing
-      const whole = also ? `${part} replace` : wants && last && (plain.trim().split(/\s+/).length < 3 || IT.test(plain)) ? `${last} ${part}` : part, alone = whole.replace(WHY, ''), ask = Boolean(pro.talk) || (n < 2 && parts.length > 1);
-      const s = (alone !== whole && read(alone, pro, ask, said)) || read(whole, pro, ask, said);
+      const n = part.trim().split(/\s+/).length, wants = asks(part), plain = part.replace(WHY, ''), also: boolean = !wants && wish && plain.trim().split(/\s+/).length < 5;
+      if (!wants && parts.length > 1 && WHY_FIRST.test(part)) {
+        const s = wish && !namesJob(last) ? read(`${last} ${part}`, pro, false, said) : null; // "Replace it, because the water heater leaks"
+        if (s) return s; last = part; continue;
+      } // "…, because the water heater is old" asks for nothing
+      const whole = also ? `${plain} replace${part.slice(plain.length)}` : wants && last && (plain.trim().split(/\s+/).length < 3 || IT.test(plain)) ? `${last} ${part}` : part, alone = whole.replace(WHY, ''), ask = Boolean(pro.talk) || (n < 2 && parts.length > 1);
+      // (the reason is read only where the wish names no job itself: "we want a new one because the water heater is 20 years old")
+      const s = (alone !== whole && read(alone, pro, ask, said)) || (alone !== whole && namesJob(alone) ? null : read(whole, pro, ask, said));
       if (s) return s;
       last = part; wish = wants || also;
     }

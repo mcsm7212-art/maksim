@@ -6,7 +6,7 @@ import { registerCompany, updateCompany } from '../actions';
 /** `status`: a page that was not approved sends a new license number with "Ask for another check" (components/AskCheck). */
 export interface CompanyInitial { name: string; trade: string; license: string; city: string; since: number | null; warranty: number; about: string; accent: string; base: string; logo: string | null; status: string;
   /** what the site has saved, compared with the form on saving (lib/company-known) */ known: CompanyKnown }
-import { companyFromForm, type CompanyKnown } from '@/lib/company-known';
+import { companyFromForm, companySent, type CompanyKnown } from '@/lib/company-known';
 import { uploadPhotos } from '@/lib/upload';
 import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import FormDraft, { SavedMeanwhile } from '@/components/FormDraft';
@@ -42,11 +42,13 @@ const keep = (k: string, v: string | null) => { try { if (v) unsent.setItem(k, v
 export default function CompanyForm({ uid, initial: I, named }: { /** whose page this is */ uid?: string; initial?: CompanyInitial; /** the trade the address names */ named?: Trade }) {
   const edit = Boolean(I); const tt = useT();
   const [state, action, pending] = useActionState(careful(edit ? updateCompany : registerCompany), undefined);
-  // No answer came to a press of this form: the next ones tell the server so (lib/lost pressedAgain), and it goes on with the company that the first one has made, maybe.
-  const lost = useRef(false); lost.current ||= state?.error === LOST;
   // What this page last knew as saved (the hidden field `was`): what it opened with, then what a save sent, once it went through.
   const [known, setKnown] = useState(I?.known); const sent = useRef<CompanyKnown | null>(null);
   useEffect(() => { const k = sent.current; if (state?.saved && k) { sent.current = null; setKnown((c) => (c ? { ...c, ...k } : c)); } }, [state]);
+  // No answer came to a press of the registration: the next one tells the server so (lib/lost pressedAgain) and what was sent then, and goes on with the company which that press has made, maybe:
+  // only what was changed here since is written, and nothing that was corrected on another device meanwhile.
+  const [lost, setLost] = useState<CompanyKnown | null>(null);
+  useEffect(() => { const k = sent.current; if (!edit && k && state?.error === LOST) setLost((c) => companySent(c, k)); }, [state, edit]);
   const [accent, setAccent] = useState((I?.accent ?? '#2f7fe0').toLowerCase());
   const [base, setBase] = useState(I?.base ?? 'graphite');
   const [name, setName] = useState(I?.name ?? '');
@@ -81,7 +83,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
       <PageOf uid={uid} />
       <SavedMeanwhile form={formRef} id={draft} photo={I?.logo} />
       {known && <input type="hidden" name="was" value={JSON.stringify(known)} />}
-      {!edit && lost.current && <input type="hidden" name="nf_again" value="1" />}
+      {lost && <><input type="hidden" name="nf_again" value="1" /><input type="hidden" name="was" value={JSON.stringify(lost)} /></>}
       <div className="card formcard">
         <h2 className="h3" style={{ margin: 0 }}>{tt("Company")}</h2>
         <div className="row2">
@@ -103,7 +105,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
         <label className="f">{tt('Logo (we pick your brand color from it)')}
           <input className="inp" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => pickLogo(e.currentTarget)} /></label>
         <input type="hidden" name="logo_url" value={logo ?? ''} />
-        {logo === '' && I?.logo && <input type="hidden" name="logo_removed" value="1" />}
+        {logo === '' && (I?.logo || lost?.logo) && <input type="hidden" name="logo_removed" value="1" />}
         {busy && <span className="mu xs" role="status">{tt('Uploading…')}</span>}
         {logoErr && <span className="err xs" role="alert">{tt(logoErr)}</span>}
         {picture && <span className="logo-now">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={picture} alt={tt('Your logo')} width={48} height={48} />

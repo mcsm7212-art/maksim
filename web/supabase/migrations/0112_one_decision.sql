@@ -280,8 +280,8 @@ revoke all on function public.face_seen(text, text, uuid) from public, anon, aut
 
 -- What a decision is about, as one short mark: everything the administrator reads on the card and on the page behind it, the prices and the
 -- conditions, the jobs and the photos themselves with what is written beside them, not only how many there are. (Not in it: what changes by
--- itself, such as counters and "online now", the working hours and the colors.) And what the license list says about the number: a new list may
--- say "suspended" while the card still reads "active". (Without the date of the list: the same answer from a newer list is the same card.)
+-- itself, such as counters and "online now", the working hours and the colors.) And what the license list says about the number, asked at this moment: a new
+-- list may say "suspended" while the card still reads "active", and a license ends by itself at midnight. (Without the date of the list: the same answer from a newer list is the same card.)
 -- A refusal written for a wrong photo or number does not close a page that was corrected meanwhile (refuse_check), and nothing is approved that
 -- nobody has looked at (approve_check). Only for the administrator, whose pages ask for it together with the card (a column "card" of the row:
 -- PostgREST reads such a function like one).
@@ -289,7 +289,7 @@ create or replace function public.pro_card(p public.pros) returns text
 language sql stable security definer set search_path = public as $$
   select case when public.is_admin() then md5(jsonb_build_array(p.display_name, p.business_name, p.trade, p.custom_trade, p.company_id, p.license_no, p.photo_url, p.figure_url, p.area, p.bio, p.years_exp,
     p.experience, p.skills, p.languages, p.insurance_claimed, p.service_polygon, p.base_lat, p.base_lng, p.service_radius_mi, p.tiers, p.trip_fee, p.min_job, p.urgent_ok, p.urgent_fee, p.public_phone,
-    p.license_auto - 'checked_at' - 'list_date',
+    p.license_auto - 'checked_at' - 'list_date', public.cslb_check(p.license_no, p.trade) - 'checked_at' - 'list_date',
     (select jsonb_agg(jsonb_build_array(s.service_id, s.price, s.active) order by s.service_id) from public.pro_services s where s.pro_id = p.id),
     (select jsonb_agg(jsonb_build_array(s.name, s.price, s.category) order by s.name) from public.pro_custom_services s where s.pro_id = p.id),
     (select jsonb_agg(jsonb_build_array(f.id, f.url, f.title, f.caption, f.price, f.city, f.service_id, f.done_month, f.duration, f.warranty, f.permit, f.materials) order by f.id)

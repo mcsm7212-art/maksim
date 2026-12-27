@@ -9,7 +9,7 @@ import { Mark } from './Press';
 export default function SaveButton({ proId, initial, count, compact }: { proId: string; initial: 'saved' | 'hidden' | null; count: number; compact?: boolean }) {
   const t = useT(), path = usePathname(), id = `save-${proId}`;
   return <Mark action={setSave} now={initial ?? ''} one="saved" count={count} at={`#${id}`} className="chips">{(status, n) => (<>
-    <input type="hidden" name="pro" value={proId} /><input type="hidden" name="path" value={path} />
+    <input type="hidden" name="pro" value={proId} /><input type="hidden" name="path" value={path} /><input type="hidden" name="was" value={status} />
     {status === 'hidden' ? <><span className="mu sm" role="status">{t('Hidden from your search')}</span>
       <button id={id} name="to" value="" className="btn ghost sm">{t('Show again')}</button></> : <>
       <button id={id} name="to" value={status === 'saved' ? '' : 'saved'} data-again="save" className={`btn sm ${status === 'saved' ? '' : 'ghost'}`} aria-pressed={status === 'saved'}>

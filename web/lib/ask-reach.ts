@@ -29,7 +29,7 @@ export async function anybodyElse(s: Service | null, was: { pro: string | null; 
     if (does.some((p) => other(p) && canAsk(p, s)) || own.some((x) => other(x.p))) return true;
     // (with nobody at all who does the job the list shows those farther away too)
     const empty = !does.some(seen) && !own.some((x) => seen(x.p)), near = (p: Pro) => { const at = pt && proPoint(p); return comesTo(covers(p, pt), at ? miles(pt, at) : null, Boolean(pt)); };
-    return trade.flat().some((p) => other(p) && canAsk(p, s) && !p.servicesOff?.includes(s!.id) && (empty || near(p)));
+    return trade.flat().some((p) => other(p) && canAsk(p, s) && (empty || near(p)));
   };
   return any((p) => saves.get(p.id) !== 'hidden') ? 'yes' : any(() => true) ? 'hidden' : 'no';
 }

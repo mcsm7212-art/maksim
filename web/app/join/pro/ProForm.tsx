@@ -36,6 +36,7 @@ import { careful } from '@/lib/careful';
 import { knownFromForm, MAX_SKILLS, NO_UNIFORM, type Known } from '@/lib/profile-known';
 import type { LicenseInfo } from '@/lib/license-of';
 import { HOURS_WRONG, NO_DAY, weekOf } from '@/lib/week-hours';
+import { areaText, firstArea } from '@/lib/area';
 import { unsent } from '@/lib/drafts';
 
 /** Why the jobs that need a license wait, saved and hidden from clients: the pro's number is being checked, their license has ended, or
@@ -238,6 +239,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   };
   useEffect(() => { const id = setTimeout(recheck, 0); return () => clearTimeout(id); });
   useEffect(() => { const q = (n: string) => formRef.current?.querySelector<HTMLInputElement>(`input[name=${n}]`)?.value; const v = q('name'), l = q('license'); if (v) setName(v); if (l) setLicText(l); }, []);
+  const area = areaText(firstArea(I?.polygon, I?.baseLat, I?.baseLng, I?.radius)); // (the map itself comes after the page)
   const areaRef = useRef<HTMLInputElement>(null); const areaAuto = useRef(!I?.area && !prefill?.area);
   const onTown = (town: string) => { const el = areaRef.current; if (el && (areaAuto.current || !el.value.trim())) { el.value = town.slice(0, 60); areaAuto.current = true; } };
 
@@ -246,7 +248,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
     <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, (fd) => { sent.current = knownFromForm(fd); action(fd); })} inert={pending} data-flush className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}
       onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}>
       <PageOf uid={uid} />
-      <SavedMeanwhile form={formRef} id={edit ? 'pro-edit' : 'pro-new'} photo={I?.figure ?? I?.photo} />
+      <SavedMeanwhile form={formRef} id={edit ? 'pro-edit' : 'pro-new'} photo={I?.figure ?? I?.photo} area={area} />
       <FormSteps form={formRef} fresh={!edit} />
       {known && <input type="hidden" name="was" value={JSON.stringify(known)} />}
       {invite && <input type="hidden" name="invite" value={invite} />}
@@ -369,7 +371,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
           : trade === 'handyman' ? 'I confirm I take only jobs under $1,000 (with materials) that need no permit, I hold any insurance my work requires, and I agree to the {terms} and the {privacy}. Prices, payment, contracts and warranty are between me and the client; NovaFides is not a party.'
             : 'I confirm I take only jobs under $1,000 (with materials) that need no permit until I add a CSLB license, I hold any insurance my work requires, and I agree to the {terms} and the {privacy}. Prices, payment, contracts and warranty are between me and the client; NovaFides is not a party.')}
           parts={{ terms: <a href="/terms" target="_blank">{tt('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{tt('Privacy Policy')}</a> }} /></span></label>}
-      <FormDraft form={formRef} id={edit ? 'pro-edit' : 'pro-new'} photo={I?.figure ?? I?.photo} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
+      <FormDraft form={formRef} id={edit ? 'pro-edit' : 'pro-new'} photo={I?.figure ?? I?.photo} area={area} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
       {state?.error && <div className="err" role="alert">{tt(state.error, state.errorVars)}</div>}
       {state?.saved && <div className="okmsg" role="status">{tt("Saved. Your page is updated.")}</div>}
       {state?.saved && state.newer && <div className="note sm" role="status">{tt('Changed meanwhile in another tab or on another device: {list}. Those newer changes stay as they are, but this page still shows the older ones.', { list: state.newer.map((x) => tt(x)).join(', ') })} <button type="button" className="linkbtn" onClick={() => location.reload()}>{tt('Show what is saved now')}</button></div>}

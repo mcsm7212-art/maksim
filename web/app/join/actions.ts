@@ -13,9 +13,9 @@ import { keepYes } from '@/lib/link-yes';
 import { ownPhotoUrl } from '@/lib/photos';
 import { readExtLinks } from '@/lib/ext-sites';
 import { OTHER_NOW, otherNow } from '@/lib/signed-out';
-import { pressedAgain } from '@/lib/lost';
+import { failed, pressedAgain } from '@/lib/lost';
 import { knownFromForm, knownFromRows, MAX_SKILLS, mergeServices, wasOf } from '@/lib/profile-known';
-import { companyChanges, companyFromForm, companyFromRow, companyWas } from '@/lib/company-known';
+import { companyChanges, companyFromForm, companyFromRow, companyWas, type CompanyKnown } from '@/lib/company-known';
 import { pacificParts } from '@/lib/time';
 import { HOURS_WRONG, mergeWeek, NO_DAY, saveWeek, weekOf } from '@/lib/week-hours';
 import { emptyJob, OWN_NAME, OWN_TWICE, ownLicense, ownNeedsLicense, ownProblem, priceWrong } from './own-jobs';
@@ -330,6 +330,17 @@ function companyProblem(f: FormData, changed: (k: 'name' | 'city' | 'since' | 'w
 /** A refusal of the database in words. */
 const companyError = (msg: string): string => (/company: check the year/.test(msg) ? 'Check the year the company started: four digits, not later than this year.'
   : /company: check the warranty/.test(msg) ? 'The labor warranty is from 0 to 120 months.' : /company: check the name/.test(msg) ? 'Enter the company name.' : cleanWordsError(msg) ?? AGAIN);
+/** What a form changes of a company that stands there already: only what was changed on that page (lib/company-known). */
+function companyPatch(f: FormData, uid: string, mine: (k: keyof CompanyKnown) => boolean): Record<string, unknown> {
+  const logo = str(f, 'logo_url', 500);
+  return {
+    ...(mine('name') ? { name: str(f, 'name', 80) } : {}), ...(mine('city') ? { city: str(f, 'city', 60) } : {}), ...(mine('about') ? { about: str(f, 'about', 800) } : {}),
+    ...(mine('since') ? { since_year: Number(str(f, 'since')) || null } : {}), ...(mine('warranty') ? { warranty_months: Number(str(f, 'warranty')) || 0 } : {}),
+    ...(mine('accent') ? { accent: isHex(f.get('accent')) ? String(f.get('accent')) : '#B57A50' } : {}),
+    ...(mine('base') ? { base_theme: ['dark', 'graphite', 'light', 'teal'].includes(str(f, 'base')) ? str(f, 'base') : 'dark' } : {}),
+    ...(mine('logo') && (logo ? ownPhotoUrl(logo, uid) : f.get('logo_removed') === '1') ? { logo_url: logo || null } : {}), // (no picture: “Remove the logo”)
+  };
+}
 
 export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinState> {
   const name = str(f, 'name', 80), trade = str(f, 'trade') as Trade, license = licenseDigits(f);
@@ -347,29 +358,33 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
   const me = await getMe();
   if (!me) redirect('/login?next=/join/company');
   if (otherNow(f, me.id)) return { error: OTHER_NOW };
-  // The company of this person stands there already: made by the first press of this very form, whose answer was lost, maybe, and changed in the form since. Then this press goes on with it like
-  // the one below (the number and the city of the second press were gone without a word). An older one is changed on its own page, and so is one that was registered in another tab: this form does not
-  // know what was changed there since.
-  const mine = me.companies.find((c) => c.role !== 'technician');
-  if (mine && (mine.role !== 'owner' || mine.status !== 'pending' || !pressedAgain(f))) redirect('/business');
+  // The company of this person stands there already: made by the first press of this very form, whose answer was lost, maybe, and changed in the form since. Then this press goes on with it: what was
+  // changed here since that press is written (the number and the city of the second press were gone without a word), and what was corrected on another device meanwhile stays as it is. An older one is
+  // changed on its own page, and so is one that was registered in another tab: this form does not know what was changed there since.
+  const mine = me.companies.find((c) => c.role !== 'technician'), sent = mine && pressedAgain(f) ? companyWas(f) : null;
+  if (mine && (mine.role !== 'owner' || mine.status !== 'pending' || !sent)) redirect('/business');
   if (!mine && me.companies.length) return { error: 'You already work as a technician in a company team. One account works in one company.' };
   const sb = await supabaseServer();
+  if (mine && sent) {
+    const { data: cur, error: e0 } = await sb.from('companies').select('created_at, trade, name, city, since_year, warranty_months, about, accent, base_theme, logo_url, license_no').eq('id', mine.id).maybeSingle();
+    if (e0) return { error: failed(e0, AGAIN) };
+    if (!cur || Date.parse(cur.created_at) < Date.now() - 36e5) redirect('/business');
+    const changed = companyChanges(companyFromForm(f), sent, companyFromRow(cur)).mine, patch = { ...companyPatch(f, me.id, changed), ...(changed('license') ? { license_no: license } : {}) };
+    const { error } = Object.keys(patch).length ? await sb.from('companies').update(patch).eq('id', mine.id) : { error: null };
+    if (error) return { error: failed(error, companyError(error.message)) };
+    if (me.role === 'client') await sb.rpc('become', { new_role: 'company' });
+    redirect(`/business?joined=${cur.trade !== trade ? cur.trade : '1'}`); // (the trade stays as at the first press, only NovaFides changes it: that page says so)
+  }
   const logoUrl = str(f, 'logo_url', 500);
   const logo = logoUrl && ownPhotoUrl(logoUrl, me.id) ? logoUrl : null;
-  const row = {
-    name, accent, base_theme: base, logo_url: logo,
-    city: str(f, 'city', 60), license_no: license || null, since_year: Number(str(f, 'since')) || null,
-    warranty_months: Number(str(f, 'warranty')) || 0, about: str(f, 'about', 800),
-  };
-  // A company whose owner's record the database did not take at the last press (me.companies does not show it): this press goes on with it, no second one is made.
-  const { data: begun, error: e0 } = await (mine ? sb.from('companies').select('id, created_at, trade').eq('id', mine.id) : sb.from('companies').select('id, created_at, trade').eq('owner_id', me.id).eq('status', 'pending').eq('trade', trade)).limit(1).maybeSingle(); if (e0) return { error: AGAIN };
-  if (mine && !(begun && Date.parse(begun.created_at) > Date.now() - 36e5)) redirect('/business');
-  const { data, error } = begun ? await sb.from('companies').update(row).eq('id', begun.id).select('id').single()
-    : await insertWithSlug('companies', name, (slug) => sb.from('companies').insert({ slug, trade, ...row, owner_id: me.id }).select('id').single());
-  if (error) return { error: companyError(error.message) };
-  if (!mine && (await sb.from('company_members').insert({ company_id: data.id, profile_id: me.id, role: 'owner' })).error) return { error: AGAIN };
+  // One step of the database makes the company and puts its owner into the team (0109, owner_in_team).
+  const { error } = await insertWithSlug('companies', name, (slug) => sb.from('companies').insert({ slug, trade, name, accent, base_theme: base, logo_url: logo,
+    city: str(f, 'city', 60), license_no: license, since_year: Number(str(f, 'since')) || null, warranty_months: Number(str(f, 'warranty')) || 0, about: str(f, 'about', 800), owner_id: me.id }));
+  // Another tab was quicker at this very moment, or this person has just become the manager of a company: one person has one company, and its page shows how it stands.
+  if (error?.code === '23505' && /companies_one_owner|company_members_one_office/.test(error.message)) redirect('/business');
+  if (error) return { error: failed(error, companyError(error.message)) };
   if (me.role === 'client') await sb.rpc('become', { new_role: 'company' });
-  redirect(`/business?joined=${begun && begun.trade !== trade ? begun.trade : '1'}`); // (the trade stays as at the first press, only NovaFides changes it: that page says so)
+  redirect('/business?joined=1');
 }
 
 export async function updateCompany(_p: JoinState, f: FormData): Promise<JoinState> {
@@ -387,14 +402,7 @@ export async function updateCompany(_p: JoinState, f: FormData): Promise<JoinSta
   if (e0 || !cur) return { error: AGAIN };
   const saved = companyFromRow(cur), { mine, newer } = companyChanges(companyFromForm(f), companyWas(f) ?? saved, saved);
   const cp = companyProblem(f, mine); if (cp) return { error: cp };
-  const logoUrl = str(f, 'logo_url', 500);
-  const patch: Record<string, unknown> = {
-    ...(mine('name') ? { name: str(f, 'name', 80) } : {}), ...(mine('city') ? { city: str(f, 'city', 60) } : {}), ...(mine('about') ? { about: str(f, 'about', 800) } : {}),
-    ...(mine('since') ? { since_year: Number(str(f, 'since')) || null } : {}), ...(mine('warranty') ? { warranty_months: Number(str(f, 'warranty')) || 0 } : {}),
-    ...(mine('accent') ? { accent: isHex(f.get('accent')) ? String(f.get('accent')) : '#B57A50' } : {}),
-    ...(mine('base') ? { base_theme: ['dark', 'graphite', 'light', 'teal'].includes(str(f, 'base')) ? str(f, 'base') : 'dark' } : {}),
-    ...(mine('logo') && (logoUrl ? ownPhotoUrl(logoUrl, me.id) : f.get('logo_removed') === '1') ? { logo_url: logoUrl || null } : {}), // (no picture: “Remove the logo”)
-  };
+  const patch = companyPatch(f, me.id, mine);
   if (Object.keys(patch).length) {
     const { data: done, error } = await sb.from('companies').update(patch).eq('id', co.id).select('id');
     if (error || !done?.length) return { error: error ? companyError(error.message) : AGAIN };

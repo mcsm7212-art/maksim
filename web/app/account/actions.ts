@@ -161,17 +161,18 @@ export async function switchToCopies(id: string, from: string, to: string) {
   return { ok: true };
 }
 /** Deletes one photo of the pro (sent by DeleteLater after its few seconds for "Undo"): of their page, or of a job of theirs. A photo of a job goes by a way of its own, which looks at that very
- *  moment (0109), whatever the page said when it was drawn: one that the client agreed to show stays, and so does each while a problem of the job is open (`stays`: it is no use to press again). */
-export async function deletePhotoNow(id: string): Promise<{ error?: string; stays?: boolean }> {
+ *  moment (0109), whatever the page said when it was drawn: one that the client agreed to show stays, and so does each while a problem of the job is open (`stays`: it is no use to press again). `gone`: it is not there any more, deleted
+ *  in another tab or on another device. */
+export async function deletePhotoNow(id: string): Promise<{ error?: string; stays?: boolean; gone?: boolean }> {
   const { me, sb } = await need(), again = 'Could not delete the photo. Try again.';
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: 'Not this photo.' };
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: 'Not this photo.', gone: true };
   const { data, error } = await sb.from('pro_photos').delete().eq('id', id).eq('pro_id', me.id).select('id');
   if (error) return { error: failed(error, again, false) };
   if (!data?.length) {
     const { data: gone, error: no } = await sb.rpc('delete_job_photo', { p_id: id });
     if (no) return no.message.startsWith('photo stays: the client') ? { error: 'The client has agreed to show this photo, so it stays with the job. “Take them off my page” hides it from your page.', stays: true }
       : no.message.startsWith('photo stays') ? { error: 'A problem of this job is open, so its photos stay until the NovaFides team has answered.', stays: true } : { error: failed(no, again, false) };
-    if (!gone) return { error: 'Not this photo.' };
+    if (!gone) return { error: 'Not this photo.', gone: true };
   }
   revalidatePath('/account'); if (me.pro) { revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); }
   return {};

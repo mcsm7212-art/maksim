@@ -21,11 +21,13 @@ export async function goneSay(sb: any, table: keyof typeof GONE, id: string | nu
 }
 
 /** Removed records that were put back, and that this reader does not find any more ("what:id"): deleted since, unless they were removed once more or
- *  closed to the reader. Of a kind that could not be read nothing is said. */
-export async function goneSince(sb: any, back: { what: string; thing_id: string }[]): Promise<Set<string>> { // eslint-disable-line @typescript-eslint/no-explicit-any
-  const kinds = [...new Set(back.map((r) => r.what))].filter(isThing);
-  return new Set((await Promise.all(kinds.map(async (what) => {
+ *  closed to the reader. `unread`: the kinds the database gave no answer about: nobody knows, so a page says neither that they stand there nor that they are gone. */
+export async function goneSince(sb: any, back: { what: string; thing_id: string }[]): Promise<{ lost: Set<string>; unread: Set<string> }> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const kinds = [...new Set(back.map((r) => r.what))].filter(isThing), unread = new Set<string>();
+  const lost = new Set((await Promise.all(kinds.map(async (what) => {
     const ids = back.filter((r) => r.what === what).map((r) => r.thing_id), there = extra(await sb.from(THING_TABLE[what]).select('id').in('id', ids)) as { id: string | number }[] | null;
+    if (!there) unread.add(what);
     return there ? ids.filter((id) => !there.some((x) => String(x.id) === id)).map((id) => `${what}:${id}`) : [];
   }))).flat());
+  return { lost, unread };
 }

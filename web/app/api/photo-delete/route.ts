@@ -5,5 +5,5 @@ import { deletePhotoNow } from '@/app/account/actions';
  *  more is 410, one that has to stay (the client agreed to show it, a problem of the job is open) 409. The same check as the button's own action: only the pro's own photo. */
 export async function POST(req: Request) {
   const r = await deletePhotoNow(new URL(req.url).searchParams.get('id') ?? '');
-  return Response.json(r.error ? r : { ok: true }, { status: !r.error ? 200 : r.stays ? 409 : r.error === 'Not this photo.' ? 410 : 503 });
+  return Response.json(r.error ? r : { ok: true }, { status: !r.error ? 200 : r.stays ? 409 : r.gone ? 410 : 503 });
 }

@@ -25,9 +25,9 @@ export function JobPhotos({ photos, tr, open }: { photos: Photo[]; tr: T; open?:
             {list.map((p, i) => {
               const name = `${tr(k === 'before' ? 'Before' : 'After')}, ${i + 1}`;
               const pic = <a href={p.url} target="_blank" rel="noreferrer" className="work"><img src={p.url} alt={name} style={{ aspectRatio: '1', objectFit: 'cover' }} /></a>;
-              return p.agreed || open ? <span key={p.id} className="jp">{pic}</span>
-                : <DeleteLater key={p.id} run={deletePhotoNow.bind(null, p.id)} leave={`/api/photo-delete?id=${p.id}`} done="Photo deleted."><span className="jp">{pic}
-                  <DeleteLaterButton className="linkbtn xs" label={tr('Delete')} name={`${tr('Delete photo')}: ${name}`} /></span></DeleteLater>;
+              // (the row stays the same one when the button goes: a deletion that is on its way then still says what came of it)
+              return <DeleteLater key={p.id} run={deletePhotoNow.bind(null, p.id)} leave={`/api/photo-delete?id=${p.id}`} done="Photo deleted."><span className="jp">{pic}
+                {!p.agreed && !open && <DeleteLaterButton className="linkbtn xs" label={tr('Delete')} name={`${tr('Delete photo')}: ${name}`} />}</span></DeleteLater>;
             })}
           </div></div>;
       })}

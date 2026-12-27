@@ -26,16 +26,19 @@ async function signedIn(next = '/', again?: string) {
 const refresh = (...paths: string[]) => paths.forEach((p) => revalidatePath(p));
 
 // The small buttons (components/Press Mark) send what is wanted in "to", not "the other way round": pressed once more, they do the same.
-/** Save a pro to "My pros", hide them, or clear (to = ''). */
+/** Save a pro to "My pros", hide them, or clear (to = ''): only what the button showed (`was`). "Saved" and "Hidden" are one record: an old "Saved" took away what had been
+ *  hidden in another tab since, and the pro stood in the search again. */
 export async function setSave(_p: SocialState, f: FormData): Promise<SocialState> {
-  const proId = String(f.get('pro') ?? ''), path = String(f.get('path') ?? '/'), status = ['saved', 'hidden'].find((x) => x === f.get('to')) ?? '';
+  const proId = String(f.get('pro') ?? ''), path = String(f.get('path') ?? '/'), status = ['saved', 'hidden'].find((x) => x === f.get('to')) ?? '', was = ['saved', 'hidden'].find((x) => x === f.get('was'));
   const me = await signedIn(path, status === 'hidden' ? 'hide' : 'save'); if (!me) return { error: DEMO };
   const sb = await supabaseServer();
-  const { error } = status
-    ? await sb.from('pro_saves').upsert({ user_id: me.id, pro_id: proId, status }, { onConflict: 'user_id,pro_id' })
-    : await sb.from('pro_saves').delete().eq('user_id', me.id).eq('pro_id', proId);
+  const row = () => sb.from('pro_saves').delete().eq('user_id', me.id).eq('pro_id', proId);
+  const { error } = status ? await sb.from('pro_saves').upsert({ user_id: me.id, pro_id: proId, status }, { onConflict: 'user_id,pro_id' }) : await (was ? row().eq('status', was) : row());
   if (error) return { error: failed(error, NOT_SAVED, false) };
-  refresh(path.split(/[?#]/)[0], '/my-pros', '/feed', '/search'); return { ok: 'ok' };
+  const { data: other, error: silent } = !status && was ? await sb.from('pro_saves').select('status').eq('user_id', me.id).eq('pro_id', proId).maybeSingle() : { data: null, error: null };
+  if (silent) return { error: failed(silent, NOT_SAVED, false) };
+  refresh(path.split(/[?#]/)[0], '/my-pros', '/feed', '/search');
+  return other ? { error: 'Changed in another tab meanwhile. The button shows how it stands now.' } : { ok: 'ok' };
 }
 
 export async function toggleLike(_p: SocialState, f: FormData): Promise<SocialState> {

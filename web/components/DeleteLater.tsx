@@ -13,7 +13,7 @@ const Ctx = createContext<() => void>(() => {});
  * address that does the same for a page that is closing: the browser cuts off an action that starts then, and several
  * wait for one another, while a beacon outlives the page. It is written down too: the next page sends it once more (lib/pressed.ts).
  */
-export default function DeleteLater({ run, leave, done, children }: { run: () => Promise<{ error?: string } | void>; leave?: string; done: string; children: React.ReactNode }) {
+export default function DeleteLater({ run, leave, done, children }: { run: () => Promise<{ error?: string; /** it is not there any more */ gone?: boolean } | void>; leave?: string; done: string; children: React.ReactNode }) {
   const t = useT(); const router = useRouter(); const id = useId();
   const box = useRef<HTMLDivElement>(null); const undoBtn = useRef<HTMLButtonElement>(null); const back = useRef(false);
   const [phase, setPhase] = useState<'shown' | 'wait' | 'send' | 'gone'>('shown');
@@ -24,7 +24,7 @@ export default function DeleteLater({ run, leave, done, children }: { run: () =>
     phaseRef.current = 'send'; setPhase('send');
     // (written down: a page that is left while the answer is on its way leaves the rest to the next one)
     const kept = leave ? keepPress({ photo: leave }, true) : '';
-    const r = await run().catch(() => ({ error: 'Could not delete the photo. Try again.' }));
+    const a = await run().catch(() => ({ error: 'Could not delete the photo. Try again.' })), r = a && 'gone' in a && a.gone ? undefined : a; // (gone already, deleted in another tab: that is what was wanted)
     if (!r?.error) pressDone(kept); else if (box.current) pressSaid(kept, () => Boolean(box.current)); else pressOn(kept);
     if (r && r.error) { setErr(r.error); setPhase('shown'); return; }
     setPhase('gone'); router.refresh();

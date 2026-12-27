@@ -6,7 +6,7 @@ import { formText } from '@/lib/form-words';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
-import { ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, NOT_YOURS, notYours, officeAskError, orderSay, OTHER_ANSWER, photoError, PROBLEM_KINDS, problemKinds, REPORT_ANSWERED, type ProblemKind, type QuoteLine } from '@/lib/orders';
+import { ANSWERED_SINCE, ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, NOT_YOURS, notYours, officeAskError, orderSay, OTHER_ANSWER, photoError, PROBLEM_KINDS, problemKinds, REPORT_ANSWERED, type ProblemKind, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
 import { pacificToday } from '@/lib/time';
@@ -366,7 +366,10 @@ export async function resolveProblem(_p: S, f: FormData): Promise<S> {
   }
   if (first && first.resolution !== words) return { error: WENT_FIRST }; // (the card stays with its words: drawn anew it would be gone, and this with it)
   revalidatePath('/admin');
-  return error ? { error: 'Could not save. Check the connection and try again.' } : did ? { ok: 'ok' } : { error: REPORT_ANSWERED };
+  if (did) return { ok: 'ok' };
+  // Nothing was closed by this press: another admin was quicker, or the other side has answered at this very moment, and that is read first.
+  const { data: still, error: nobody } = error ? { data: null, error } : await sb.from('problems').select('status').eq('id', id).maybeSingle();
+  return { error: nobody ? 'Could not save. Check the connection and try again.' : still?.status === 'open' ? ANSWERED_SINCE : REPORT_ANSWERED };
 }
 
 /** Pages that show the photos of a pro's jobs: read again after a yes, a no, or when the pro hides them. */

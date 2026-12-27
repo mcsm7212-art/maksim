@@ -4,19 +4,14 @@ import type { LayerGroup, Map as LMap } from 'leaflet';
 import { useEffect, useRef, useState } from 'react';
 import { findPlace, townAt } from '@/app/geo-actions';
 import { useT } from './I18n';
+import { firstArea, ring, type Pt } from '@/lib/area';
 import { unsent } from '@/lib/drafts';
 
-type Pt = [number, number]; // [lat, lng]
 const BAY: Pt = [37.55, -122.2];
 // OpenStreetMap tiles: free, no key (credit shown in the corner). On the dark theme they are darkened with a CSS filter.
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
-/** A rough circle of `n` points around a center, `mi` miles across the radius. */
-function ring(c: Pt, mi: number, n = 8): Pt[] {
-  const dLat = mi / 69, dLng = mi / (69 * Math.cos((c[0] * Math.PI) / 180));
-  return Array.from({ length: n }, (_, i) => { const a = (2 * Math.PI * i) / n; return [+(c[0] + dLat * Math.sin(a)).toFixed(5), +(c[1] + dLng * Math.cos(a)).toFixed(5)] as Pt; });
-}
 const center = (p: Pt[]): Pt => [p.reduce((s, x) => s + x[0], 0) / p.length, p.reduce((s, x) => s + x[1], 0) / p.length];
 
 /**
@@ -27,7 +22,7 @@ export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnl
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<LMap | null>(null); const layer = useRef<LayerGroup | null>(null); const Lref = useRef<typeof import('leaflet') | null>(null);
-  const [pts, setPts] = useState<Pt[] | null>(polygon && polygon.length >= 3 ? polygon : lat != null && lng != null ? ring([lat, lng], radius ?? 15) : null);
+  const [pts, setPts] = useState<Pt[] | null>(firstArea(polygon, lat, lng, radius));
   const [q, setQ] = useState(''); const [msg, setMsg] = useState<string | null>(null);
   const fitted = useRef(false);
   const ptsRef = useRef(pts); ptsRef.current = pts; // draw() always uses the latest area, even when called from an older callback

@@ -5779,5 +5779,6 @@ const RU: Record<string, string> = {
 "The client has agreed to show this photo, so it stays with the job. “Take them off my page” hides it from your page.": "Клиент разрешил показывать это фото, поэтому оно остаётся в заказе. Кнопка «Убрать с моей страницы» скроет его на вашей странице.",
 "It keeps the trade of your first press: {trade}. To change the trade, write to support@novafides.pro.": "У неё осталась специальность из первого нажатия: {trade}. Чтобы сменить специальность, напишите на support@novafides.pro.",
 "The pro does not ask about these photos any more.": "Мастер больше не спрашивает об этих фото.",
+"Changed in another tab meanwhile. The button shows how it stands now.": "Тем временем изменено в другой вкладке. Кнопка показывает, как всё сейчас.",
 };
 export default RU;

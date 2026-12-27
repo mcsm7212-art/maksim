@@ -64,7 +64,7 @@ select pg_temp.ok((select role from public.profiles where id = auth.uid()) = 'cl
 -- company signup (pending), with its CSLB number (0071)
 select pg_temp.act('00000000-0000-0000-0000-0000000000a0');
 insert into public.companies (id, slug, name, trade, owner_id, license_no) values ('10000000-0000-0000-0000-000000000001','bayline','Bayline Plumbing','plumbing', auth.uid(), '1040001');
-insert into public.company_members values ('10000000-0000-0000-0000-000000000001', auth.uid(), 'owner');
+insert into public.company_members values ('10000000-0000-0000-0000-000000000001', auth.uid(), 'owner') on conflict do nothing; -- (by itself since 0109)
 do $$ begin update public.companies set status = 'verified' where slug = 'bayline'; raise exception 'FAIL: self-verify'; exception when insufficient_privilege then null; end $$;
 select pg_temp.act(null);
 select pg_temp.ok((select count(*) from public.companies) = 0, 'pending company hidden from public, owner cannot self-verify');
@@ -2132,15 +2132,16 @@ do $$ declare n text; begin
     exception when others then if sqlerrm not like '%company license required%' then raise; end if; end;
   end loop;
   -- 5 and 8 digits are taken (then undone)
-  begin
-    insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3-5', 'Bay Team Five', 'handyman', 'pending', auth.uid(), '12345');
-    insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3-8', 'Bay Team Eight', 'handyman', 'pending', auth.uid(), '12345678');
-    raise exception 'undo';
-  exception when others then if sqlerrm <> 'undo' then raise; end if; end;
+  foreach n in array array['12345', '12345678'] loop
+    begin
+      insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3-' || length(n), 'Bay Team Digits', 'handyman', 'pending', auth.uid(), n);
+      raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then raise; end if; end;
+  end loop;
 end $$;
 select pg_temp.ok(not exists (select 1 from public.companies where slug like 'team-b3%'), 'a company license has 5 to 8 digits: 4 and 9 are refused, 5 and 8 are taken (0071)');
 insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3', 'Bay Team Repairs', 'handyman', 'pending', auth.uid(), '1045003');
-insert into public.company_members (company_id, profile_id, role) select id, auth.uid(), 'owner' from public.companies where slug = 'team-b3';
+insert into public.company_members (company_id, profile_id, role) select id, auth.uid(), 'owner' from public.companies where slug = 'team-b3' on conflict do nothing;
 do $$ begin update public.companies set license_no = null where slug = 'team-b3';
   raise exception 'FAIL: license dropped'; exception when others then if sqlerrm not like '%company license required%' then raise; end if; end $$;
 select pg_temp.ok((select license_no = '1045003' from public.companies where slug = 'team-b3'),
@@ -11827,4 +11828,96 @@ select pg_temp.act(pg_temp.pX(1)::text); select public.answer_job_photos(pg_temp
 select pg_temp.ok((select public from public.pro_photos where id = pg_temp.bX(55)) and pg_temp.toldX(5, '%lets you show the photos of the job on your page.') = 3, 'more photos are open to all, and the pro hears of it (0109): ' || pg_temp.toldX(5, '%lets you show the photos of the job on your page.'));
 select public.answer_job_photos(pg_temp.bX(5), true, array[pg_temp.bX(45), pg_temp.bX(55)]); select pg_temp.ok(pg_temp.toldX(5, '%lets you show the photos of the job on your page.') = 3, 'the same yes once more is no news');
 reset role;
+
+-- 0112o: what the second reviewer found on the pages and about money (27 December 2026): the length the client has agreed to, one company of one person, a license that ends while the card is open
+reset role;
+create function pg_temp.pY(n int) returns uuid language sql immutable as $$ select ('0cf00000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bY(n int) returns uuid language sql immutable as $$ select ('0cf10000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+-- "Tim Tech, confirmed, 4 hours from day 6 at 08": who, state and what the calendar keeps
+create function pg_temp.visitY(b int) returns text language sql volatile security definer as $$ select coalesce((select p.display_name from public.pros p where p.id = k.pro_id), 'nobody') || ', ' || k.status || ', ' || coalesce(k.hours::text, 'usual') || ' from day '
+  || coalesce(((k.starts_at at time zone 'America/Los_Angeles')::date - (now() at time zone 'America/Los_Angeles')::date)::text || ' at ' || to_char(k.starts_at at time zone 'America/Los_Angeles', 'HH24'), '-') from public.bookings k where k.id = pg_temp.bY(b) $$;
+create function pg_temp.agreedY(b int) returns int language sql volatile security definer as $$ select public.agreed_hours(k) from public.bookings k where k.id = pg_temp.bY(b) $$;
+create function pg_temp.lengthsY(b int) returns text language sql volatile security definer as $$ select coalesce(string_agg(e.payload::text, ' ' order by e.id), 'none') from public.booking_events e where e.booking_id = pg_temp.bY(b) and e.type = 'visit_hours' $$;
+create function pg_temp.toldY(n int, words text) returns int language sql volatile security definer as $$ select count(*)::int from public.notifications where user_id = pg_temp.pY(n) and body like words $$;
+create function pg_temp.quietY() returns void language sql volatile security definer as $$ delete from public.notifications where user_id in (select pg_temp.pY(i) from generate_series(1, 40) i) $$;
+create function pg_temp.saysY(q text) returns text language plpgsql volatile as $$ begin execute q; return 'done'; exception when others then return sqlerrm; end $$;
+create function pg_temp.teamY(n int) returns text language sql volatile security definer as $$ select coalesce(string_agg(c.slug || ':' || coalesce((select string_agg(m.role, '+') from public.company_members m where m.company_id = c.id and m.profile_id = pg_temp.pY(n)), 'nobody'), ', ' order by c.slug), 'none') from public.companies c where c.owner_id = pg_temp.pY(n) $$;
+grant execute on function pg_temp.pY(int), pg_temp.bY(int), pg_temp.visitY(int), pg_temp.agreedY(int), pg_temp.lengthsY(int), pg_temp.toldY(int, text), pg_temp.quietY(), pg_temp.saysY(text), pg_temp.teamY(int) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pY(i), 'g112o-' || i || '@x.io', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Kim Client'), (2, 'Cora Client'), (3, 'Olga Owner'), (4, 'Mila Manager'), (5, 'Sol Solo'), (6, 'Tim Tech'), (7, 'Tia Tech'), (10, 'Ada Admin'), (11, 'Nora Newin'), (13, 'Pat Pending')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (pg_temp.pY(5), pg_temp.pY(6), pg_temp.pY(7), pg_temp.pY(13)); update public.profiles set role = 'company' where id in (pg_temp.pY(3), pg_temp.pY(4)); update public.profiles set role = 'admin' where id = pg_temp.pY(10);
+insert into public.companies (id, slug, name, trade, city, owner_id, status, license_no) values (pg_temp.pY(90), 'g112o-co', 'Fifteenth Look Plumbing', 'plumbing', 'San Mateo', pg_temp.pY(3), 'verified', '1121293');
+insert into public.company_members (company_id, profile_id, role, created_at) select pg_temp.pY(90), pg_temp.pY(p), r, now() - interval '90 days' from (values (3, 'owner'), (4, 'manager'), (6, 'technician'), (7, 'technician')) x(p, r);
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, accepting, company_id, area) values (pg_temp.pY(5), 'g112o-sol', 'Sol Solo', 'plumbing', 'verified', '1121294', 'verified', true, null, 'San Mateo'),
+ (pg_temp.pY(6), 'g112o-tim', 'Tim Tech', 'plumbing', 'verified', null, 'none', true, pg_temp.pY(90), 'San Mateo'), (pg_temp.pY(7), 'g112o-tia', 'Tia Tech', 'plumbing', 'verified', null, 'none', true, pg_temp.pY(90), 'San Mateo'),
+ (pg_temp.pY(13), 'g112o-pat', 'Pat Pending', 'plumbing', 'pending', '7700113', 'pending', true, null, 'San Mateo');
+select pg_temp.hours(pg_temp.pY(i)) from unnest(array[5, 6, 7]) i; -- 8 AM to 8 PM
+insert into public.conversations (id, client_id, pro_id) values (pg_temp.bY(60), pg_temp.pY(1), pg_temp.pY(5)), (pg_temp.bY(61), pg_temp.pY(1), pg_temp.pY(6));
+-- 1-4: the solo pro; 5-19: the company; the even ones of 2, 7, 9 … are visits of the other client that stand in the way
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, hours, address, price_estimate, created_at)
+ select pg_temp.bY(b), pg_temp.pY(c), case when p > 0 then pg_temp.pY(p) end, case when p is distinct from 5 then pg_temp.pY(90) end, 'faucet-replacement', st, by_, case when d > 0 then pg_temp.slot(d, h) end, len, case when st = 'needs_time' then '' else b || ' Test St, San Mateo, CA 94401' end, 150, now() - interval '3 days'
+ from (values (1, 1, 5, 'confirmed', 'client', 2, 8, null::int), (2, 2, 5, 'confirmed', 'client', 2, 10, null), (3, 2, 5, 'confirmed', 'client', 4, 11, null), (4, 1, 5, 'needs_time', 'client', 0, 0, null),
+   (5, 1, 6, 'confirmed', 'office', 6, 8, 4), (6, 1, 6, 'confirmed', 'office', 7, 8, null), (7, 2, 6, 'confirmed', 'office', 7, 10, null), (8, 1, 6, 'confirmed', 'office', 8, 8, null), (9, 2, 6, 'confirmed', 'office', 8, 10, null), (10, 2, 7, 'confirmed', 'office', 8, 11, null),
+   (11, 1, 6, 'confirmed', 'office', 9, 8, null), (12, 1, 6, 'confirmed', 'client', 10, 8, null), (13, 2, 6, 'confirmed', 'office', 10, 10, null), (14, 1, 0, 'assigning', 'office', 11, 8, null), (15, 1, 6, 'confirmed', 'office', 11, 12, null)) x(b, c, p, st, by_, d, h, len);
+-- a quote of four hours that the client has accepted (1: by its own road, below)
+insert into public.quotes (id, conversation_id, booking_id, pro_id, client_id, title, lines, total, status, decided_at, hours, company_id)
+ select pg_temp.bY(20 + b), pg_temp.bY(case when b = 4 then 60 else 61 end), pg_temp.bY(b), pg_temp.pY(case when b = 4 then 5 else 6 end), pg_temp.pY(1), 'New faucet', '[{"kind":"labor","label":"Work","amount":450}]', 450, 'accepted', now() - interval '1 day', 4, case when b <> 4 then pg_temp.pY(90) end
+ from unnest(array[4, 5, 6, 8, 11, 12]) b;
+insert into public.booking_events (booking_id, actor_id, type, payload, created_at) select pg_temp.bY(b), pg_temp.pY(1), 'quote_accepted', '{}', now() - interval '1 day' from unnest(array[4, 5, 6, 8, 11, 12]) b;
+insert into public.pro_busy (pro_id, starts_at, ends_at) values (pg_temp.pY(7), pg_temp.slot(9, 11), pg_temp.slot(9, 12));
+set session_replication_role = origin;
+
+-- 1. Moved: the calendar keeps all that the client has agreed to, and not the short time of the day the visit was moved from
+select pg_temp.act(pg_temp.pY(5)::text); select public.send_quote(pg_temp.bY(60), 'New faucet', '[{"kind":"labor","label":"Work","amount":"450"}]', booking => pg_temp.bY(1), hrs => 4) as q1 \gset
+select pg_temp.act(pg_temp.pY(1)::text); select public.accept_quote(:'q1');
+select pg_temp.ok(pg_temp.visitY(1) = 'Sol Solo, confirmed, usual from day 2 at 08' and pg_temp.agreedY(1) = 4, 'the next visit stands in the way: the calendar keeps two hours, four are agreed: ' || pg_temp.visitY(1));
+select pg_temp.ok(pg_temp.saysY($q$select public.reschedule_booking(pg_temp.bY(1), pg_temp.slot(4, 8))$q$) like '%bookings_no_overlap%' and pg_temp.visitY(1) = 'Sol Solo, confirmed, usual from day 2 at 08', 'a time that holds only a part of it is no time for this job (0109): ' || pg_temp.visitY(1));
+select public.reschedule_booking(pg_temp.bY(1), pg_temp.slot(3, 8));
+select pg_temp.ok(pg_temp.visitY(1) = 'Sol Solo, requested, 4 from day 3 at 08' and pg_temp.lengthsY(1) = 'none', 'moved to a free day: all four hours are kept (0109): ' || pg_temp.visitY(1));
+select pg_temp.act(pg_temp.pY(2)::text); select pg_temp.ok(pg_temp.saysY($q$insert into public.bookings (client_id, pro_id, service_id, chosen_by, starts_at, address) values (pg_temp.pY(2), pg_temp.pY(5), 'faucet-replacement', 'client', pg_temp.slot(3, 10), '9 Test St, San Mateo, CA 94401')$q$) like '%bookings_no_overlap%', 'nobody else books the rest of it (0109)');
+-- the pro says two hours after that yes: this counts from now on
+select pg_temp.act(pg_temp.pY(5)::text); select public.set_visit_hours(pg_temp.bY(1), 2); select pg_temp.ok(pg_temp.agreedY(1) = 2, 'a length that the pro sets later stands');
+select pg_temp.act(pg_temp.pY(1)::text); select pg_temp.ok(pg_temp.saysY($q$select public.reschedule_booking(pg_temp.bY(1), pg_temp.slot(4, 8))$q$) = 'done' and pg_temp.visitY(1) = 'Sol Solo, requested, 2 from day 4 at 08', 'and the visit is moved with it: ' || pg_temp.visitY(1));
+-- a time picked for a job that had none
+select public.set_booking_time(pg_temp.bY(4), pg_temp.slot(5, 8), '4 Test St, San Mateo, CA 94401'); select pg_temp.ok(pg_temp.visitY(4) = 'Sol Solo, requested, 4 from day 5 at 08', 'the first time of a job takes all of it too (0109): ' || pg_temp.visitY(4));
+
+-- 2. The office changes the technician or the time, and the length with it: it is written down, and the client reads it
+select pg_temp.quietY(); select pg_temp.act(pg_temp.pY(4)::text);
+select pg_temp.ok(public.office_assign(pg_temp.bY(5), pg_temp.pY(7), pg_temp.slot(6, 8), pg_temp.slot(6, 8), pg_temp.pY(6)::text, 2) = 'reassigned' and pg_temp.visitY(5) = 'Tia Tech, confirmed, 2 from day 6 at 08', 'another technician, and two hours: ' || pg_temp.visitY(5));
+select pg_temp.ok(pg_temp.lengthsY(5) = '{"to": 2, "from": 4}' and pg_temp.agreedY(5) = 2, 'the new length is in the records and counts for the client too (0109): ' || pg_temp.lengthsY(5) || ', ' || coalesce(pg_temp.agreedY(5)::text, '-'));
+select pg_temp.ok(pg_temp.toldY(1, 'Fifteenth Look Plumbing: your visit on % will take about 2 hours.') = 1 and pg_temp.toldY(1, '%changed your technician: Tim Tech → Tia Tech.%') = 1, 'the client hears of both (0109)');
+select pg_temp.quietY(); select pg_temp.ok(public.office_assign(pg_temp.bY(5), pg_temp.pY(7), pg_temp.slot(6, 12), pg_temp.slot(6, 8), pg_temp.pY(7)::text, 3) = 'time_set' and pg_temp.visitY(5) = 'Tia Tech, confirmed, 3 from day 6 at 12' and pg_temp.lengthsY(5) = '{"to": 2, "from": 4} {"to": 3, "from": 2}', 'another time and three hours: ' || pg_temp.visitY(5));
+select pg_temp.ok(pg_temp.toldY(1, '%your visit on ' || public.pacific_stamp(pg_temp.slot(6, 12)) || ' will take about 3 hours.') = 1 and pg_temp.toldY(7, '%the visit with Kim C. on ' || public.pacific_stamp(pg_temp.slot(6, 12)) || ' will take about 3 hours.') = 1, 'the client and the technician hear the length with the time (0109)');
+
+-- 3. The office leaves the length alone: the new technician's calendar keeps all that was agreed, as far as they are free
+select pg_temp.quietY(); select pg_temp.ok(public.office_assign(pg_temp.bY(6), pg_temp.pY(7), pg_temp.slot(7, 8), pg_temp.slot(7, 8), pg_temp.pY(6)::text) = 'reassigned' and pg_temp.visitY(6) = 'Tia Tech, confirmed, 4 from day 7 at 08', 'the one before had a visit in the way, the new one is free for four hours (0109): ' || pg_temp.visitY(6));
+select pg_temp.ok(pg_temp.lengthsY(6) = 'none' and pg_temp.toldY(1, '%will take about%') = 0, 'the client knew of the four hours: no note about them');
+select pg_temp.ok(public.office_assign(pg_temp.bY(8), pg_temp.pY(7), pg_temp.slot(8, 8), pg_temp.slot(8, 8), pg_temp.pY(6)::text) = 'reassigned' and pg_temp.visitY(8) = 'Tia Tech, confirmed, 3 from day 8 at 08' and pg_temp.agreedY(8) = 4, 'their next visit is three hours later: three are kept, four stay agreed (0109): ' || pg_temp.visitY(8));
+select pg_temp.ok(public.office_assign(pg_temp.bY(11), pg_temp.pY(7), pg_temp.slot(9, 8), pg_temp.slot(9, 8), pg_temp.pY(6)::text) = 'reassigned' and pg_temp.visitY(11) = 'Tia Tech, confirmed, usual from day 9 at 08' and pg_temp.agreedY(11) = 4, 'a time taken in their own calendar: as before: ' || pg_temp.visitY(11));
+-- the client says yes to the technician whom the office proposes
+select pg_temp.ok(public.office_assign(pg_temp.bY(12), pg_temp.pY(7), null, pg_temp.slot(10, 8), pg_temp.pY(6)::text) = 'proposed' and pg_temp.visitY(12) = 'Tim Tech, confirmed, usual from day 10 at 08', 'a proposal changes nothing yet: ' || pg_temp.visitY(12));
+select pg_temp.act(pg_temp.pY(1)::text); select public.answer_swap(pg_temp.bY(12), true, pg_temp.pY(7)); select pg_temp.ok(pg_temp.visitY(12) = 'Tia Tech, confirmed, 4 from day 10 at 08', 'with the yes the new technician''s calendar keeps all four hours (0109): ' || pg_temp.visitY(12));
+
+-- 4. A length that nobody had said: with the first technician it is no news for the client, on a confirmed visit it is
+select pg_temp.quietY(); select pg_temp.act(pg_temp.pY(4)::text);
+select pg_temp.ok(public.office_assign(pg_temp.bY(14), pg_temp.pY(6), pg_temp.slot(11, 8), pg_temp.slot(11, 8), '', 3) = 'assigned' and pg_temp.visitY(14) = 'Tim Tech, confirmed, 3 from day 11 at 08' and pg_temp.lengthsY(14) = '{"to": 3, "from": null}' and pg_temp.toldY(1, '%will take about%') = 0, 'the first technician, three hours: written down, and one note only: ' || pg_temp.visitY(14));
+select pg_temp.ok(public.office_assign(pg_temp.bY(15), pg_temp.pY(7), pg_temp.slot(11, 12), pg_temp.slot(11, 12), pg_temp.pY(6)::text, 3) = 'reassigned' and pg_temp.toldY(1, '%your visit on ' || public.pacific_stamp(pg_temp.slot(11, 12)) || ' will take about 3 hours.') = 1, 'a confirmed visit takes longer than usual now: the client hears it (0109)');
+
+-- 5. A license that ends while the card is open: the card is another one
+reset role; delete from public.cslb_licenses where license_no = '7700113'; insert into public.cslb_licenses (license_no, name, city, status, classes, expires) values ('7700113', 'PENDING PAT', 'SAN MATEO', 'CLEAR', array['C36'], (now() at time zone 'America/Los_Angeles')::date);
+update public.pros set license_auto = public.cslb_check('7700113', 'plumbing') where id = pg_temp.pY(13); select pg_temp.act(pg_temp.pY(10)::text);
+select public.pro_card(p) as c1 from public.pros p where p.id = pg_temp.pY(13) \gset
+reset role; update public.cslb_licenses set expires = expires - 1 where license_no = '7700113'; select pg_temp.act(pg_temp.pY(10)::text); -- (the day is over)
+select pg_temp.ok(public.approve_check('pro', pg_temp.pY(13), '7700113', 'pending', lic_ok => true, card => :'c1') = 'card-changed' and (select status || '|' || license_status from public.pros where id = pg_temp.pY(13)) = 'pending|pending', 'a license that has ended since the card was drawn is not confirmed unseen (0112)');
+select public.pro_card(p) as c2 from public.pros p where p.id = pg_temp.pY(13) \gset
+select pg_temp.ok(public.approve_check('pro', pg_temp.pY(13), '7700113', 'pending', card => :'c2') = 'approved-no', 'and with the card of now the decision is made');
+
+-- 6. One person has one company, and is in its team from the first moment
+select pg_temp.act(pg_temp.pY(11)::text);
+select pg_temp.ok(pg_temp.saysY($q$insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('g112o-first', 'First Step Plumbing', 'plumbing', 'pending', auth.uid(), '1121295')$q$) = 'done' and pg_temp.teamY(11) = 'g112o-first:owner', 'a new company has its owner in the team by the same step (0109): ' || pg_temp.teamY(11));
+select pg_temp.ok(pg_temp.saysY($q$insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('g112o-second', 'Second Step Plumbing', 'plumbing', 'pending', auth.uid(), '1121296')$q$) like '%companies_one_owner%' and pg_temp.teamY(11) = 'g112o-first:owner', 'a second one of the same person is not made (0109): ' || pg_temp.teamY(11));
+select pg_temp.act(pg_temp.pY(4)::text);
+select pg_temp.ok(pg_temp.saysY($q$insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('g112o-manager', 'Manager Plumbing', 'plumbing', 'pending', auth.uid(), '1121297')$q$) like '%company_members_one_office%' and pg_temp.teamY(4) = 'none', 'nor one of a manager of another company, which would stand with nobody in its team (0109): ' || pg_temp.teamY(4));
+reset role; select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('agreed_hours', 'owner_in_team') and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))), 'the steps inside are nobody''s to call (0109)');
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

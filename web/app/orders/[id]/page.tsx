@@ -65,6 +65,8 @@ import { clientBill, invoiceStatus, invoiceWords, mayBill } from '@/lib/invoices
 import { notesText } from '@/lib/request-frame';
 import { shownName } from '@/lib/shown-name';
 import { visionEnabled } from '@/lib/vision';
+import NotesOff from '@/components/NotesOff';
+import { notesOff } from '@/lib/notes-off';
 import { agreedLength, lengthWords, visitDays, visitEndMs } from '@/lib/visit-length';
 import { ourFile, ourPhotos, ourShots } from '@/lib/photos';
 import { textLang } from '@/lib/text-lang';
@@ -195,8 +197,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const canMove = role === 'client' && ['requested', 'confirmed'].includes(o.status) && Boolean(o.pro?.slug) && Boolean(o.starts_at);
   const accepted = (qs ?? []).filter((q: any) => q.status === 'accepted').pop() as any;
   // How long the visit takes (0104): said by the pro, the office or the accepted quote; the calendar keeps all of it. When another visit stood in the way of
-  // that, the client reads what they agreed to and is offered the times that hold it; the pro and the office read both lengths (`quoteLong`).
-  const takes = agreedLength(o.hours, accepted?.hours, events), whole = agreedLength(o.hours, accepted?.hours), quoteLong = whole === (o.hours ?? null) ? null : whole, says = asClient ? takes : o.hours;
+  // that, the client reads what they agreed to and is offered the times that hold it; the pro and the office read both lengths (`quoteLong`), as long as none of them has set
+  // another one since that yes.
+  const takes = agreedLength(o.hours, accepted?.hours, events), quoteLong = takes === (o.hours ?? null) ? null : takes, says = asClient ? takes : o.hours;
   const long = says != null ? lengthWords(Number(says), lang) : null;
   // The times for a job the pro already has: a pause of new requests does not close them.
   const pp = role === 'client' && (o.status === 'needs_time' || canMove) && o.pro?.slug ? await getPro(o.pro.slug) : null;
@@ -234,7 +237,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // Where the client is sent to another pro: with nobody else who takes such jobs that list would only name the same one, and the alert about new pros stands here instead.
   const anyone = asClient && (noLic || (requestClosing(o) ? !o.quote_id : silent) || o.status === 'cancelled') ? await anybodyElse(work, { pro: o.pro_id, company: o.company_id }) : 'yes', alone = anyone !== 'yes';
   const away = alone ? null : <Link href={elsewhere}>{tr('Find another pro')} →</Link>, city = alone ? (await getLoc()).city : null, forWhat = [tr(work ? TRADES[work.trade].name : 'All trades'), city].filter(Boolean).join(' · ');
-  const watching = alone && ((read(await sb.from('saved_searches').select('trade, city').eq('user_id', me.id).limit(20)) ?? []) as { trade: string | null; city: string | null }[]).some((a) => a.trade === (work?.trade ?? null) && a.city === city);
+  const watching = alone && ((read(await sb.from('saved_searches').select('trade, city').eq('user_id', me.id).limit(20)) ?? []) as { trade: string | null; city: string | null }[]).some((a) => a.trade === (work?.trade ?? null) && a.city === city), mute = watching && await notesOff(me.id, 'newpros');
   // The job's price only when somebody named it: an accepted quote, or the pro's own price (their list or their photo). The
   // usual price of the area, kept with a request for the license rule, is nobody's price and is not shown (0090).
   const est = namedPrice(o); const kind = accepted ? 'agreed' : priceKind(o); 
@@ -472,7 +475,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             <span className="chips"><ConfirmStep act={confirmDone} fields={{ id }} className="btn sm" label={tr('The work was done')} ask={tr('Was the work done?')} yes={tr('Yes, it was done')} note={tr('The job then counts as finished: you can rate it, and {name} gets a notification.', { name: who })} /></span></div>}
           {role === 'client' && (again || !alone) && <div className="chips" style={{ marginTop: 8 }}>{again && <Link className={sayUntil ? 'btn ghost sm' : 'btn sm'} href={again}>{tr('Pick another time')}</Link>}{!alone && <Link className="btn ghost sm" href={elsewhere}>{tr('Find another pro')}</Link>}</div>}</div>}
         {alone && <div className="alert-box sm"><span>{anyone === 'hidden' ? <>{tr('You hid or blocked the other pros who take such jobs.')} <Link href="/my-pros">{tr('My pros')} →</Link></> : tr('Nobody else here takes such jobs yet.')}</span>
-          {watching ? <span>🔔 {tr('The alert is on: {what}.', { what: forWhat })}</span> : <Press action={saveSearch} nav className="savesearch"><input type="hidden" name="trade" value={work?.trade ?? ''} /><input type="hidden" name="city" value={city ?? ''} /><input type="hidden" name="back" value={elsewhere} />
+          {watching ? <><span>🔔 {tr('The alert is on: {what}.', { what: forWhat })}</span>{mute && <NotesOff tr={tr} />}</> : <Press action={saveSearch} nav className="savesearch"><input type="hidden" name="trade" value={work?.trade ?? ''} /><input type="hidden" name="city" value={city ?? ''} /><input type="hidden" name="back" value={elsewhere} />
             <button className="btn ghost sm wrapbtn">🔔 {tr('Tell me when a new pro joins here')}</button><span className="mu xs">{forWhat}</span></Press>}</div>}
         {/* the day of the visit is over and nobody said how it went (0102): the pro or the office closes it; a day later the client can */}
         {unclosed && !watch && <div className="note unclosed" id="how" role="status" style={{ margin: 0 }}>

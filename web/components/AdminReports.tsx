@@ -69,13 +69,14 @@ export async function removedThings(which: 'again' | 'all', ask?: string): Promi
   const kinds = (Object.keys(OVER) as Thing[]).map((k) => ({ k, over: [...new Set(got.list.filter((r) => r.what === k).map(overId).filter((x): x is string => Boolean(x)))] })).filter((x) => x.over.length);
   // put back: is it still there, and was it removed once more (the newer card may stand in the other list)
   const back = got.list.filter((r) => r.decision === 'back');
-  const [shut, lost, newer, ...stand] = await Promise.all([ids.length ? sb.rpc('closed_people', { ids }).then((r) => extra(r) as string[] | null) : null, goneSince(sb, back),
+  const [shut, { lost, unread }, newer, ...stand] = await Promise.all([ids.length ? sb.rpc('closed_people', { ids }).then((r) => extra(r) as string[] | null) : null, goneSince(sb, back),
     back.length ? sb.from('removed_things').select('what, thing_id, created_at').in('thing_id', back.map((r) => r.thing_id)).then((r) => extra(r) as any[] | null) : [],
     ...kinds.map(({ k, over }) => sb.from(OVER[k]![0]).select('id').in('id', over).then((r) => extra(r) as { id: string }[] | null))]);
   const closed = new Set(shut ?? []), there = new Map(kinds.map(({ k }, i) => [k, stand[i] && new Set(stand[i]!.map((x) => x.id))]));
   for (const r of got.list) { const of = there.get(r.what), over = overId(r); r.closed = closed.has(r.author_id); r.under = Boolean(of && over && !of.has(over)); // (not read: nothing is said)
     r.again = (newer ?? got.list).some((x) => x.what === r.what && x.thing_id === r.thing_id && Date.parse(x.created_at) > Date.parse(r.created_at)); // put back, and removed once more later: the newer card says how it stands
-    r.lost = Boolean(newer) && lost.has(`${r.what}:${r.thing_id}`); }
+    r.lost = Boolean(newer) && lost.has(`${r.what}:${r.thing_id}`);
+    r.unsure = !newer || unread.has(r.what) || Boolean(over && of === null); } // (the database did not say all of it: the card says no more than what was decided)
   return { ...got, n };
 }
 
@@ -145,7 +146,7 @@ export function Removed({ list, tr, lang }: { list: any[] } & Say) {
       <Head r={r} tr={tr} lang={lang} />
       {r.body && <blockquote className="rep-text rep-was" lang={textLang(r.body)}>{r.body}</blockquote>}
       <span className="sm"><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <> <span className="rep-text" lang={textLang(r.words)}>{tr('“{q}”', { q: r.words })}</span></>}</span>
-      {r.decision === 'back' ? r.again ? <span className="mu sm">{tr('Put back, and later removed once more: see its newer card.')}</span> : r.lost ? <span className="mu sm">{tr(goesWith(r.what) ? 'Put back. It has been deleted since.' : 'Put back. The writer has deleted it since.')}</span> : r.under ? <span className="mu sm">{tr('Allowed again, but nobody sees it now: what it stood under is removed.')}</span> : <span className="badge ok">{tr('Back on the site')}</span> : r.closed ? <span className="mu sm">{tr('The writer’s account is closed, so it cannot be put back: nobody would answer for it.')}</span>
+      {r.decision === 'back' ? r.again ? <span className="mu sm">{tr('Put back, and later removed once more: see its newer card.')}</span> : r.lost ? <span className="mu sm">{tr(goesWith(r.what) ? 'Put back. It has been deleted since.' : 'Put back. The writer has deleted it since.')}</span> : r.under ? <span className="mu sm">{tr('Allowed again, but nobody sees it now: what it stood under is removed.')}</span> : <span className={`badge ${r.unsure ? 'n' : 'ok'}`}>{tr(r.unsure ? 'Allowed again' : 'Back on the site')}</span> : r.closed ? <span className="mu sm">{tr('The writer’s account is closed, so it cannot be put back: nobody would answer for it.')}</span>
         : <ActionForm action={putBack} keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value={r.decision ?? 'none'} />{r.under && <UnderSay tr={tr} />}<button className="btn ghost sm" aria-label={`${tr('Put it back on the site')}: ${of}`}>{tr('Put it back on the site')}</button></ActionForm>}
     </article>); })}</>);
 }
