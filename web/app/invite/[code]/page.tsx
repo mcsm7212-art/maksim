@@ -10,6 +10,7 @@ import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { INVITE_PROBLEM, type InviteStatus } from '@/lib/invites';
+import { openOffers } from '@/lib/quote-views';
 
 export const generateMetadata = titled('Team invite');
 
@@ -123,10 +124,13 @@ export default async function Invite({ params, searchParams }: { params: Promise
       {!me.name.trim() && <label className="f">{tr('Your name')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={tr('First and last name')} /></label>}
       <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Accept and send to the owner')}</button></ActionForm>
   </>);
+  // (an offer is one of the pro alone, or of one company: a yes to an old one would make a job nobody was told of)
+  const offers = await openOffers(sb, me.id);
   return box(tr('Join {company} as a technician', { company }), <>
     <p className="mu">{tr('The office of {company} sees your schedule and assigns you jobs. Your reviews and job counts stay yours.', { company })}</p>
     {me.pro && me.pro.status !== 'verified' && <p className="mu">{tr('The office can give you visits after NovaFides has checked your ID.')}</p>}
     {st.other_company && <div className="note" role="note" style={{ margin: '10px 0' }}>⚠ {tr('You are on the {old} team now. Joining {company} takes you off the {old} team: its office is told, and your open visits for {old} go back to its office to reassign.', { old: st.other_company, company })} {tr('A visit you are on the way to or have begun stays yours until it is done.')}</div>}
+    {offers > 0 && <div className="note" role="note" style={{ margin: '10px 0' }}>🧾 {tr('Your open quotes will close: {n}. The clients are told, and you can send them new ones after that.', { n: offers })}</div>}
     <ActionForm action={accept}><input type="hidden" name="code" value={code} /><input type="hidden" name="leaving" value={st.other_id ?? ''} /><button className="btn wrapbtn">{st.other_company ? tr('Leave {old} and join {company}', { old: st.other_company, company }) : tr('Join the team')}</button></ActionForm>
   </>);
 }

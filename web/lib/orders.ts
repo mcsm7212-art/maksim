@@ -191,8 +191,12 @@ export function stepIndex(b: OrderLike & { quote_id?: string | null }): number {
 }
 /** The price was agreed on after the visit was confirmed (at the door): the steps stand as they happened. */
 export const DOOR_STEPS = ['Request sent', 'Visit confirmed', 'Price agreed', 'Work done', 'Client confirmed'] as const;
-/** The steps this order really goes through and how many are complete: "Price agreed" only after a quote was accepted. */
+/** The steps this order really goes through and how many are complete: "Price agreed" only after a quote was accepted, and no "Client
+ *  confirmed" to wait for when the client has closed the account. */
 export function orderSteps(b: OrderLike & { quote_id?: string | null }, priced: boolean, atDoor = false): { steps: readonly string[]; at: number } {
+  const all = everyStep(b, priced, atDoor); return b.status === 'done' && !b.client_confirmed_at && clientGone(b) ? { ...all, steps: all.steps.slice(0, -1) } : all;
+}
+function everyStep(b: OrderLike & { quote_id?: string | null }, priced: boolean, atDoor: boolean): { steps: readonly string[]; at: number } {
   if (priced && atDoor && ['confirmed', 'on_the_way', 'in_progress', 'done'].includes(b.status)) return { steps: DOOR_STEPS, at: b.status !== 'done' ? 3 : b.client_confirmed_at ? 5 : 4 };
   if (priced || b.quote_id) return { steps: STEPS, at: stepIndex(b) };
   const at = b.status === 'done' ? (b.client_confirmed_at ? 4 : 3) : ['confirmed', 'on_the_way', 'in_progress'].includes(b.status) ? 2 : 1;

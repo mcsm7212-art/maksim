@@ -16,6 +16,7 @@ import AddressInput from '@/components/AddressInput';
 import AskText from '@/components/AskText';
 import BlockPerson from '@/components/BlockPerson';
 import DangerWatch from '@/components/DangerWatch';
+import TopDanger from '@/components/TopDanger';
 import SlotPicker from '@/components/SlotPicker';
 import SvcQuestions from '@/components/SvcQuestions';
 import { getMe } from '@/lib/auth';
@@ -214,7 +215,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     <section className="sec pad" style={{ ['--acc' as string]: accent }}><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{estimate ? tr('Estimate request') : pro ? tr('Booking') : tr('Request a visit')}</div>
       <h1 className="pt">{estimate ? tr('Ask {name} for an estimate', { name }) : pro ? tr('Book {name}', { name }) : tr('{name}: the office assigns a technician', { name })}</h1>
-      {risk && (risk === 'gas' ? <GasAlert t={tr} more="book" /> : <DangerNote t={tr} kind={risk} />)}
+      {risk && <TopDanger key={here} kind={risk}>{risk === 'gas' ? <GasAlert t={tr} more="book" /> : <DangerNote t={tr} kind={risk} />}</TopDanger>}
       {/* The title above names the pro: here only the face, whom they work for and the way back to the page. */}
       {pro && <div className="card book-who">
         <span className="bw-fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>

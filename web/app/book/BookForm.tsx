@@ -14,7 +14,7 @@ import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { sendForm } from '@/lib/keep-form';
 import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
-import { dropSent, keepCut, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, wasCut, type SentCode } from '@/lib/code-kept';
+import { dropSent, keepCut, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
 import type { Costs, Rise } from '@/lib/book-costs';
@@ -207,7 +207,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (!d || typeof d !== 'object') d = {}; along.current = Object.fromEntries(['_went', '_came'].filter((k) => typeof d[k] === 'string' && d[k]).map((k) => [k, d[k]]));
     // The same request goes on under its key; the job of another link is another request.
     const here = (d._link ?? '') === linkSvc(), old = here ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
-    if (d._key && d._sent) void findSent(f, d, here, () => left);
+    // (typed before the script was there: it is what the form says now, and an order that does not hold it keeps it for its page)
+    const now = early.current.size ? typedNow(f) : {}; if (d._key && d._sent) void findSent(f, { ...d, ...Object.fromEntries(KEEP.filter((k) => early.current.has(k)).map((k) => [k, now[k] ?? ''])) }, here, () => left);
     const el = f.querySelector<HTMLSelectElement>('select[name="svc"]');
     // a new link's job wins over an older draft
     if (el && !early.current.has('svc') && typeof d.svc === 'string' && (d._link ?? '') === linkSvc() && [...el.options].some((o) => o.value === d.svc) && el.value !== d.svc) {
@@ -294,7 +295,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (!other && !s('svc') && s('notes').length < 5) out.push(has('select[name="svc"]') ? { msg: 'Describe the job in a few words or choose a service.', sel: 'select[name="svc"]' }
       : { msg: 'Describe the job in a few words: what needs to be done and where.', sel: 'textarea[name="notes"]' });
     // the job of before left the pro's list with the last press: another one is chosen, so no request goes out without the job by a second tap
-    else if (!other && !s('svc') && state?.gone && has('select[name="svc"]')) out.push({ msg: 'Choose another job from the list, or “My job is not in the list: I will describe it”.', sel: 'select[name="svc"]' });
+    // (an estimate request has no such choice: there the words alone say what it is)
+    else if (summary.mode === 'book' && !other && !s('svc') && state?.gone && has('select[name="svc"]')) out.push({ msg: 'Choose another job from the list, or “My job is not in the list: I will describe it”.', sel: 'select[name="svc"]' });
     if (other && s('notes').length < 10) out.push({ msg: 'Describe the job in a few words: what needs to be done and where.', sel: 'textarea[name="notes"]' });
     if (mode === 'company' && has('input[name="day"]') && !s('day')) out.push({ msg: 'Choose a day.', sel: 'input[name="day"]' });
     if (mode === 'book' && has('.daypick') && !s('t')) out.push({ msg: 'Please pick a time.', sel: '.daypick .day[aria-pressed="true"], .daypick .day:not([disabled])' });
@@ -354,9 +356,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const missing = check().filter((m) => !m.sel.includes('g_email')); mark(missing);
     if (missing.length) { setMsg(null); setInfo(null); setTries((n) => n + 1); return; }
     lock.current = true; setBusy(true); setMsg(null); setInfo(null);
-    const sb = supabaseBrowser();
+    const sb = supabaseBrowser(), out = keepCut(draftKey, code), before = out.again || cut.current === code;
     const { data, error } = await sb.auth.verifyOtp({ email: codeTo, token: code, type: 'email' });
-    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, cut.current === code || wasCut(draftKey, code))); if (noAnswer(error)) { cut.current = code; keepCut(draftKey, code); } return; }
+    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, before)); if (noAnswer(error)) cut.current = code; else out.undo(); return; }
     dropSent(); if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);

@@ -1,6 +1,8 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { QuoteView } from '@/components/QuoteCard';
 import { serviceById, SERVICES } from '@/lib/catalog';
 import { LICENSE_COLS, licenseOf } from '@/lib/license-of';
+import { counted } from '@/lib/read';
 import { pacificToday } from '@/lib/time';
 
 /** What a query of `quotes` asks for: the quote, the pro's license, the license that covers its job now (license_now, 0109), and whether that job goes on. */
@@ -21,6 +23,10 @@ export function quoteViews(rows: any[], conv?: string, extra: any[] = [], msgs: 
   const newest = list.reduce<QuoteView | null>((a, q) => (!a || q.at > a.at ? q : a), null);
   return list.map((q) => ({ ...q, askable: newest?.id === q.id, askedAt: newest?.id === q.id ? asked(msgs, rows.find((r) => r.id === q.id)) : null }));
 }
+/** How many quotes for jobs nobody has booked yet close when this pro begins to take jobs for a company, or takes none for it any more (firm_changed, 0109):
+ *  all that are open. Said before the button that does it. */
+export const openOffers = async (sb: SupabaseClient, pro: string): Promise<number> => counted(await sb.from('quotes').select('id', { count: 'exact', head: true }).eq('pro_id', pro).eq('status', 'sent').is('booking_id', null)
+  .or(`valid_until.is.null,valid_until.gte.${pacificToday()}`));
 /** The CSLB number this quote was sent under covers its job no more: it ended, or another one does (the pro joined a company, or left it).
  *  Counted as accept_quote counts it: a booked job by the database (license_now: work under way keeps the license it was begun under), a new
  *  job by the one of licenseOf; a handyman works without. Not known (the pro's page is not to be read: NovaFides stopped it): nothing is said. */

@@ -22,7 +22,7 @@ type Say = { tr: T; lang: Lang };
 export const cslbUrl = (n: string) => `https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/LicenseDetail.aspx?LicNum=${encodeURIComponent(n)}`;
 /** What the cards of the pros and the companies ask the database for. `card`: a mark of everything the card says (pro_card, company_card,
  *  0112), and of the page behind it: a decision is about the page as it was read. */
-export const PRO_COLS = 'id, slug, display_name, business_name, trade, custom_trade, status, license_no, license_auto, license_status, photo_url, figure_url, area, bio, years_exp, trip_fee, min_job, urgent_ok, urgent_fee, public_phone, insured, insurance_claimed, insurance_kind, id_verified, service_polygon, base_lat, created_at, company_id, card:pro_card, company:companies(name, license_no, status), services:pro_services(count), own:pro_custom_services(count), work:pro_photos(count)';
+export const PRO_COLS = 'id, slug, display_name, business_name, trade, custom_trade, status, license_no, license_status, photo_url, figure_url, area, bio, years_exp, trip_fee, min_job, urgent_ok, urgent_fee, public_phone, insured, insurance_claimed, insurance_kind, id_verified, service_polygon, base_lat, created_at, company_id, card:pro_card, company:companies(name, license_no, status), services:pro_services(count), own:pro_custom_services(count), work:pro_photos(count)';
 export const CO_COLS = 'id, slug, name, trade, status, license_no, city, about, logo_url, created_at, owner_id, card:company_card';
 // a technician whose own number goes: nothing is closed
 const STAY = 'The license of {company} covers the jobs, so they stay open. The pro gets a note.';
@@ -98,8 +98,8 @@ export function IdTick({ p, now, tr }: { p: any; now?: React.ReactNode; tr: T })
 const shut = (r?: Refused | null): r is Refused => Boolean(r && !r.again_at);
 
 /** A pro to check: who it is, what is missing, the license, the boxes for what was seen, and the two answers. */
-export function ProCheck({ p, r, at, visits, twins, tr, lang }: { p: any; r?: Refused | null; at: Queue; visits?: Visits; twins?: Twin[] } & Say) {
-  const own: string = p.license_no ?? ''; const co = p.company as { name: string; license_no: string | null; status: string } | null; const auto = p.license_auto as CslbAuto;
+export function ProCheck({ p, r, at, auto = null, visits, twins, tr, lang }: { p: any; r?: Refused | null; at: Queue; /** What the official list says of the number now. */ auto?: CslbAuto; visits?: Visits; twins?: Twin[] } & Say) {
+  const own: string = p.license_no ?? ''; const co = p.company as { name: string; license_no: string | null; status: string } | null;
   const miss = [!ourFile(p.photo_url) && tr('a photo'), !many(p.services) && !many(p.own) && tr('prices'), !p.service_polygon && p.base_lat == null && tr('a work area on the map'), !many(p.work) && tr('photos of their work'), !p.bio && tr('a few words about themselves')].filter(Boolean);
   // the conditions and the phone the page names: an approval is for them too (pro_card, 0112)
   const terms = [Number(p.trip_fee) > 0 && `${tr('Visit fee')}: ${usdShort(Number(p.trip_fee))}`, Number(p.min_job) > 0 && tr('smallest job {sum}', { sum: usdShort(Number(p.min_job)) }),
@@ -167,14 +167,14 @@ function Closed({ name, what, r, reach, children, tr, lang }: { name: string; wh
 }
 
 /** A number sent by a pro whose page is open already: it is compared with the name on the card. `covered`: the checked company whose license covers the jobs without it. */
-export function LicenseCheck({ p, covered, twins, needs, tr }: { p: any; covered?: string; twins?: Twin[]; needs?: Needs; tr: T }) {
+export function LicenseCheck({ p, auto = null, covered, twins, needs, tr }: { p: any; auto?: CslbAuto; covered?: string; twins?: Twin[]; needs?: Needs; tr: T }) {
   const fields = { id: p.id as string, lic: (p.license_no ?? '') as string, name: p.display_name as string };
   // "Confirm" is the highlighted button only when the list agrees: never right under "do not confirm it".
-  const fits = p.license_auto?.result === 'ok' && namesMatch(p.display_name, p.license_auto.name, p.license_auto.name2);
+  const fits = auto?.result === 'ok' && namesMatch(p.display_name, auto.name, auto.name2);
   return (
     <article className="card formcard lic-q">
       <span><Link href={`/pro/${p.slug}`} target="_blank"><b>{p.display_name}</b></Link> <span className="mu sm">· {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} · {tr('wants license')} <b>#{p.license_no}</b> ({TRADES[p.trade as Trade]?.license || 'B'})</span></span>
-      <CslbMark a={p.license_auto} admin proName={p.display_name} />
+      <CslbMark a={auto} admin proName={p.display_name} />
       <Twins list={twins} tr={tr} />
       <span className="sm">{tr('Check: the license is active, the class fits the trade, the name matches the pro.')}<br /><a className="tap" href={cslbUrl(p.license_no)} target="_blank" rel="noreferrer">{tr('Open in CSLB')} ↗</a></span>
       <div className="chips">

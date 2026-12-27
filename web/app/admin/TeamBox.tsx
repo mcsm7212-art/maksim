@@ -19,10 +19,12 @@ import Reach from './Reach';
  *  license stands here too, with what the official list says about its number and its name. */
 export default async function TeamBox({ kind, id, tr, lang }: { kind: 'pro' | 'company'; id: string; tr: T; lang: Lang }) {
   const sb = await supabaseServer();
+  /** With what the official list says of the number now (the answer kept with a pro is one of the day the number was sent). */
+  const listed = async (x: any) => (x?.license_no ? { ...x, auto: extra<any>(await sb.rpc('cslb_check', { num: x.license_no, trd: x.trade })) } : x);
   const [who, p, co] = await Promise.all([
     (kind === 'pro' ? people([id], true) : offices([id], true)).then((m) => m.get(id)),
-    kind === 'pro' ? sb.from('pros').select('id, display_name, company_id, license_no, license_status, license_auto, photo_url, figure_url, is_demo, id_verified, id_checked_at, id_changed_at, insured, insurance_kind, insurance_claimed, insurance_checked_at').eq('id', id).maybeSingle().then((r) => read(r) as any) : null,
-    kind === 'company' ? sb.from('companies').select('name, trade, license_no').eq('id', id).maybeSingle().then(async (r) => { const c = read(r) as any; return c?.license_no ? { ...c, auto: extra<any>(await sb.rpc('cslb_check', { num: c.license_no, trd: c.trade })) } : c; }) : null]);
+    kind === 'pro' ? sb.from('pros').select('id, display_name, company_id, trade, license_no, license_status, photo_url, figure_url, is_demo, id_verified, id_checked_at, id_changed_at, insured, insurance_kind, insurance_claimed, insurance_checked_at').eq('id', id).maybeSingle().then((r) => listed(read(r))) : null,
+    kind === 'company' ? sb.from('companies').select('name, trade, license_no').eq('id', id).maybeSingle().then((r) => listed(read(r))) : null]);
   const page = who?.page; if (!page || p?.is_demo) return null;
   const has: InsuranceKind | '' = p?.insured && p.insurance_kind ? p.insurance_kind : '';
   const day = (at: string | null) => (at ? dateLabel(at, lang) : '—');
@@ -44,7 +46,7 @@ export default async function TeamBox({ kind, id, tr, lang }: { kind: 'pro' | 'c
           <button className="btn">{tr('Save the marks')}</button>
         </ActionForm>}
         {lic && <div className="list" style={{ gap: 6 }}><span className="sm"><b>{tr('License')}:</b> <Num n={lic} tr={tr} /></span>
-          <CslbMark a={p ? p.license_auto : co.auto} admin open company={!p} proName={p?.display_name} /><Twins list={twins} tr={tr} /></div>}
+          <CslbMark a={(p ?? co).auto} admin open company={!p} proName={p?.display_name} /><Twins list={twins} tr={tr} /></div>}
         <RefuseStep page={page} at="refused" tr={tr} /></>}
       {who.id && <Reach who={who.id} name={page.name} company={kind === 'company'} />}
     </article></section>);

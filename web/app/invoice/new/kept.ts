@@ -48,8 +48,9 @@ const setOvers = (x: string[]) => { try { unsent.setItem(OVER, JSON.stringify([.
 export function write(at: Place, k: Omit<Kept, 'tab' | 'time'>): Place | null {
   const m = markOf(k), took = k.took?.filter((x) => x !== m); // (nothing goes on from itself)
   const raw = JSON.stringify({ ...k, took: took?.length ? took : undefined, tab: tabName(), time: Date.now() });
+  let there: string | null = null; try { there = unsent.getItem(at.place); } catch { /* storage off: the write below fails too, and says so (lib/drafts.ts) */ }
   try {
-    const there = unsent.getItem(at.place), place = there === null || there === at.raw ? at.place : another(at.place);
+    const place = there === null || there === at.raw ? at.place : another(at.place);
     unsent.setItem(place, raw); if (unsent.getItem(place) !== raw) return null;
     const x = overs(); if (x.includes(m)) setOvers(x.filter((y) => y !== m)); // typed anew
     return { place, raw };

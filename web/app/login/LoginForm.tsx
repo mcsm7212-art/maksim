@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useLang, useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
-import { dropSent, keepCut, keepSent, keptSent, sentJustNow, tooManyCodes, wasCut } from '@/lib/code-kept';
+import { dropSent, keepCut, keepSent, keptSent, sentJustNow, tooManyCodes } from '@/lib/code-kept';
 import { CODE_WAIT as WAIT, noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { keepFirstLang } from '@/lib/first-lang';
 import { pageUid } from '@/lib/drafts';
@@ -73,11 +73,11 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   async function verify(token: string) {
     if (lock.current || token.length !== 6) return;
     lock.current = true; tried.current = token; setBusy(true); setMsg(null);
-    const sb = supabaseBrowser();
+    const sb = supabaseBrowser(), out = keepCut('login', token), before = out.again || cut.current === token;
     const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
     if (error) {
       lock.current = false; setBusy(false);
-      setMsg(verifyError(error, sentAt, sends, t, cut.current === token || wasCut('login', token))); if (noAnswer(error)) { cut.current = token; keepCut('login', token); }
+      setMsg(verifyError(error, sentAt, sends, t, before)); if (noAnswer(error)) cut.current = token; else out.undo();
       return;
     }
     // Signed in: the form stays locked until the next page opens.

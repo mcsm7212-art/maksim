@@ -1,4 +1,5 @@
-import { formPics, unsent } from './drafts';
+import { dropForeign, formPics, formWords, keepInTab, unsent, writer } from './drafts';
+import { fingerprint } from './fingerprint';
 import { LOST, LOST_PRESS, WENT_FIRST } from './lost';
 
 // A form with words keeps them in this browser under its name until it is sent (components/KeepForm, app/questions/QuestionForm), and beside them,
@@ -10,10 +11,24 @@ export const keyOf = (id: string) => `nf_draft_${id}`;
 export const mine = new Map<string, string>();
 /** Forgets the words of this page. Those that the same form in another tab has written there since have not been sent: they stay. */
 export const drop = (key: string) => { try { if (mine.has(key) && unsent.getItem(key) === mine.get(key)) unsent.removeItem(key); } catch { /* storage off */ } mine.delete(key); };
+/** The words of a form with photos, for this tab alone, beside its photos (lib/drafts formWords), and which words of the browser they were (`of`). null: this tab holds no photo of
+ *  the form. (A photo and no words: then there are none, whatever another tab has written.) */
+export function inTab(id: string): { w: Record<string, string>; of: string } | null {
+  const k = formWords(id); for (const x of [k, formPics(id)]) dropForeign(x);
+  try { if (sessionStorage.getItem(formPics(id)) === null) return null; const { _uid, _of, ...w } = (JSON.parse(sessionStorage.getItem(k) ?? 'null') ?? {}) as Record<string, string>; void _uid; return { w, of: _of ?? '' }; } catch { return null; }
+}
+export function keepTab(id: string, now: Record<string, string>) {
+  try { if (Object.keys(now).length) keepInTab(formWords(id), JSON.stringify({ ...now, _uid: writer(), _of: fingerprint(mine.get(keyOf(id)) ?? '') })); else sessionStorage.removeItem(formWords(id)); } catch { /* storage off */ }
+}
+/** Are the words that the browser keeps the ones of this tab? */
+export const ours = (raw: string, tab: { of: string } | null) => !tab || fingerprint(raw) === tab.of;
+/** The form goes on under another name (the same one about another visit): its words went along. */
+export const dropWords = (id: string) => { drop(keyOf(id)); try { sessionStorage.removeItem(formWords(id)); } catch { /* storage off */ } };
+const dropTab = (id: string) => { for (const k of [formPics(id), formWords(id)]) try { sessionStorage.removeItem(k); } catch { /* storage off */ } };
 /** The forms on this page, by their key: what stands in one now is what was sent, and only what is typed after it is new. */
 export const bases = new Map<string, () => void>();
 /** What was kept is forgotten: the form was sent. */
-export const forgetKept = (id: string) => { drop(keyOf(id)); bases.get(keyOf(id))?.(); try { sessionStorage.removeItem(formPics(id)); } catch { /* storage off */ } };
+export const forgetKept = (id: string) => { drop(keyOf(id)); dropTab(id); bases.get(keyOf(id))?.(); };
 
 /** A press that nobody has answered yet: when it was, and what it sent. The page may be left meanwhile (a weak line, a look at the chat, a reload),
  *  and then nobody here knows whether it went through. The next page of the form says so (PRESSED_BEFORE), and the next press tells the server what the

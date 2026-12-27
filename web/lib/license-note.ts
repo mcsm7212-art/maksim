@@ -26,10 +26,19 @@ const PAST = /\blast (year|month|week|summer|winter|spring|fall)\b|\bago\b|пр�
 const IT = /\b(it|one|them)\b|(^|\s)(его|е[её]|их)(?!\p{L})|[aei]rl[oa]s?\b/iu;
 // Only a small part of the thing: a cover, a handle, a label ("knob and tube" is old wiring, no knob).
 const PIECE = /\b(covers?|lids?|handles?|latch(es)?|labels?|stickers?|gaskets?|brackets?|straps?|knobs?(?![\s-]+(and|n|&)[\s-]+tube)|hinges?|screws?|bulbs?)\b|(^|[^\p{L}])(крышк|ручк|наклейк|подпис|этикет|кронштейн|креплени|хомут|петл|лампочк|заглушк)\p{L}*|\b(tapas?|manijas?|etiquetas?|juntas?|empaques?|soportes?|bisagras?|tornillos?|perillas?|bombill[oa]s?)\b/iu;
+// One pipe, or a few: "one of the pipes in the house", «замена трубы в доме» (the word is the same as in «поменять трубы», so what stands before it tells).
+const SOME_PIPES = /\b(one|two|three|some|few|couple|pieces?|parts?|sections?|una (de|tuber\p{L}*)|algun[oa]s?|unas|dos|tres|parte|pedazos?|tramos?)\b|(^|[^\p{L}])((одн|част|кус|участ)\p{L}*|две|два|три|пар[аеуы]|несколько)(?!\p{L})|(^|[^\p{L}])(замен[ауыое]й?|ремонт(а|у|ом|е)?|(починк|установк|прокладк|утечк|теч|протечк|разрыв|прорыв)\p{L}*)\s+(\p{L}+\s+)?трубы(?!\p{L})/iu;
+/** Only the door or the lock of a panel. */
+const PANEL_DOOR = /\b(doors?|locks?|puertas?|puertit[ao]s?|cerraduras?|chapas?)\b|(^|[^\p{L}])(двер|замок|замк|замоч)/iu;
+/** A panel that has nothing to do with electricity: of a fence, a cabinet, a wall, a shower. */
+const PLAIN_PANEL = /\b(fenc\p{L}*|gates?|cabinets?|cupboards?|closets?|furniture|dressers?|drywall|sheetrock|plywood|wood(en)?|glass|showers?|tubs?|bath\p{L}*|toilets?|windows?|skylights?|siding|ceilings?|roofs?|acoustic|dishwashers?|fridges?|refrigerators?|ovens?|access panels?|wall panels?|panel(l)?ing|cercas?|vallas?|bardas?|rejas?|gabinetes?|alacenas?|muebles?|tablaroca|yeso|madera|vidrio|duchas?|regaderas?|ventanas?|techos?|lavavajillas|refrigerador|horno|paneles? de pared)\b|(^|[^\p{L}])(забор|калитк|ворот|шкаф|мебел|кухонн|гипсокартон|фанер|дерев|стекл|душев|душа|ванн|туалет|окн|окон|сайдинг|потол|стенов|декоратив|пластиков|фасад|посудомо|холодильник|духов)/iu;
+const ELECTRIC = /electr|breakers?\b|\bfuses?\b|\bamps?\b|\d ?a(mp)?\b|circuit|electric|fusible|pastilla|эл[еи]ктр|щит|автомат|ампер|\d ?а(?!\p{L})/iu;
 // Jobs whose name says more than their thing: the note waits for words that mean it. One pipe is no repipe of the whole house.
 const MEANS: Record<string, (s: string) => boolean> = {
-  'whole-house-repipe-pex-copper': (s) => /repip|\b(whole|entire|all|every|throughout)\b|\bpipes\b.*\b(house|home)\b|(^|[^\p{L}])(вс[еёюя]|весь|всех|всего|целиком|полностью)(?!\p{L})|разводк|труб(ы|ах)?(?!\p{L}).*\sдом|\b(tod[ao]s?|enter[ao]|complet[ao])\b|tuber[ií]as.*\bcasa\b/iu.test(s),
-  'panel-upgrade-100a-to-200a': (s) => !/\b(doors?|locks?|puertas?|puertit[ao]s?|cerraduras?|chapas?)\b|(^|[^\p{L}])(двер|замок|замк|замоч)/iu.test(s),
+  'whole-house-repipe-pex-copper': (s) => /repip|\b(whole|entire|all|every|throughout)\b|(^|[^\p{L}])(вс[еёюя]|весь|всех|всего|целиком|полностью)(?!\p{L})|разводк|\b(tod[ao]s?|enter[ao]|complet[ao])\b/iu.test(s)
+    || (/\bpipes\b.*\b(house|home)\b|труб(ы|ах)?(?!\p{L}).*\sдом|tuber[ií]as.*\bcasa\b/iu.test(s) && !SOME_PIPES.test(s)),
+  'new-fence-installation': (s) => /\bnew\b|\binstall|\bbuild|нов(ый|ого|ую|ая|ой)(?!\p{L})|постав|постро|установ|nuev|instal|construir/iu.test(s) || !/\b(panel(es|s)?|pickets?|boards?|posts?|sections?|slats?|tablas?|postes?|seccion(es)?)\b|(^|[^\p{L}])(панел|секци|доск|досок|столб|штакет)/iu.test(s),
+  'panel-upgrade-100a-to-200a': (s) => !PANEL_DOOR.test(s) && (ELECTRIC.test(s) || !PLAIN_PANEL.test(s)),
 };
 const without = (s: string, no: RegExp) => s.split(/\s+/).filter((w) => !no.test(w.replace(/[^\p{L}]/gu, ''))).join(' ');
 /** The words ask for a new thing or a change; "we have a new heater" only says so. */

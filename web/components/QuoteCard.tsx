@@ -5,7 +5,7 @@ import { acceptQuote, askNewQuote, declineQuote, withdrawQuote } from '@/app/ord
 import { intoSight } from '@/lib/in-sight';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
 import { usd } from '@/lib/money';
-import { PRO_STOPPED } from '@/lib/stopped';
+import { QUOTE_CLOSED } from '@/lib/stopped';
 import { agoWords, dayWords, momentDayWords, pacificToday } from '@/lib/time';
 import { lengthWords } from '@/lib/visit-length';
 import Disclaimer from './Disclaimer';
@@ -17,9 +17,10 @@ export type QuoteView = { id: string; conv: string; title: string; lines: QuoteL
   validUntil: string | null; /** How long the job takes (0104); a quote from before it has only words. */ hours?: number | null; duration?: string | null; license?: string | null; /** That license covers the job of this open quote no more. */ licenseGone?: boolean; permit?: boolean | null; service?: string | null; servicePermit?: boolean; version: number; status: string; bookingId: string | null; at: string;
   /** When it was accepted, declined, withdrawn, replaced or closed. */
   decidedAt?: string | null; declineReason?: string | null;
-  /** Why it was closed (0109): the page of its pro was stopped, or of the company; the pro left the company; the client closed the account.
+  /** Why it was closed (0109): the page of its pro was stopped, or of the company; the pro takes no jobs for the company of the quote any more, or takes
+   *  them for one since; the client closed the account.
    *  null: with its job (finished, cancelled, given to somebody else), or before this was kept. */
-  closedWhy?: 'stopped' | 'company' | 'left' | 'account' | null;
+  closedWhy?: 'stopped' | 'company' | 'left' | 'joined' | 'account' | null;
   /** Its job goes on with the same pro: a closed quote was not closed with the job (the page of the pro was stopped, or another technician had the job for a while). */
   jobStays?: boolean;
   /** Its title and lines that are the exact name of a catalog job, with the names in the other languages (quoteViews). */
@@ -88,7 +89,8 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
   const why = q.closedWhy ?? (q.bookingId ? null : 'stopped'), reads = role === 'client' || !mine;
   const closed = why === 'stopped' ? (reads ? 'No longer open: NovaFides stopped this pro’s page on {d}.' : 'No longer open: NovaFides stopped your page on {d}. Once the page is approved again, send a new quote.')
     : why === 'company' ? (role === 'client' ? 'No longer open: NovaFides stopped this company’s page on {d}.' : 'No longer open: NovaFides stopped the page of your company on {d}.')
-    : why === 'left' ? (reads ? 'No longer open since {d}: this pro left the company the quote was from.' : 'No longer open since {d}: you are no longer with the company it was for.')
+    : why === 'left' ? (reads ? 'No longer open since {d}: this pro takes no jobs for the company of this quote any more.' : 'No longer open since {d}: you take no jobs for the company it was from any more.')
+    : why === 'joined' ? (reads ? 'No longer open since {d}: this pro takes jobs for a company now. Ask them for a new quote.' : 'No longer open since {d}: you take jobs for a company now. Send a new quote: it is from the company.')
     : why === 'account' ? 'No longer open since {d}: the client closed the account.'
     : q.jobStays ? 'No longer open since {d}.' : 'No longer open: the job was finished, cancelled or given to another technician.';
   // the way on from a pro whose page NovaFides stopped: the pros of the same job
@@ -132,7 +134,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
         ? <div className="qstep" role="group" aria-label={t('Accept quote')}>
             <b>{t(first ? 'Accept {total} as the price of this job?' : change ? 'Accept {total} as the new price of this job?' : 'Accept {total}?', { total })}{ver}</b>
             <span className="sm">{t(first ? 'It becomes the agreed price of the job. The visit time stays as it is.' : change ? 'The agreed price of the job changes to {total}. The visit time stays as it is.' : 'The price is agreed. Next you pick a time for the visit.', { total })} {t('Sales tax on materials, if any, is added on the bill.')}</span>
-            <Press action={acceptQuote} nav help={{ [PRO_STOPPED]: another }}>{base}
+            <Press action={acceptQuote} nav help={Object.fromEntries(Object.values(QUOTE_CLOSED).map((w) => [w, another]))}>{base}
               <div className="chips"><button className="btn sm">✓ {t('Yes, accept')}</button>
                 <button type="button" className="btn ghost sm" onClick={() => setStep('')}>{t('Go back')}</button></div></Press>
           </div>

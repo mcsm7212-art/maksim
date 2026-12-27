@@ -17,7 +17,7 @@ type St = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.', NOT_SAVED = 'Could not save. Please try again.';
 const UUID = /^[0-9a-f-]{36}$/;
 /** What the database refused, in the client's words, or that it gave no answer. */
-const why = (e: { code?: string; message: string }) => openRefusal(e.message) ?? blockedSay(e.message) ?? (e.message.startsWith('project limit') ? 'You can share up to 3 projects in 24 hours. Try again later.' : e.message.startsWith('pick a verified') ? 'Choose a verified pro.' : failed(e, 'Could not send. Please try again.'));
+const why = (e: { code?: string; message: string }) => openRefusal(e.message) ?? blockedSay(e.message) ?? (e.message.startsWith('twice') ? 'You have already sent this project to this pro.' : e.message.startsWith('project limit') ? 'You can share up to 3 projects in 24 hours. Try again later.' : e.message.startsWith('pick a verified') ? 'Choose a verified pro.' : failed(e, 'Could not send. Please try again.'));
 /** Pressed once more because no answer came: is the project of the first press there, for this pro (`same`: with these words and photos)?
  *  null: the database does not answer, so nobody knows and nothing is sent. */
 const sentNow = async (sb: Awaited<ReturnType<typeof supabaseServer>>, f: FormData, me: string, pro: string, same: (x: { body: string; photos: string[] | null }) => boolean) => {
@@ -39,7 +39,8 @@ export async function createProject(_p: St, f: FormData): Promise<St> {
   const bad = openTextError(body); if (bad) return { error: bad };
   const sb = await supabaseServer(), there = await sentNow(sb, f, me.id, pro, (x) => x.body === body && samePhotos(x.photos, photos)); if (there === null) return { error: LOST };
   const { error } = there ? { error: null } : await sb.from('client_projects').insert({ client_id: me.id, pro_id: pro, body, photos });
-  if (error) return { error: why(error) };
+  // ('twice': the same words and photos went to this pro from another tab, or by a press whose answer is still on its way; the database keeps one)
+  if (error && !error.message.startsWith('twice')) return { error: why(error) };
   redirect(`/client/${me.id}?sent=1`);
 }
 

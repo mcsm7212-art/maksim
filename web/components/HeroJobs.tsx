@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { usdShort as usd } from '@/lib/money';
 
 /** Under the name on a pro page: a few of the pro's jobs, so a new pro's page is useful from day one. */
 /** `per`: what that price is for when it is not the whole job (" per hour"). */
@@ -7,7 +8,6 @@ import Link from 'next/link';
  *  first price a client sees). */
 export default function HeroJobs({ title, jobs, from, note }: { title: string; from?: string; note?: string; jobs: { id: string; name: string; price?: number | null; per?: string; href?: string; own?: boolean }[] }) {
   if (!jobs.length) return null;
-  const usd = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
   return (
     <div className="herojobs">
       <small>{title}</small>

@@ -34,7 +34,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // The notes that lead here (sent, the client says it is paid, a reminder went out) are read once the bill has been shown.
   const page = `/invoice/${id}`, unread = await notesTo(sb, me.id, page);
   const inv = read<any>(await sb.from('invoices')
-    .select('*, client_name, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, trip_fee, urgent_fee, work_license, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status, company_id), jco:companies(license_no, status))')
+    .select('*, client_name, pro:pros(display_name, business_name, company_id, slug), company:companies(name, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, trip_fee, urgent_fee, work_license, license_now, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, company_id))')
     .eq('id', id).maybeSingle());
   if (!inv) { await notesSeen(sb, page, unread); notFound(); } // a bill that is no longer theirs: its notes lead nowhere
   const i = inv as any; const b = i.booking ?? {};
@@ -45,7 +45,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const shut = !isClient && clientGone(i);
   const [quotes, jobInvs, chats, writer] = await Promise.all([
     sb.from('quotes').select('title, total, status, pro_id, created_at, decided_at').eq('booking_id', i.booking_id).in('status', ['accepted', 'sent', 'closed']).order('created_at', { ascending: false }).then(read),
-    sb.from('invoices').select('id, status, subtotal, issued_at, submit_key').eq('booking_id', i.booking_id).order('created_at', { ascending: false }).then(read), // what the job is billed
+    sb.from('invoices').select('id, status, subtotal, total, issued_at, submit_key').eq('booking_id', i.booking_id).order('created_at', { ascending: false }).then(read), // what the job is billed
     // This job's chats: the client with the pro on the job, and with the office of the company.
     b.pro_id || b.company_id ? sb.from('conversations').select('id, pro_id').eq('client_id', i.client_id).is('peer_id', null)
       .or([b.pro_id && `pro_id.eq.${b.pro_id}`, b.company_id && `company_id.eq.${b.company_id}`].filter(Boolean).join(',')).then(read) : [],
@@ -61,18 +61,14 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const proChat = (chats ?? []).find((c: any) => c.pro_id), coChat = (chats ?? []).find((c: any) => !c.pro_id);
   const gone = Boolean(i.company_id && b.pro_id) && b.jpro?.company_id !== i.company_id;
   const conv: any = gone ? coChat : i.company_id && i.created_by !== b.pro_id ? coChat ?? proChat : proChat ?? coChat;
-  // The license a sent invoice was sent under (kept with it); a draft shows the license that would go on it now, the
-  // one that covers the job (as the database picks it, job_license_no): a company job's company license, else the
-  // technician's own; a pro's own job's own license (never the company the pro works for today). The job as it is now:
-  // its technician may have changed since the draft was saved (the database reads the job when it is sent). Only a
-  // license NovaFides checked: a typed, unchecked number is not printed. Work that was begun under a license is billed under it (0109).
-  const jp = b.id ? b.jpro : i.pro; const jc = b.id ? b.jco : i.company; const jcid = b.id ? b.company_id : i.company_id;
-  const ownLic = jp?.license_status === 'verified' ? cslbNo(jp.license_no) : null;
+  // The license a sent invoice was sent under (kept with it); a draft shows the one that would go on it now, as the database picks it when
+  // the bill is sent: the one the work was begun under (0109), else today's of the job as it is now (license_now: a company job's company
+  // license, else the technician's own; a pro's own job's own license; none for a handyman, 0078). Only a license NovaFides checked.
+  const jp = b.id ? b.jpro : i.pro;
   // The technician next to that license: a draft's is the job's technician now, a sent invoice keeps the one it was sent with.
   const tech = i.status === 'draft' ? jp : i.pro;
   const license: string | null = i.status !== 'draft' ? (i.cslb_no ? cslbNo(i.cslb_no) : null)
-    : cslbNo(b.work_license) ? cslbNo(b.work_license) : jcid ? ((jc?.status === 'verified' ? cslbNo(jc.license_no) : null) ?? ownLic)
-    : ownLic;
+    : cslbNo(b.work_license) ?? cslbNo(b.license_now);
   // A sent invoice shows the names it was sent with (kept with it): the job, who sent it, the technician, whom it was
   // billed to, the address and the visit. A quote accepted later, a renamed business or a moved visit does not change
   // it (Codex Part 6 review 14). A draft (and an invoice sent before this was kept) shows them as they are now.
@@ -102,12 +98,14 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // The job's agreed price (from its accepted quote) against what the job is billed: this bill and the ones sent before it (a draft:
   // all that are sent), so a bill never reads "more than agreed" because of a later one.
   const agreed = b.quote_id && b.price_estimate != null ? Math.round(Number(b.price_estimate) * 100) : null;
-  const billed = (jobInvs ?? []).filter((x: any) => x.id === i.id ? i.status !== 'void' : (x.status === 'sent' || x.status === 'paid') && (i.status === 'draft' || x.issued_at < i.issued_at))
-    .reduce((s: number, x: any) => s + Math.round(Number(x.subtotal) * 100), 0);
+  const soFar = (jobInvs ?? []).filter((x: any) => x.id === i.id ? i.status !== 'void' : (x.status === 'sent' || x.status === 'paid') && (i.status === 'draft' || x.issued_at < i.issued_at));
+  const billed = soFar.reduce((s: number, x: any) => s + Math.round(Number(x.subtotal) * 100), 0);
   const over = agreed != null && i.status !== 'void' ? billed - agreed : null;
-  // The fees the request named beside the price (0102): a bill of no more than these was said before the visit, though no quote was agreed on.
+  // The fees the request named beside the price (0102): a bill for these and nothing else, tax included, was said before the visit, though no
+  // quote was agreed on.
   const fees = [Number(b.trip_fee) > 0 && tr('visit fee {sum}', { sum: usdShort(Number(b.trip_fee)) }), Number(b.urgent_fee) > 0 && tr('urgent visit {sum}', { sum: `+${usdShort(Number(b.urgent_fee))}` })].filter(Boolean).join(', ');
-  const feesOnly = !b.quote_id && !acc && fees !== '' && billed <= Math.round((Number(b.trip_fee) || 0) * 100) + Math.round((Number(b.urgent_fee) || 0) * 100);
+  const feesOnly = !b.quote_id && !acc && fees !== '' && (i.items as any[]).every((l) => l.kind === 'fee' || l.kind === 'discount')
+    && soFar.reduce((s: number, x: any) => s + Math.round(Number(x.total) * 100), 0) <= Math.round((Number(b.trip_fee) || 0) * 100) + Math.round((Number(b.urgent_fee) || 0) * 100);
   // A bill above the agreed price goes out only with a word why in its notes (the database refuses it without one, 0103).
   const sayWhy = mine && i.status === 'draft' && over != null && over > 0 && !String(i.notes ?? '').trim();
   // A sent invoice keeps the agreed price it was sent with: when a later quote changed it, both are shown.

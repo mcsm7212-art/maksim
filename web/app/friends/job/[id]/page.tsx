@@ -123,7 +123,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
         </>}
         {!mine && agreed && ahead && <>
           <span className="mu sm">✓ {tr(area ? 'The job is in your calendar, and clients cannot book you for that time.' : 'The job is in your calendar, and clients cannot book you for that time. The address closes 3 days after the job.')}</span>
-          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt, was: v.status }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_${v.id}`} yes={tr('Yes, tell them')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt, was: v.status }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_off_${v.id}`} yes={tr('Yes, tell them')} className="btn ghost sm" />
         </>}
         {mine && asked && <>
           {soon ? <p className="note sm" role="status" style={{ margin: 0 }}>⏰ {tr(f?.phone ? 'The job starts in less than 2 hours, and {name} has not answered. Call them, or take the invite back and invite somebody else.'
@@ -133,7 +133,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
         </>}
         {mine && agreed && ahead && <>
           <span className="mu sm">✓ {tr(v.bookingId ? 'The client of this visit knows who comes with you.' : 'The job is in both calendars. Tell your client that a helper comes with you.')}</span>
-          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt, was: v.status }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_${v.id}`} yes={tr('Yes, call it off')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt, was: v.status }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_off_${v.id}`} yes={tr('Yes, call it off')} className="btn ghost sm" />
         </>}
         {mine && !asked && !agreed && ahead && staff && !v.closedWhy && <div className="chips"><Link className="btn sm" href={`/friends/invite?again=${v.id}`}>{tr('Invite somebody else')}</Link></div>}
         {!mine && v.status === 'cancelled' && !byMe && ahead && <span className="mu sm">{tr('This time is free in your calendar again.')}</span>}

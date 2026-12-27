@@ -11,8 +11,8 @@ export const byBack = () => opened() === 'back_forward';
 /** (Or it was loaded again: some browsers put words back then as well.) */
 export const reopened = () => byBack() || opened() === 'reload';
 
-/** What the page wrote into a text field, the way the field says it back: a line break is one sign in a box, and none in a line. */
-export const given = (x: Text) => (x instanceof HTMLTextAreaElement ? x.defaultValue.replace(/\r\n?/g, '\n') : x.defaultValue.replace(/[\r\n]/g, ''));
+/** What the page wrote into a text field, the way the field says it back: a line break is one sign in a box, and none in a line; a colour is in small letters. */
+export const given = (x: Text) => (x instanceof HTMLTextAreaElement ? x.defaultValue.replace(/\r\n?/g, '\n') : x.type === 'color' ? x.defaultValue.toLowerCase() : x.defaultValue.replace(/[\r\n]/g, ''));
 const choice = (x: HTMLSelectElement) => { const all = [...x.options], n = all.findIndex((o) => o.defaultSelected); return n >= 0 ? n : all.findIndex((o) => !o.disabled); };
 /** Does a field say something else than the page wrote into it? (Of a group of buttons: the one that is chosen instead.) */
 export const moved = (x: Field): boolean => (x instanceof HTMLSelectElement ? !x.multiple && x.selectedIndex !== choice(x)

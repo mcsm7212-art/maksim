@@ -41,6 +41,14 @@ export function ownFit(typed: string, own: OwnWords): string | null | undefined 
     .sort((a, b) => all.filter((x) => among(x, b.w)).length - all.filter((x) => among(x, a.w)).length);
   return jobs[0]?.name ?? (tell.some((x) => among(x, trade.filter((t) => !ANY.test(t)))) ? null : undefined);
 }
+/** Where the work is: "repair plaster wall" asks for the plaster. */
+const PLACE = /^(walls?|ceilings?|rooms?|kitchens?|bath\w*|garages?|basements?|стен\p{L}*|потол\p{L}*|комнат\p{L}*|кухн\p{L}*|ванн\p{L}*|гараж\p{L}*|pared(es)?|cuartos?|cocinas?|banos?|garajes?)$/u;
+/** The words name this trade and nothing else ("plaster repair" for a plasterer): none of them can have meant another thing ("floor lamp" does, for a
+ *  flooring pro). */
+export function justTrade(typed: string, trade: string | null): boolean {
+  const own = words(trade ?? '').filter((w) => !ANY.test(w)), tell = words(typed).filter((w) => !ANY.test(w) && !PLACE.test(w));
+  return tell.length > 0 && tell.every((w) => among(w, own));
+}
 /** Whether a job of the site's list is one the pro does by their own words: an own job of the same name ("Gutter cleaning"), or
  *  the trade it belongs to ("Roof repair" for a roofer). The answer as above. */
 export function ownDoes(job: string, own: OwnWords): string | null | undefined {

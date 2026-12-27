@@ -22,11 +22,12 @@ export function keptSent(place: string): SentCode | null {
 /** The box "I agree" beside the field of the code, as it stands now. It was ticked when the code was asked for; a page that is loaded again while the
  *  person reads their mail shows it as they left it, and never ticks it for them. */
 export function keepTick(place: string, on: boolean) { const x = keptSent(place); if (x && Boolean(x.off) === on) keepSent({ ...x, off: !on }); }
-/** A code went out and no answer came: the site may have taken it, and a code works once. It is known again after the page was loaded anew, by a check
- *  number of two digits, from which nobody can read the code. */
-const check = (code: string) => Number(code) % 97;
-export function keepCut(place: string, code: string) { const x = keptSent(place); if (x) keepSent({ ...x, cut: check(code) }); }
-export const wasCut = (place: string, code: string) => keptSent(place)?.cut === check(code);
+/** A code goes out now. Until its answer comes the site may have taken it, and a code works once: the page may be loaded again in that very moment, or the line may
+ *  break off. It is known again then (`again`), by a check number of two digits, from which nobody can read the code. `undo`: the answer was a no. */
+export function keepCut(place: string, code: string): { again: boolean; undo: () => void } {
+  const x = keptSent(place), was = x?.cut, n = Number(code) % 97; if (x) keepSent({ ...x, cut: n });
+  return { again: was === n, undo: () => { const y = keptSent(place); if (y?.cut === n) keepSent({ ...y, cut: was }); } };
+}
 /** The server did not send a new code because the last one went out a moment ago ("… only request this after 43 seconds"): when it
  *  did, else null. That code works, so its field is shown, as after a send. */
 export function sentJustNow(message: string): number | null {

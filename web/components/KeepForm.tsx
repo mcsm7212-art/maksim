@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { unsent } from '@/lib/drafts';
+import { onCameIn, unsent } from '@/lib/drafts';
 import { byBack, EARLY, given, isPick, type Field } from '@/lib/fields';
-import { bases, drop, firstOf, forgetKept, forgetPress, keyOf, mine, PRESSED_BEFORE } from '@/lib/kept-words';
+import { bases, drop, dropWords, firstOf, forgetKept, forgetPress, inTab, keepTab, keyOf, mine, ours, PRESSED_BEFORE } from '@/lib/kept-words';
 import { useT } from './I18n';
 
 export { forgetKept } from '@/lib/kept-words';
@@ -13,7 +13,8 @@ const nameOf = (x: Field) => (x.type === 'checkbox' ? `${x.name}=${x.value}` : x
 
 /** Keeps what is typed and picked in the form around it (a review, a report, an answer: words, stars, lists) in this browser until it is
  *  sent: a look at the chat, a reload or another language lost all of it. Forgotten on sign-out like every draft (lib/drafts); the form
- *  forgets it when it was sent (forgetKept). A press whose answer never came is told about here (lib/kept-words). For the long profile forms: FormDraft. `say`: a form of settings, where words that come back
+ *  forgets it when it was sent (forgetKept). A press whose answer never came is told about here (lib/kept-words). The words of a form with photos stay with
+ *  the photos of this tab: another tab with the same form does not change them. For the long profile forms: FormDraft. `say`: a form of settings, where words that come back
  *  could be taken for saved ones: a line says that they are not, and its fold stays as it is. */
 export default function KeepForm({ id, say }: { id: string; say?: boolean }) {
   const at = useRef<HTMLSpanElement>(null); const t = useT(); const [back, setBack] = useState(false), [before, setBefore] = useState(false);
@@ -23,7 +24,7 @@ export default function KeepForm({ id, say }: { id: string; say?: boolean }) {
   useEffect(() => {
     const f = at.current?.closest('form'); if (!f) return; const key = keyOf(id);
     // (the same form is about another visit now: the words go along, and the form of before does not show them again after they were sent)
-    if (was.current && was.current !== key) drop(was.current); was.current = key;
+    if (was.current && was.current !== id) dropWords(was.current); was.current = id;
     const from = () => { hand.current.clear(); first.current = new Map(fields(f).map((x) => [x, x.value])); };
     if (!first.current.size) from();
     // Sent (forgetKept). By the press of an earlier page of this form, whose answer comes only now: the words that came back here are those that went out, and
@@ -37,7 +38,8 @@ export default function KeepForm({ id, say }: { id: string; say?: boolean }) {
       if (!(x instanceof HTMLSelectElement)) return x.value !== given(x) || other(x);
       const page = [...x.options].findIndex((o) => o.defaultSelected); return page >= 0 ? x.selectedIndex !== page : other(x) || (!first.current.has(x) && x.selectedIndex > 0);
     };
-    let kept: Record<string, string> = {}; try { const raw = unsent.getItem(key); if (raw) mine.set(key, raw); kept = (JSON.parse(raw ?? '{}') as Record<string, string> | null) ?? {}; } catch { /* none */ }
+    const withPics = Boolean(f.querySelector('input[type=file]')), tab = withPics ? inTab(id) : null;
+    let kept: Record<string, string> = {}; try { const raw = unsent.getItem(key); if (raw && ours(raw, tab)) mine.set(key, raw); kept = tab?.w ?? (JSON.parse(raw ?? '{}') as Record<string, string> | null) ?? {}; } catch { /* none */ }
     const said = () => Object.fromEntries(fields(f).filter(changed).map((x) => [nameOf(x), valueOf(x)])), early = said(); // (typed before the page's script was there, or put back by the browser)
     const show = (x: Field) => { if (!say) for (let d = x.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true; }; // its fold is open: the words are there to see
     fields(f).filter(changed).forEach(show);
@@ -53,13 +55,15 @@ export default function KeepForm({ id, say }: { id: string; say?: boolean }) {
     const write = (now: Record<string, string>) => { const text = JSON.stringify(now); try {
       if (text === mine.get(key) && unsent.getItem(key) !== null) return; // nothing new here (a press on the button takes the focus from the field, which says "changed"): another tab may have written since
       unsent.setItem(key, text); mine.set(key, text); } catch { /* storage off */ } };
-    const save = () => { const now = said(); if (Object.keys(now).length) write(now); else drop(key); };
+    const save = () => { const now = said(); if (Object.keys(now).length) write(now); else drop(key); if (withPics) keepTab(id, now); };
     if (Object.keys(early).length && byBack()) setBack(true);
     if (Object.keys(early).length) write({ ...kept, ...early }); // kept from now on, not from the next letter on (a star that is put back just now is not seen in the form yet)
     // (`EARLY`: not typed now. The browser has put it back after "Back", or it was typed before the page's script was there: components/EarlyWords)
     const touched = (e: Event) => { const x = e.target as Field; if ((e as CustomEvent).detail !== EARLY) typed = true; else { show(x); if (byBack()) setBack(true); } hand.current.add(x); save(); }, went = () => { pressed = true; setBefore(false); };
+    // (what came back now is told to the fields one after another, and what the form says stands in it only then)
+    const soon = withPics ? setTimeout(() => keepTab(id, said()), 0) : undefined, off = withPics ? onCameIn(() => keepTab(id, said())) : undefined;
     f.addEventListener('input', touched); f.addEventListener('change', touched); f.addEventListener('submit', went);
-    return () => { f.removeEventListener('input', touched); f.removeEventListener('change', touched); f.removeEventListener('submit', went); if (bases.get(key) === sent) bases.delete(key); };
+    return () => { clearTimeout(soon); off?.(); f.removeEventListener('input', touched); f.removeEventListener('change', touched); f.removeEventListener('submit', went); if (bases.get(key) === sent) bases.delete(key); };
   }, [id, say]);
   const over = () => { at.current?.closest('form')?.reset(); forgetPress(id); forgetKept(id); };
   return <><span ref={at} hidden />

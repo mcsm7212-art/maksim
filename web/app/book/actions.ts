@@ -64,13 +64,17 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   // The page then says what the form says now and that one does not hold (lib/book-later). One that was called off since does not stand in the way of a new
   // request, but the client decides on that one: the form says so and takes a new key (nothing goes out a second time by itself).
   const key = FORM_KEY.test(get('key')) ? get('key') : null;
-  const save = async (row: Record<string, unknown>): Promise<{ id: string; no?: undefined } | { id?: undefined; no: NonNullable<BookState> }> => {
-    const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos, ...row, ...(key ? { submit_key: key } : {}) }).select('id').single();
+  /** `team`: the checked company the pro takes jobs for, as it was compared with the form just now ('' for none). The database looks again while it writes
+   *  (booking_before_insert, 0109): one that the pro has joined or left in that very moment is said, and nothing is sent. */
+  const save = async (row: Record<string, unknown>, team?: string): Promise<{ id: string; no?: undefined } | { id?: undefined; no: NonNullable<BookState> }> => {
+    const put = sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos, ...row, ...(key ? { submit_key: key } : {}) }).select('id').single();
+    const { data, error } = await (team === undefined ? put : put.setHeader('x-nf-office', team || 'none'));
     if (data) return { id: data.id };
     const first = await made(); if (first) return { no: first };
     if (first === undefined || !refused(error.code)) return { no: { error: LOST } };
     // "That time was just taken" by the client's own visit (another tab, or a send whose answer never came): that one is named.
     const there = row.pro_id && t && TAKEN.test(error.message) ? await mineThen(String(row.pro_id)) : null; if (there) return { no: { yours: there } };
+    const now = /^office changed: (.*)$/.exec(error.message); if (now) { revalidatePath('/book'); return { no: { office: now[1] } }; }
     return { no: { error: nice(error.message, Boolean(row.company_id)), ...(error.message.includes('service off') ? { gone: true as const } : {}) } };
   };
   /** The client's own visit with this pro that stands over the chosen hour. */
@@ -157,7 +161,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     const again = await twice('pro_id', pro.id), there = again ? await mineThen(pro.id) : null;
     if (there) return instead({ yours: there }); // (at that very hour: "if you want one more visit" would ask for a time that is taken)
     if (moved || rise.length || again) return instead({ ...(moved ? { office: team?.name ?? '' } : {}), ...(rise.length ? { dearer: rise } : {}), ...(again ? { twice: again } : {}) });
-    const { id, no } = await save({ own_job: own?.name ?? null, pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) });
+    const { id, no } = await save({ own_job: own?.name ?? null, pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) }, team?.id ?? '');
     // the calendar of the page is read again, so a time somebody took meanwhile is no longer offered (not while the database is
     // silent: the page would not come, and the form would go with it)
     if (no) { if (no.error !== LOST) revalidatePath('/book'); return no; }

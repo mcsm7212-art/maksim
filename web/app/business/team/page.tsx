@@ -12,6 +12,7 @@ import { getMe } from '@/lib/auth';
 import { TRADE_KEYS, TRADES, usd, type Trade } from '@/lib/catalog';
 import { TEAM_WAITS } from '@/lib/invites';
 import { BARS_COLS, dayNo, pauseOf, pauseWords, standsFrom, techBars } from '@/lib/office';
+import { openOffers } from '@/lib/quote-views';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
@@ -51,7 +52,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
   const now = Date.now(); const np = pacificParts(new Date());
   const dayA = atPacific(np.y, np.m, np.d, 0), dayB = atPacific(np.y, np.m, np.d + 1, 0);
   // (read strictly, lib/read.ts: a team never looks empty because the database did not answer)
-  const [team, invites, staff, waiting, dayRows, priv, came, firm] = await Promise.all([
+  const [team, invites, staff, waiting, dayRows, priv, came, firm, offers] = await Promise.all([
     sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area, public_phone, ' + BARS_COLS).eq('company_id', co.id).order('display_name').then((r) => read<any[] | null>(r)),
     // unused links, the expired ones of the last 30 days too (marked, with a new link a tap away)
     sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at, created_by').eq('company_id', co.id).is('used_by', null)
@@ -64,6 +65,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
     // (a manager may have given no name: the owner knows them by the email the invite was for)
     owner ? sb.from('company_invites').select('used_by, email').eq('company_id', co.id).eq('role', 'manager').not('used_by', 'is', null).then(read) : [],
     sb.from('companies').select('trade').eq('id', co.id).maybeSingle().then((r) => read<{ trade: string } | null>(r)),
+    me.pro && teamOk ? openOffers(sb, me.id) : 0, // (the owner's or manager's own: they close when they begin to take visits for the company, or take none any more)
   ]);
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1); // (words of an invite with no name before them)
   const day = ((dayRows ?? []) as any[]).filter((b) => dayNo(b, np.y, np.m, np.d) > 0);
@@ -78,8 +80,8 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
       <summary className="linkbtn xs">{tr('Remove from team…')}</summary>
       <Press action={removeMember}>
         <input type="hidden" name="company" value={co.id} /><input type="hidden" name="member" value={id} /><input type="hidden" name="role" value={roleOf.get(id) ?? ''} />
-        <p className="xs mu">{tr(visits && (roleOf.get(id) ?? 'technician') === 'technician' ? 'Company jobs close to them right away; their chat with the office stays open. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
-          : visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
+        <p className="xs mu">{tr(visits && (roleOf.get(id) ?? 'technician') === 'technician' ? 'Company jobs close to them right away; their chat with the office stays open. Their visits that are not under way come back to Open jobs to reassign, their open quotes for the company close, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
+          : visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, their open quotes for the company close, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
           : 'The office closes to them right away: jobs, schedule, office chats. Their own account stays.')}</p>
         <button className="btn ghost sm">{tr('Remove from team')}</button>
       </Press>
@@ -135,7 +137,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
               <summary className="linkbtn xs">{tr('I no longer take visits…')}</summary>
               <Press action={joinOwnTeam}>
                 <input type="hidden" name="company" value={co.id} /><input type="hidden" name="into" value="no" />
-                <p className="xs mu">{tr('Your pro page leaves the company: the office cannot give you visits any more, and the company page no longer names you. Your place in the office, your reviews and your job count stay.')}</p>
+                <p className="xs mu">{tr('Your pro page leaves the company: the office cannot give you visits any more, and the company page no longer names you. Your place in the office, your reviews and your job count stay.')}{offers > 0 && <> {tr('Your open quotes will close: {n}. The clients are told, and you can send them new ones after that.', { n: offers })}</>}</p>
                 <button className="btn ghost sm">{tr('I no longer take visits')}</button>
               </Press>
             </details>}</span>
@@ -148,7 +150,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
             : !teamOk ? <p className="sm">{tr(TEAM_WAITS)}</p>
             : <div style={{ marginTop: 10 }}><Press action={joinOwnTeam} className="list">
               <input type="hidden" name="company" value={co.id} /><input type="hidden" name="into" value="yes" />
-              <p className="sm" style={{ margin: 0 }}>{tr('Your pro page joins the company: the office can give you visits, the company page names you, and new visits that clients book with you belong to the company. Your place in the office, your reviews and your job count stay.')}</p>
+              <p className="sm" style={{ margin: 0 }}>{tr('Your pro page joins the company: the office can give you visits, the company page names you, and new visits that clients book with you belong to the company. Your place in the office, your reviews and your job count stay.')}{offers > 0 && <> {tr('Your open quotes will close: {n}. The clients are told, and you can send them new ones after that.', { n: offers })}</>}</p>
               <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('I also take visits')}</button>
             </Press></div>}
         </details>}

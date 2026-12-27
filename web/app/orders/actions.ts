@@ -19,7 +19,7 @@ import { chatError, quoteError } from '@/lib/quote-say';
 import { getLang, getT } from '@/lib/i18n';
 import { failed, LOST, LOST_PRESS, pressedAgain, refused, silent, standing, WENT_FIRST } from '@/lib/lost';
 import { SIGNED_OUT } from '@/lib/signed-out';
-import { PRO_STOPPED } from '@/lib/stopped';
+import { PRO_STOPPED, QUOTE_CLOSED } from '@/lib/stopped';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
@@ -122,11 +122,11 @@ async function quoteStep(f: FormData, fn: 'accept_quote' | 'decline_quote' | 'wi
   if (!(await getMe())) return { error: SIGNED_OUT };
   const conv = str(f, 'conv'), q_id = str(f, 'id'), sb = await supabaseServer();
   const { data, error } = await sb.rpc(fn, { q_id, ...args });
-  const { data: now, error: silent } = error?.message.includes('no longer open') ? await sb.from('quotes').select('status, booking_id').eq('id', q_id).maybeSingle() : { data: null, error: null };
+  const { data: now, error: silent } = error?.message.includes('no longer open') ? await sb.from('quotes').select('status, booking_id, closed_why').eq('id', q_id).maybeSingle() : { data: null, error: null };
   if ([error, silent].some((e) => e && !refused(e.code))) return { error: LOST_PRESS };
   revalidatePath(`/messages/${conv}`); revalidatePath(backTo(f, conv).split('?')[0]);
-  // (the stop of a pro's page closes the quotes for new jobs at once: whoever accepts one from an older page hears the reason)
-  if (error && now?.status !== to) return { error: fn === 'accept_quote' && now?.status === 'closed' && !now.booking_id ? PRO_STOPPED : nice(error.message) };
+  // (a stopped page, or a pro who joins or leaves a company, closes the quotes for new jobs at once: whoever accepts one from an older page hears the reason)
+  if (error && now?.status !== to) return { error: (fn === 'accept_quote' && now?.status === 'closed' && !now.booking_id && QUOTE_CLOSED[now.closed_why ?? 'stopped']) || nice(error.message) };
   return { job: fn === 'accept_quote' ? data ?? now?.booking_id : undefined };
 }
 /** The agreed price of a job, or a new job: its order opens. */

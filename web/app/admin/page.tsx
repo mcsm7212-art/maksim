@@ -1,4 +1,5 @@
 import { Again, openReports, Removed, removedThings, Reports } from '@/components/AdminReports';
+import type { CslbAuto } from '@/components/CslbMark';
 import CslbUpload from '@/components/CslbUpload';
 import MoreLink from '@/components/MoreLink';
 import { getLang, getT, titled } from '@/lib/i18n';
@@ -49,7 +50,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     waitRows('review-reports', `id, reason, details, created_at, reporter:profiles(full_name), review:reviews(id, body, ${STARS}, author_name, client_id, created_at, updated_once, pro:pros(display_name, slug))`, sp['review-reports']),
     waitRows('patterns', `id, client_id, author_name, body, ${STARS}, weight, weight_reason, created_at, updated_once, pro:pros(display_name, slug)`, sp.patterns),
     waitRows('pros', `${PRO_COLS}, ${REFUSAL}`, sp.pros), waitRows('companies', `${CO_COLS}, ${REFUSAL}`, sp.companies),
-    waitRows('licenses', 'id, slug, display_name, trade, custom_trade, license_no, license_auto, company_id', sp.licenses), lapsedRows(),
+    waitRows('licenses', 'id, slug, display_name, trade, custom_trade, license_no, company_id', sp.licenses), lapsedRows(),
     waitRows('links', 'id, slug, display_name, trade, custom_trade, area, ext_links', sp.links),
     removedThings('all', sp.removed), journalLines(tr, sp.journal),
     sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false).then(counted),
@@ -65,12 +66,15 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   // What the cards need beside their own rows: the chats of the problems, the people they are about, the visits a stop would close.
   const authors = [...new Set(flagged.list.map((r) => r.client_id as string))]; const other = (p: any) => (p.reporter_id === p.booking?.client_id ? p.booking?.pro_id : p.booking?.client_id) as string | null;
   const own = [...licenses.list, ...lapsed.list.filter((x) => x.kind === 'pro')].map((x) => x.id as string); // (the cards about a pro's own number)
+  // What the official list says of a number is asked anew for every card: the answer kept with a pro is one of the day the number was sent, and since then the
+  // list may have taken the license out, or put it in.
+  const numbers = [...cos.list, ...pros.list, ...licenses.list, ...refused.list.map((r) => r.pro ?? r.company)].filter((x) => x?.license_no) as { id: string; license_no: string; trade: string }[];
   const [chats, folk, office, visits, autos, history, covered, needs, twins] = await Promise.all([
     Promise.all(problems.list.map(async (p) => { const { data, error } = await sb.rpc('admin_problem_chat', { p_id: p.id }); return error ? null : ((data ?? []) as any[]).reverse(); })),
     people([...problems.list.map(other), ...reports.list.map((r) => r.review?.client_id)]),
     offices([...problems.list.map((p) => (p.reporter_id === p.booking?.client_id ? p.booking?.company_id : null)), ...lapsed.list.filter((x) => x.kind === 'company').map((x) => x.id)]),
     openVisits([...pros.list.map((p) => p.id), ...refused.list.map((r) => r.pro?.id).filter(Boolean)], [...cos.list.map((c) => c.id), ...lapsed.list.filter((x) => x.kind === 'company').map((x) => x.id)]),
-    Promise.all(cos.list.map(async (c) => [c.id, c.license_no ? read(await sb.rpc('cslb_check', { num: c.license_no, trd: c.trade })) : null] as const)).then((x) => new Map(x)),
+    Promise.all(numbers.map(async (x) => [x.id, read<CslbAuto>(await sb.rpc('cslb_check', { num: x.license_no, trd: x.trade }))] as const)).then((x) => new Map(x)),
     authors.length ? sb.from('reviews').select(`client_id, ${STARS}, pro:pros(display_name)`).in('client_id', authors).then((r) => (read(r) ?? []) as any[]) : ([] as any[]),
     coveredBy(own), licenseNeeds(own),
     twinsOf([...[...pros.list, ...refused.list.map((r) => r.pro), ...licenses.list].filter(Boolean).map((p) => ({ kind: 'pro' as const, id: p.id, no: p.license_no, company: p.company_id })),
@@ -82,10 +86,10 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     again: { ...again, rows: <Again list={again.list} tr={tr} lang={lang} /> },
     'review-reports': { ...reports, rows: reports.list.map((r) => <ReviewReport key={r.id} r={r} author={folk.get(r.review?.client_id)} tr={tr} lang={lang} />) },
     patterns: { ...flagged, rows: flagged.list.map((r) => <Flagged key={r.id} r={r} history={history.filter((h) => h.client_id === r.client_id)} tr={tr} lang={lang} />) },
-    pros: { ...pros, rows: pros.list.map((p) => <ProCheck key={p.id} p={p} r={p.refusal} at="pros" visits={visits.get(p.id)} twins={twins.get(p.id)} tr={tr} lang={lang} />) },
+    pros: { ...pros, rows: pros.list.map((p) => <ProCheck key={p.id} p={p} r={p.refusal} at="pros" auto={autos.get(p.id)} visits={visits.get(p.id)} twins={twins.get(p.id)} tr={tr} lang={lang} />) },
     companies: { ...cos, rows: cos.list.map((c) => <CompanyCheck key={c.id} c={c} r={c.refusal} at="companies" auto={autos.get(c.id)} visits={visits.get(c.id)} twins={twins.get(c.id)} tr={tr} lang={lang} />) },
-    refused: { ...refused, rows: refused.list.map((r) => (r.pro ? <ProCheck key={r.id} p={r.pro} r={r} at="refused" visits={visits.get(r.pro.id)} twins={twins.get(r.pro.id)} tr={tr} lang={lang} /> : <CompanyCheck key={r.id} c={r.company} r={r} at="refused" twins={twins.get(r.company.id)} tr={tr} lang={lang} />)) },
-    licenses: { ...licenses, rows: licenses.list.map((p) => <LicenseCheck key={p.id} p={p} covered={covered.get(p.id)} needs={needs.get(p.id)} twins={twins.get(p.id)} tr={tr} />) },
+    refused: { ...refused, rows: refused.list.map((r) => (r.pro ? <ProCheck key={r.id} p={r.pro} r={r} at="refused" auto={autos.get(r.pro.id)} visits={visits.get(r.pro.id)} twins={twins.get(r.pro.id)} tr={tr} lang={lang} /> : <CompanyCheck key={r.id} c={r.company} r={r} at="refused" auto={autos.get(r.company.id)} twins={twins.get(r.company.id)} tr={tr} lang={lang} />)) },
+    licenses: { ...licenses, rows: licenses.list.map((p) => <LicenseCheck key={p.id} p={p} auto={autos.get(p.id)} covered={covered.get(p.id)} needs={needs.get(p.id)} twins={twins.get(p.id)} tr={tr} />) },
     lapsed: { ...lapsed, rows: lapsed.list.map((x) => <LicenseEnded key={x.id} x={x} who={x.kind === 'company' ? office.get(x.id)?.id : x.id} visits={visits.get(x.id)} covered={covered.get(x.id)} needs={needs.get(x.id)} tr={tr} />) },
     links: { ...links, rows: links.list.map((p) => <LinksCheck key={p.id} p={p} tr={tr} />) },
   };

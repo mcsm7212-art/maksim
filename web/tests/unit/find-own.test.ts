@@ -1,7 +1,7 @@
 // A pro with a trade of their own (roofing, chimneys, water softeners …): which words mean them (lib/find-own.ts), and which job of
 // the site's list the name of the trade means (lib/trade-job.ts).
 // Run from web/: npx tsx --conditions=react-server tests/unit/find-own.test.ts
-import { ownDoes, ownFit } from '../../lib/find-own';
+import { justTrade, ownDoes, ownFit } from '../../lib/find-own';
 import { tradeJob } from '../../lib/trade-job';
 const mia = { trade: 'Roofing', jobs: ['Shingle repair', 'Gutter cleaning'] }, owen = { trade: 'Chimney sweep', jobs: ['Chimney cleaning', 'Cap replacement', 'Damper repair'] }, max = { trade: null, jobs: ['Water softener service'] }, cleo = { trade: 'House cleaning', jobs: [] }, hv = { trade: 'HVAC', jobs: ['AC tune-up'] }, win = { trade: 'Window cleaning', jobs: [] };
 const lou = { trade: 'Locksmith', jobs: [] }, dry = { trade: 'Drywall', jobs: [] }, carl = { trade: 'Carpenter', jobs: [] }, sol = { trade: 'Solar', jobs: [] };
@@ -19,6 +19,9 @@ const j: [string | null, string | null][] = [['Locksmith', 'door-lock-and-hardwa
   ['Stucco', 'siding-repair'], ['Skylights', 'roof-repair'], ['Earthquake retrofit', 'foundation-repair'], ['Paver', 'concrete-patio-or-driveway'], ['Roofing', 'roof-repair'],
   ['Pest control', null], ['Garage doors', null], ['Solar', null], ['Landscaping', null], ['House cleaning', null], ['Handyman', null], ['Plumber', null], ['HVAC', null], ['', null], [null, null]];
 for (const [q, want] of j) { const got = tradeJob(q); if (got !== want) { bad++; console.log('BAD job of', q, 'got', got, 'want', want); } }
-const all = t.length + d.length + j.length;
+// The words name the trade and nothing else: "plaster repair" is a plasterer's work, a "floor lamp" none for a flooring pro.
+const only: [string, string, boolean][] = [['plaster repair', 'Plastering', true], ['plaster wall repair', 'Plastering', true], ['repair plaster wall', 'Plastering', true], ['штукатурка стен', 'Plastering', true], ['roof repair', 'Roofing', true], ['floor lamp', 'Flooring', false], ['ventilador de techo', 'Roofing', false], ['ceiling fan', 'Roofing', false], ['repair', 'Roofing', false], ['garden light', 'Landscaping', false]];
+for (const [q, trade, want] of only) if (justTrade(q, trade) !== want) { bad++; console.log('BAD only', q, trade, 'want', want); }
+const all = t.length + d.length + j.length + only.length;
 console.log(`${all - bad} of ${all} right`);
 process.exit(bad ? 1 : 0);

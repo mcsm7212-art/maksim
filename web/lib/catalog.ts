@@ -1,5 +1,6 @@
 // Service catalog, shared by the server and the browser. Source: data/services.json (copied by scripts/sync-catalog.mjs).
 // Finding a job by words: lib/find-jobs.ts (not here: a page that needs only a name or a price stays light).
+import { usdShort } from './money';
 import raw from './services.json';
 import esRaw from './services-es.json';
 
@@ -57,7 +58,8 @@ export const TRADE_KEYS: Trade[] = ['plumbing', 'electrical', 'handyman', 'const
 export const tradeLabel = (p: { trade: Trade; customTrade?: string | null }) => (p.trade === 'other' && p.customTrade ? p.customTrade : TRADES[p.trade]?.name ?? '');
 
 export const roundPrice = (n: number) => (n < 200 ? Math.round(n / 5) * 5 : n < 2000 ? Math.round(n / 10) * 10 : Math.round(n / 50) * 50);
-export const usd = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
+/** A price on a card or a page: whole dollars, with cents only when it has some. */
+export const usd = usdShort;
 export const marketMid = (s: Service) => (s.lo + s.hi) / 2;
 /** What a price is for when it is not for the whole job: "$85 per hour" (words to translate), else null. */
 export const priceUnit = (s?: Service): string | null => (!s || s.unit === 'job' ? null : s.unit === 'visit' ? 'per visit' : s.unit === 'per device' ? 'each' : s.unit);

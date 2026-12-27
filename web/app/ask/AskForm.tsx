@@ -54,8 +54,9 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', chose
   const after = useRef<(() => void) | null>(null); // where the page goes once the list has changed
   useEffect(() => { const f = after.current; after.current = null; f?.(); }, [fold, upTo]);
   const toBox = (slug?: string) => { after.current = () => (ref.current ? boxes(ref.current) : []).find((x) => x.value === slug)?.focus({ preventScroll: true }); };
+  const list = useRef(picked); list.current = picked; // (the newest at once: several ticks may come back one right after the other, also one that stands there already)
   const pick = (slug: string, on: boolean) => {
-    const now = on ? [...picked, slug] : picked.filter((x) => x !== slug); setPicked(now); if (!on) return;
+    if (list.current.includes(slug) === on) return; const now = on ? [...list.current, slug] : list.current.filter((x) => x !== slug); list.current = now; setPicked(now); if (!on) return;
     if (!stay.includes(slug)) setStay([...stay, slug]); if (full(now) && !fold) { setFold(now); after.current = () => who.current?.scrollIntoView({ block: 'start' }); }
   };
   const names = picked.flatMap((s) => people.find((p) => p.slug === s)?.name ?? []);
@@ -115,7 +116,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', chose
     const all = boxes(f); const old = !chosen.length || d._pros === chosen.join() ? kept.current[trade] : null;
     const now = (Array.isArray(old) ? old : all.filter((x) => x.checked).map((x) => x.value)).filter((s) => people.some((x) => x.slug === s)).slice(0, 3);
     for (const x of all) x.checked = now.includes(x.value);
-    setPicked(now); setStay([...new Set([...chosen, ...now])]); setFold(full(now)); setWords(text);
+    list.current = now; setPicked(now); setStay([...new Set([...chosen, ...now])]); setFold(full(now)); setWords(text);
     if (!mine) { try { sessionStorage.removeItem(PICS); } catch { /* storage off */ } setOther(1); } // photos of another request: the picker begins anew
     if (field(f, 'city')!.value !== base.city || field(f, 'zip')!.value !== base.zip) look();
     setReady(true);

@@ -1,4 +1,4 @@
-import { reopened } from './fields';
+import { byBack, reopened } from './fields';
 import { fingerprint } from './fingerprint';
 import { signedInUid } from './today-offline';
 
@@ -15,7 +15,10 @@ const TAB_KEY = /^nf_(book_|say_|code$|photo$)/;
 export const bookKey = (who: { pro?: string; company?: string }, estimate: boolean, from = '') => `nf_book_${who.pro ?? `co_${who.company ?? ''}`}${estimate ? '_e' : ''}${from ? `_${from}` : ''}`;
 export const picsKey = (draft: string) => `${draft}_pics`;
 /** Where the photos stay that were picked in a form which keeps its words under this name (components/KeepForm): in this tab, until it is sent. */
-export const formPics = (id: string) => picsKey(`nf_book_form_${id}`);
+export const formPics = (id: string) => picsKey(formWords(id));
+/** …and the words of a form with photos once more, beside them. The words of a form belong to the whole browser: another tab with the same form writes over them, and
+ *  after a reload its words, with the pro chosen there, stood beside the photos of this one. */
+export const formWords = (id: string) => `nf_book_form_${id}`;
 /** What a booking request and an estimate request to the same pro have in common, the job, the words, the quick answers and the photos, as a short
  *  print. It stands in the draft of the booking (`_went`) once they went along into the estimate: the same ones do not go a second time, and what
  *  the client changes after that is new (components/CarryDraft, app/book/BookForm). '' when there is nothing of the kind. */
@@ -118,6 +121,15 @@ export function forgetDrafts() {
 const OUT = 'nf_out';
 /** Pages of somebody who has left lie in this tab's history. */
 const OLD = 'nf_old';
+/** By the name of an entry of this tab's history (components/RouteMemory): the last time of `OUT` that its page knew of when it was left. */
+const GENS = 'nf_gens', gens = (): Record<string, string> => { try { return (JSON.parse(sessionStorage.getItem(GENS) ?? '{}') as Record<string, string> | null) ?? {}; } catch { return {}; } };
+const entry = () => (history.state as { nfk?: string } | null)?.nfk ?? '';
+/** The page is left now (components/DraftOwner). `out`: what it knew of. Before anybody has signed out here there is nothing to tell apart. */
+export function leaves(out: string) {
+  const k = entry(); if (!k || !out) return; const all = gens(); delete all[k]; all[k] = out;
+  for (const x of Object.keys(all).slice(0, -60)) delete all[x];
+  try { sessionStorage.setItem(GENS, JSON.stringify(all)); } catch { /* storage off */ }
+}
 export const lastOut = (): string => { try { return localStorage.getItem(OUT) ?? ''; } catch { return ''; } };
 const forgetTab = () => { try { for (const k of Object.keys(sessionStorage)) if (TAB_KEY.test(k)) sessionStorage.removeItem(k); } catch { /* storage off */ } };
 /** Somebody signed out in another tab of this browser, or another account came in there, since this tab looked last. What it keeps goes too, before
@@ -134,10 +146,10 @@ export const outMark = () => /(^|; )nf_left=/.test(document.cookie);
 export const dropOutMark = () => { document.cookie = 'nf_left=; Max-Age=0; path=/; SameSite=Lax'; };
 let old = false;
 /** Are the words in the fields of this page those of somebody who has left? "Back" opens a page of theirs anew, for whoever is here now, and the browser
- *  itself fills in what was typed there; so may a tab that was open while somebody signed out in another one. Asked before afterOut, and once yes, it
- *  stays so for this page. */
+ *  itself fills in what was typed there; so may a tab that was open while somebody signed out in another one. (A page that was left after that is one of
+ *  who is here now, and so is a page that is only loaded again.) Asked before afterOut, and once yes, it stays so for this page. */
 export function oldWords(): boolean {
   if (old) return true;
-  try { const x = lastOut(), was = sessionStorage.getItem(OUT); old = Boolean(x && was !== null && was !== x) || (reopened() && (sessionStorage.getItem(OLD) === '1' || outMark())); } catch { /* storage off */ }
+  try { const x = lastOut(), was = sessionStorage.getItem(OUT); old = Boolean(x && was !== null && was !== x) || (reopened() && outMark()) || (byBack() && sessionStorage.getItem(OLD) === '1' && gens()[entry()] !== x); } catch { /* storage off */ }
   return old;
 }

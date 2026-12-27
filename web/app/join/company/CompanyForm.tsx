@@ -45,7 +45,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
   // What this page last knew as saved (the hidden field `was`): what it opened with, then what a save sent, once it went through.
   const [known, setKnown] = useState(I?.known); const sent = useRef<CompanyKnown | null>(null);
   useEffect(() => { const k = sent.current; if (state?.saved && k) { sent.current = null; setKnown((c) => (c ? { ...c, ...k } : c)); } }, [state]);
-  const [accent, setAccent] = useState(I?.accent ?? '#2F7FE0');
+  const [accent, setAccent] = useState((I?.accent ?? '#2f7fe0').toLowerCase());
   const [base, setBase] = useState(I?.base ?? 'graphite');
   const [name, setName] = useState(I?.name ?? '');
   // Empty until the owner chooses it: only the team can change the trade later.

@@ -95,11 +95,14 @@ export async function GET(req: Request) {
   // what the other side reported about my orders (a report about behavior is read by the team alone), and how a cancelled order ended
   const [aboutMine, steps] = await Promise.all([
     all('problem_reports_about_my_orders', (a, b) => sb.from('problems').select(REPORT + ', booking:bookings!inner(client_id)').eq('booking.client_id', me.id).neq('reporter_id', me.id).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Page>),
-    all('orders', (a, b) => sb.from('booking_events').select('booking_id, type, payload, actor_role, created_at, booking:bookings!inner(client_id, status)').eq('booking.client_id', me.id).eq('booking.status', 'cancelled').in('type', ['status', 'expired']).order('created_at').order('id').range(a, b)),
+    all('orders', (a, b) => sb.from('booking_events').select('booking_id, type, payload, actor_role, actor_id, created_at, booking:bookings!inner(client_id, status)').eq('booking.client_id', me.id).eq('booking.status', 'cancelled').in('type', ['status', 'expired']).order('created_at').order('id').range(a, b)),
   ]);
-  const endOf = (o: { id: string; status: string }) => {
+  // (the role is written for the jobs of a company, 0088; else the person says it)
+  const endedBy = (e: any, pro: string | null) => (e.payload?.stopped ? 'NovaFides' : e.actor_role ? ({ client: 'you', technician: 'the pro', office: 'the office of the company' } as Record<string, string>)[e.actor_role] ?? 'NovaFides'
+    : e.actor_id === me.id ? 'you' : e.actor_id && e.actor_id === pro ? 'the pro' : 'NovaFides');
+  const endOf = (o: { id: string; status: string; pro_id: string | null }) => {
     if (o.status !== 'cancelled') return {}; const ev = steps.filter((e: any) => e.booking_id === o.id), c = cancelStep(ev as any[]) as any, how = orderEnd(o.status, ev as any[]);
-    return { ended_at: (c ?? (how === 'expired' ? ev.filter((e: any) => e.type === 'expired').pop() : null))?.created_at ?? null, ended_by: c ? ({ client: 'you', technician: 'the pro', office: 'the office of the company' } as Record<string, string>)[c.actor_role] ?? 'NovaFides' : how === 'expired' ? 'nobody: it was not confirmed in time' : null };
+    return { ended_at: (c ?? (how === 'expired' ? ev.filter((e: any) => e.type === 'expired').pop() : null))?.created_at ?? null, ended_by: c ? endedBy(c, o.pro_id) : how === 'expired' ? 'nobody: it was not confirmed in time' : null };
   };
   // the page of a company is its owner's; the company's jobs, bills and chats are the company's own
   const ownedIds = me.companies.filter((c) => c.role === 'owner').map((c) => c.id);
@@ -158,7 +161,7 @@ export async function GET(req: Request) {
   }
   // A request to a pro who set no price keeps the usual price of the area for the license rule (0090). Nobody named that
   // number, so it stands here as on the pages: no price, with a word why.
-  const orders = bookings.map(({ price_usual, price_whole, price_by, pro_id, quote_id, price_estimate, quote, photo, ...o }: any) => ({ job: jobName({ ...o, quote, photo }, 'en', '') || null, ...o, ...endOf(o), ...(price_usual && !quote_id && price_estimate != null
+  const orders = bookings.map(({ price_usual, price_whole, price_by, pro_id, quote_id, price_estimate, quote, photo, ...o }: any) => ({ job: jobName({ ...o, quote, photo }, 'en', '') || null, ...o, ...endOf({ ...o, pro_id }), ...(price_usual && !quote_id && price_estimate != null
     ? { price_estimate: null, price_note: 'The pro had set no price for this job.' }
     : { price_estimate, ...unitOf({ ...o, price_usual, price_whole, price_by, pro_id, quote_id, price_estimate, photo }, 'Shown when you asked: it was the price of another technician.'), quote_id }) }));
   // Reports about a chat: only the team keeps their words, the one who reported reads what was decided.

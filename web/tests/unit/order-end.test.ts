@@ -3,7 +3,7 @@
 //   npx tsx --conditions=react-server tests/unit/order-end.test.ts
 import assert from 'node:assert/strict';
 import { makeT, type Lang } from '../../lib/i18n-core';
-import { cancelStep, doneUntil, lately, orderEnd, orderPhrase, PRESSED } from '../../lib/orders';
+import { cancelStep, doneUntil, lately, orderEnd, orderPhrase, orderSteps, PRESSED } from '../../lib/orders';
 import { callBody, estimateBody, notesText, ownWords } from '../../lib/request-frame';
 import { firstShown, nameForms } from '../../lib/shown-name';
 import { SVC_QUESTIONS } from '../../lib/svc-questions';
@@ -43,6 +43,10 @@ is(ownWords(`${a1}\n${a2}`), { words: '', qa: `${a1}\n${a2}` }, 'only answers');
 is(ownWords(`${a1}\nbut it moved since`), { words: `${a1}\nbut it moved since`, qa: '' }, 'an answer in the middle of the words was typed by the client');
 is(ownWords(estimateBody({ svc: null, area: 'Oakland', words: 'x' })), { words: '', qa: '' }, 'a request with a frame is no form'); is(ownWords(callBody({ phone: '1', when: [], part: 'any time', problem: 'y' })), { words: '', qa: '' }, 'nor a call-back');
 is(notesText(ownWords(`The tap drips.\n${a1}`).qa, makeT('ru'), 'ru') !== a1, true, 'an answer reads in the reader’s language');
+
+// a finished order whose client closed the account waits for nobody's word
+is([true, false].map((gone) => { const x = orderSteps({ status: 'done', hours: null, client_name: gone ? 'Former client' : 'Ken T.' }, false); return [x.steps.length, x.at]; }), [[3, 3], [4, 3]], 'the steps end at "Work done"');
+is(orderSteps({ status: 'done', hours: null, client_name: 'Former client', client_confirmed_at: '2026-12-01' }, true).steps.length, 5, 'a confirmation that was given stays');
 
 // a first name, and the site's own words where a name would be
 const t = (l: Lang) => makeT(l);

@@ -50,6 +50,8 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
    *  until the pro says what becomes of them. `just`: the ones that were typed on in that tab a moment ago. */
   const [beside, setBeside] = useState<Held[]>([]); const [just, setJust] = useState('');
   const [typedQty, setTypedQty] = useState(false);
+  /** The lines that "bill only this" took the place of: they can be put back for as long as this form is open. */
+  const [aside, setAside] = useState<Row[] | null>(null);
   const [state, action, pending] = useActionState(careful(saveInvoice, saved), undefined); const [sends, setSends] = useState(false);
   // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
   // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
@@ -128,7 +130,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
     // Another invoice of this job, begun anew: another one than the tab makes that still has the first words (one save key is one bill). Not
     // after a press without an answer: that one may have made this form's bill, and what is typed now corrects it.
     if (another && !was.length) setKey0(newKey());
-    setRows(r); setRate(x); setNote(n); setPay(p); setDueIn(d); setSeen(seen0); setFromDraft(fromDraft0); setBack(false); undo.clear(); toLines();
+    setRows(r); setRate(x); setNote(n); setPay(p); setDueIn(d); setSeen(seen0); setFromDraft(fromDraft0); setBack(false); undo.clear(); setAside(null); toLines();
   };
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const add = (kind: InvLine['kind'], description = '') => setRows([...rows, { kind, description, qty: '1', price: '' }]);
@@ -218,7 +220,8 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
         {offer != null && latest == null && <span className="mu sm">{t('The client did not answer your quote of {sum}, so that price was not agreed. The lines here are from it.', { sum: usd(offer) })}</span>}
         {unpriced && latest == null && !shut && <span className="mu sm">{t('No price was agreed on NovaFides for this job. The client will read that beside the sum to pay, so describe the lines clearly.')}</span>}
         {unpriced && latest == null && feeRows.length > 0 && !another && <span className="sm">{t('When asking, the client saw: {fees}.', { fees: feeWords })}{fees.visit > 0 && <> {t('If they hired you, the visit fee goes toward the price of the work.')}</>}{' '}
-          <button type="button" className="btn ghost sm wrapbtn" onClick={() => { undo.clear(); setRows(feeRows); }}>{t('They did not hire me: bill only this')}</button></span>}
+          <button type="button" className="btn ghost sm wrapbtn" onClick={() => { if (JSON.stringify(rows) === JSON.stringify(feeRows)) return; undo.clear(); setAside(rows); setRows(feeRows); }}>{t('They did not hire me: bill only this')}</button></span>}
+        {aside && <UndoBar text={t('Your lines were taken off: only the fees from the request are on the bill now.')} onUndo={() => { setRows(aside); setAside(null); }} />}
         {rows.map((l, i) => (
           <Fragment key={i}>
           {/* "Line removed ↶ Undo" stands where the line was */}

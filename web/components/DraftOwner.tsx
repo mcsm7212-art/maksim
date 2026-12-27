@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { dropSent } from '@/lib/code-kept';
-import { afterOut, cameIn, dropOutMark, forgetDrafts, lastOut, LEFT, oldWords, outMark, pageFor, pageUid } from '@/lib/drafts';
+import { afterOut, cameIn, dropOutMark, forgetDrafts, lastOut, leaves, LEFT, oldWords, onCameIn, outMark, pageFor, pageUid } from '@/lib/drafts';
 import { asWritten, byBack } from '@/lib/fields';
 import { forgetToday, hasSignIn, signedInUid } from '@/lib/today-offline';
 /** Unsent texts belong to the account that wrote them: when another account signs in on this browser,
@@ -33,7 +33,10 @@ export default function DraftOwner({ uid }: { uid: string }) {
   // (The page of an account is covered: components/OtherAccount.)
   useEffect(() => {
     const back = (e: PageTransitionEvent) => { if (e.persisted && !pageUid() && lastOut() !== out.current) location.reload(); };
-    window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back);
+    // (what stands in the fields when a page is left belongs to who was here since the last "Sign out" it knew of; also somebody who signs in in the middle of it)
+    const left = () => leaves(out.current), off = onCameIn(() => { out.current = lastOut(); });
+    window.addEventListener('pageshow', back); window.addEventListener('pagehide', left);
+    return () => { off(); window.removeEventListener('pageshow', back); window.removeEventListener('pagehide', left); };
   }, []);
   return null;
 }

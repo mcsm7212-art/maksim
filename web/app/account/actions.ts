@@ -179,11 +179,11 @@ export async function addJobPart(_p: S, f: FormData): Promise<S> {
   type Part = ReturnType<typeof part>; const now = part(f), was = firstPress(f), same = (a: Part, b: Part) => (['brand', 'part_no', 'name', 'photo_url'] as const).every((k) => a[k] === b[k]);
   if (now.name.length < 2) return { error: 'Write what part it is, for example: shower cartridge.' };
   // The first press may have done its work: a part with this very photo stands there (a double tap, a retry), or, pressed once more because no
-  // answer came, one as it was sent then. (Two equal parts of one job without a photo are entered with an answer between them.)
+  // answer came, one as it was sent then: newer than all that stood there when the form of that press was drawn (`seen`), so an equal part entered before counts by itself.
   const photo = (x: Part) => Boolean(now.photo_url) && x.photo_url === now.photo_url, again = pressedAgain(f);
-  const { data, error: unread } = again || now.photo_url ? await sb.from('job_parts').select('brand, part_no, name, photo_url, created_at').eq('pro_id', me.id).eq('booking_id', booking).order('created_at', { ascending: false }).limit(200) : { data: [], error: null };
+  const { data, error: unread } = again || now.photo_url ? await sb.from('job_parts').select('id, brand, part_no, name, photo_url, created_at').eq('pro_id', me.id).eq('booking_id', booking).order('created_at', { ascending: false }).limit(200) : { data: [], error: null };
   if (unread) return { error: NOT_SAVED };
-  const near = (data ?? []).filter((x) => photo(x) || (again && Date.parse(x.created_at) >= firstAt(f)));
+  const seen = Number(s(was ?? f, 'seen')) || 0, near = (data ?? []).filter((x) => photo(x) || (again && Number(x.id) > seen && Date.parse(x.created_at) >= firstAt(f)));
   const done = near.some((x) => same(x, now)), first = !done && near.some((x) => photo(x) || (was && same(x, part(was))));
   const { error } = done || first ? { error: null } : await sb.from('job_parts').insert({ booking_id: booking, pro_id: me.id, ...now });
   if (error) return { error: notYours(error) ?? failed(error, NOT_SAVED) };

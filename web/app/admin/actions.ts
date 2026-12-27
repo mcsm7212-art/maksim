@@ -90,7 +90,7 @@ export async function licenseEnded(_p: S, f: FormData): Promise<S> {
     if (silent) return NOT_SAVED;
     return done(!now?.license_no || now.license_no === lic ? 'before' : 'changed', 'lapsed', { kind, who: id });
   }
-  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way, c: data?.clients, h: data?.helpers });
+  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, b: data?.back, q: data?.quotes, on: data?.under_way, c: data?.clients, h: data?.helpers });
 }
 
 /** "Profiles on other sites": the admin opened the links and decides about the ones shown on the page (the hidden "links" field). The

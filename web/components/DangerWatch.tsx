@@ -3,12 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { worst, type Danger } from '@/lib/job-danger';
 import DangerNote from './DangerNote';
 import GasAlert from './GasAlert';
+import { DANGER_NOW } from './TopDanger';
 import { useT } from './I18n';
 
 /** Stands in a form: when the words typed in the named fields, the chosen job or a quick answer (components/SvcQuestions) tell of a
  *  gas smell, fire, shock or a burst pipe, what to do first comes up at once, before the question is sent and anyone answers it.
  *  The rules for words are long: they come to the phone with the first words. */
-export default function DangerWatch({ names, shown }: { /** the fields to look at, with spaces between */ names: string; /** the warning that stands on top of the page already */ shown?: Danger }) {
+export default function DangerWatch({ names, shown }: { /** the fields to look at, with spaces between */ names: string; /** the warning that stands on top of the page already, as long as the form says the same (components/TopDanger) */ shown?: Danger }) {
   const t = useT(); const box = useRef<HTMLDivElement>(null); const [risk, setRisk] = useState<Danger | null>(null);
   useEffect(() => {
     const form = box.current?.closest('form'); if (!form) return;
@@ -17,7 +18,7 @@ export default function DangerWatch({ names, shown }: { /** the fields to look a
     const read = () => names.split(' ').map((n) => { const el = form.elements.namedItem(n); return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : ''; });
     const put = (words: Danger | null) => {
       const qa = form.elements.namedItem('qa'), said = qa instanceof HTMLElement ? qa.dataset : {}, d = worst(said.danger as Danger | undefined, words);
-      setRisk(d === 'flood' && said.dry ? null : d);
+      const now = d === 'flood' && said.dry ? null : d; setRisk(now); window.dispatchEvent(new CustomEvent(DANGER_NOW, { detail: now }));
     };
     const look = () => {
       const mine = ++round, words = read(); if (!words.some((w) => w.trim())) return put(null);

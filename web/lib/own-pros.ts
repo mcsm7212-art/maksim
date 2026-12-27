@@ -2,7 +2,7 @@ import 'server-only';
 import { atLeast, jobPrice, ownOffered } from '@/components/ProCard';
 import { canTakeJob, usd, type Service } from './catalog';
 import { listPros } from './data';
-import { ownDoes, ownFit } from './find-own';
+import { justTrade, ownDoes, ownFit } from './find-own';
 import { ownIds } from './names-index';
 import { tradeJob } from './trade-job';
 import { nobodyFor } from './who-asked';
@@ -19,8 +19,9 @@ export async function ownPros(typed: string, jobs: Service[], svc?: Service): Pr
   return (await listPros({ ids })).flatMap((p) => {
     const mine = ownOffered(p), own = { trade: p.trade === 'other' ? p.customTrade : null, jobs: mine.map((c) => c.name) }, means = tradeJob(own.trade);
     // The words surely name a job of the list, and it has nothing to do with this trade: one word had another meaning
-    // («ventilador de techo» is a ceiling fan, no work for a roofer).
-    const said = typed.trim() ? ownFit(typed.slice(0, 80), own) : undefined, stray = said === null && jobs.length > 0 && !other && jobs.every((j) => j.id !== means && ownFit(j.name, own) === undefined);
+    // («ventilador de techo» is a ceiling fan, no work for a roofer). Not when they name this trade and nothing else: "plaster repair" is a drywall job in the
+    // list, and a plasterer's work all the same.
+    const said = typed.trim() ? ownFit(typed.slice(0, 80), own) : undefined, stray = said === null && jobs.length > 0 && !other && !justTrade(typed.slice(0, 80), own.trade) && jobs.every((j) => j.id !== means && ownFit(j.name, own) === undefined);
     const hit = [stray ? undefined : said, ...jobs.map((j) => { const d = ownDoes(j.name, own); return d === undefined && j.id === means ? null : d; })].find((x) => x !== undefined); if (hit === undefined) return [];
     const job = mine.find((c) => c.name === hit) ?? null;
     if (svc && (p.services.some((x) => x.id === svc.id) || !canTakeJob(p, svc, atLeast(p, job?.price ?? null, null) ?? jobPrice(p, svc.id)))) return [];

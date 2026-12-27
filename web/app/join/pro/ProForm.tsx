@@ -342,7 +342,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
               <div key={s.id} className={`sv-row${odd ? ' odd' : ''}${!licensed && needsLic(s) ? (licWait ? ' wait' : ' lic') : ''}`} data-odd={odd ?? undefined}>
                 {/* The whole name is the tap target, not just the 18px box (bots: too small on a phone). */}
                 <label className="sv-pick"><input type="checkbox" name={`svc_${s.id}`} defaultChecked={Boolean(I && s.id in I.services)} aria-label={svcName(s, lang)} style={{ accentColor: 'var(--cu)', width: 18, height: 18 }} />
-                <span>{svcName(s, lang)}<br /><small>{tt('Avg')} {usd(marketMid(s))}{per} · {tt('recommended')} {usd(roundPrice(marketMid(s) * 0.95))}{per}{s.permit ? ` · ${tt('permit')}` : ''}</small>
+                <span>{svcName(s, lang)}<br /><small>{tt('Avg')} {usd(Math.round(marketMid(s)))}{per} · {tt('recommended')} {usd(roundPrice(marketMid(s) * 0.95))}{per}{s.permit ? ` · ${tt('permit')}` : ''}</small>
                   {licWait && needsLic(s) && <small className="wait-msg">{waitSays('one')}</small>}
                   {!licensed && !licWait && needsLic(s) && <small className="lic-msg">🔒 {tt(s.permit ? 'Needs a CSLB license: this job needs a permit' : (typedPrice(prices[s.id] ?? I?.services[s.id]) ?? 0) > 0 ? 'Needs a CSLB license: your price is $1,000 or more' : 'Needs a CSLB license: usually $1,000 or more')}</small>}
                   {odd && <small className="lic-msg" role="alert">⚠ {tt(odd)}</small>}</span></label>

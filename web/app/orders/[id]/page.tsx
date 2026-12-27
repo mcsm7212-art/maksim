@@ -78,7 +78,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // Every question to the database goes through read(): a page that lost one of the answers would say "no quote yet" or "no bill"
   // where there is one, and offer to send it again.
   const page = `/orders/${id}`; const unread = await notesTo(sb, me.id, page);
-  const b = read<any>(await sb.from('bookings').select('*, client_name, pro_name, company_name, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade, license_no, license_status, min_job, status, company_id), proposed:pros!bookings_swap_proposed_pro_fkey(id, slug, display_name), company:companies(name, slug, license_no, status), client:profiles!bookings_client_id_fkey(full_name, phone)').eq('id', id).maybeSingle());
+  const b = read<any>(await sb.from('bookings').select('*, client_name, pro_name, company_name, license_now, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade, license_no, license_status, min_job, status, company_id), proposed:pros!bookings_swap_proposed_pro_fkey(id, slug, display_name), company:companies(name, slug, license_no, status), client:profiles!bookings_client_id_fkey(full_name, phone)').eq('id', id).maybeSingle());
   if (!b) { await notesSeen(sb, page, unread); notFound(); } // an order that is no longer theirs: its notes lead nowhere
   const o = b as any;
   const asClient = o.client_id === me.id; const onJob = !asClient && o.pro_id === me.id;
@@ -256,14 +256,14 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const chatTo: Record<string, string> | null = chatId || !asClient ? null
     : o.company_id && o.company?.slug ? { company: o.company.slug } : o.pro?.slug && (!o.company_id || ['on_the_way', 'in_progress'].includes(o.status)) ? { pro: o.pro.slug } : null;
   const chatName = chatTo?.company ? office ?? who : who;
-  // The license the job is done under: the one the work was begun under (kept with the job, 0109), else today's: a company job's checked
-  // company license, or the pro's own checked one. A company that cannot be read here any more (NovaFides stopped its page) is not one
-  // without a license: then nothing is said.
+  // The license the job is done under, the one its bill names: the one the work was begun under (kept with the job, 0109), else today's
+  // (license_now: a company job's checked company license, or the pro's own checked one, and none for a handyman, 0078). Nobody is on the job
+  // yet: the company's. Nothing is said when a licensed company sent its handyman, nor of a company that cannot be read here any more (NovaFides
+  // stopped its page): that is not one without a license.
   const coLic = o.company_id && o.company?.status === 'verified' ? cslbNo(o.company.license_no) : null;
-  const ownLic = o.pro?.license_status === 'verified' ? cslbNo(o.pro.license_no) : null;
-  const proLic = begunNo ?? coLic ?? ownLic, licOfCo = begunNo ? Boolean(o.company_id) && begunNo !== cslbNo(o.pro?.license_no) : Boolean(coLic);
-  const licKnown = Boolean(proLic) || !o.company_id || ['verified', 'pending'].includes(o.company?.status);
-  const licState = (proLic ? 'verified' : o.company_id && o.company?.status === 'pending' ? 'pending' : o.pro?.license_status ?? 'none') as 'verified' | 'pending' | 'expired' | 'none';
+  const proLic = begunNo ?? (o.pro_id ? cslbNo(o.license_now) : coLic), licOfCo = begunNo ? Boolean(o.company_id) && begunNo !== cslbNo(o.pro?.license_no) : Boolean(coLic) && proLic === coLic;
+  const licKnown = Boolean(proLic) || (!coLic && (!o.company_id || ['verified', 'pending'].includes(o.company?.status)));
+  const licState = (proLic ? 'verified' : o.company_id && o.company?.status === 'pending' ? 'pending' : ['pending', 'expired'].includes(o.pro?.license_status) ? o.pro.license_status : 'none') as 'verified' | 'pending' | 'expired' | 'none';
   const rep = stat ? { rating: stat.rating != null ? Number(stat.rating) : null, reviewCount: Number(stat.reviews ?? 0), counted: stat.counted != null ? Number(stat.counted) : undefined } : null;
   // What holds the job open (as auto_confirm_done counts it): the client's own report, or the pro's, but not the pro's private
   // one about behavior, which the client is not shown.
