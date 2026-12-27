@@ -11,21 +11,23 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { nothingToPay, overdueDays } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
+import { BILLS, howMany } from '@/lib/more';
 import { allRows } from '@/lib/office';
 import { extra, read } from '@/lib/read';
 import { nameInText, shownName } from '@/lib/shown-name';
 import { pacificToday } from '@/lib/time';
 import MoneyToggle from '@/components/MoneyToggle';
-import InvList from '@/components/InvList';
+import InvList, { InvMore, type BillsShown } from '@/components/InvList';
 
 export const generateMetadata = titled('Company invoices');
 
 /**
  * All of the company's invoices for the office, whoever on the team wrote them: what clients owe (overdue first, the
- * oldest first), drafts not sent, what was paid lately, and void ones. Each line opens its invoice; the sums count every
+ * oldest first), drafts not sent, what was paid lately, and void ones (the last cancelled first), with "Show more" under a
+ * list that is longer than a hundred. Each line opens its invoice; the sums count every
  * unpaid invoice of the list. NovaFides takes no payments: these are the company's own records.
  */
-export default async function CompanyInvoices() {
+export default async function CompanyInvoices({ searchParams }: { searchParams: Promise<BillsShown> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Company invoices')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/business/invoices');
@@ -36,20 +38,20 @@ export default async function CompanyInvoices() {
   // each list with its true count (a list longer than it shows says so), and the paid sum of the last 30 days from its
   // own read: an old invoice paid this week counts too
   const ours = () => sb.from('invoices').select(cols, { count: 'exact' }).eq('company_id', co.id);
-  const since = new Date(Date.now() - 30 * 864e5).toISOString();
+  const since = new Date(Date.now() - 30 * 864e5).toISOString(), sp = await searchParams;
   const [lists, p30, owedRows] = await Promise.all([
     Promise.all([
       ours().eq('status', 'sent').order('issued_at', { ascending: true }).limit(1000),
-      ours().eq('status', 'draft').order('created_at', { ascending: false }).limit(200),
-      ours().eq('status', 'paid').order('paid_at', { ascending: false, nullsFirst: false }).limit(100),
-      ours().eq('status', 'void').order('created_at', { ascending: false }).limit(100),
+      ours().eq('status', 'draft').order('created_at', { ascending: false }).limit(howMany(sp.d, BILLS)),
+      ours().eq('status', 'paid').order('paid_at', { ascending: false, nullsFirst: false }).limit(howMany(sp.p, BILLS)),
+      ours().eq('status', 'void').order('voided_at', { ascending: false, nullsFirst: false }).limit(howMany(sp.v, BILLS)),
     ]),
     // the sums count every invoice, page by page (a list shows at most what it says)
     allRows<{ total: number | string }>((a, b) => sb.from('invoices').select('total').eq('company_id', co.id).eq('status', 'paid').gte('paid_at', since).order('id').range(a, b)),
     allRows<any>((a, b) => sb.from('invoices').select('id, total, status, issued_at, due_days, client_paid_at').eq('company_id', co.id).eq('status', 'sent').order('id').range(a, b)),
   ]);
   lists.forEach((r) => { read<unknown>(r); }); // a database that does not answer never looks like “nothing unpaid”
-  const [{ data: sent, count: nSent }, { data: draft, count: nDraft }, { data: paidRows, count: nPaid }, { data: voidRows, count: nVoid }] = lists;
+  const [{ data: sent }, { data: draft, count: nDraft }, { data: paidRows, count: nPaid }, { data: voidRows, count: nVoid }] = lists;
   const hide = await moneyHidden();
   const today = pacificToday();
   const rows = [...(sent ?? []), ...(draft ?? []), ...(paidRows ?? []), ...(voidRows ?? [])] as any[];
@@ -65,14 +67,13 @@ export default async function CompanyInvoices() {
   const free = all.filter((v) => v.status === 'sent' && nothingToPay(v));
   const unpaid = all.filter((v) => v.status === 'sent' && !nothingToPay(v)).sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));
   const drafts = all.filter((v) => v.status === 'draft');
-  const paid = [...all.filter((v) => v.status === 'paid').sort((a, b) => at(b.paid_at) - at(a.paid_at)), ...free];
+  const paid = [...all.filter((v) => v.status === 'paid').sort((a, b) => at(b.paid_at) - at(a.paid_at)), ...((nPaid ?? 0) > (paidRows ?? []).length ? [] : free)]; // (at the end of the whole list)
   const voided = all.filter((v) => v.status === 'void');
   const sum = (xs: any[]) => Math.round(xs.reduce((n, v) => n + v.total * 100, 0)) / 100;
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usdShort(n));
   const owed = (owedRows as any[]).filter((v) => !nothingToPay(v)).map((v) => ({ total: Number(v.total), late: overdueDays(v, today), client_paid_at: v.client_paid_at }));
   const late = owed.filter((v) => v.late > 0 && !v.client_paid_at);
   const paid30 = p30.map((v) => ({ total: Number(v.total) }));
-  const of = (n: number, total: number | null) => (total != null && total > n ? <p className="mu xs">{tr('Showing {n} of {total}.', { n, total })}</p> : null);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <AutoRefresh seconds={0} calm />
@@ -86,14 +87,14 @@ export default async function CompanyInvoices() {
       </div>
       <h2 className="inv-h">{tr('Waiting for payment')} <span className="mu sm">({owed.length})</span></h2>
       {unpaid.length ? <InvList xs={unpaid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr(all.length ? 'No unpaid invoices.' : 'No invoices yet. When the work has started, open the job and press “Create invoice”.')}</p>}
-      {of(unpaid.length, nSent != null ? owed.length : null)}
+      {owed.length > unpaid.length && unpaid.length > 0 && <p className="mu xs">{tr('Shown: the {n} oldest. Mark the paid ones paid to see the rest here.', { n: unpaid.length })}</p>}
       {drafts.length > 0 && <><h2 className="inv-h">{tr('Drafts, not sent')} <span className="mu sm">({nDraft ?? drafts.length})</span></h2>
-        <InvList xs={drafts} tr={tr} lang={lang} today={today} hide={hide} />{of(drafts.length, nDraft)}</>}
+        <InvList id="bills-d" xs={drafts} tr={tr} lang={lang} today={today} hide={hide} /><InvMore path="/business/invoices" sp={sp} k="d" n={drafts.length} total={nDraft} /></>}
       <h2 className="inv-h">{tr('Paid invoices')} <span className="mu sm">({nPaid != null ? nPaid + free.length : paid.length})</span></h2>
-      {paid.length ? <InvList xs={paid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr('No paid invoices yet.')}</p>}
-      {of(paid.length, nPaid != null ? nPaid + free.length : null)}
-      {voided.length > 0 && <details className="inv-void"><summary>{tr('Void invoices')} ({nVoid ?? voided.length})</summary>
-        <InvList xs={voided} tr={tr} lang={lang} today={today} hide={hide} />{of(voided.length, nVoid)}</details>}
+      {paid.length ? <InvList id="bills-p" xs={paid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr('No paid invoices yet.')}</p>}
+      <InvMore path="/business/invoices" sp={sp} k="p" n={paid.length} total={nPaid != null ? nPaid + free.length : null} />
+      {voided.length > 0 && <details className="inv-void" open={Boolean(sp.v)}><summary>{tr('Void invoices')} ({nVoid ?? voided.length})</summary>
+        <InvList id="bills-v" xs={voided} tr={tr} lang={lang} today={today} hide={hide} /><InvMore path="/business/invoices" sp={sp} k="v" n={voided.length} total={nVoid} /></details>}
     </div></section>
   );
 }

@@ -8,6 +8,7 @@ import { seenAll } from './useAnswer';
 import { openJobChat } from '@/app/orders/actions';
 import { newKey, otherHere } from '@/lib/drafts';
 import { LOST_PRESS } from '@/lib/careful';
+import { intoSight } from '@/lib/in-sight';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
 import { sendStep } from '@/lib/pressed';
 import type { PriceAsk } from '@/lib/order-price';
@@ -115,6 +116,15 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
   // the price was agreed while the question about it stood here: there is nothing to ask any more, the button is back
   useEffect(() => { if (phase === 'price' && !priceAsk) setPhase('idle'); }, [phase, priceAsk]);
   const phaseRef = useRef(phase); useEffect(() => { phaseRef.current = phase; });
+  // What was pressed goes away with every step: the focus is on what stands there now (not on "Undo" itself: a key that is held down would press it), and Escape is "Go back".
+  const top = useRef<HTMLDivElement>(null), was = useRef(phase);
+  useEffect(() => {
+    if (was.current === phase) return; was.current = phase; const at = (q: string) => top.current?.querySelector<HTMLElement>(q);
+    if (phase === 'pick' || phase === 'price') { at('.eta-pick > b, .eta-pick > fieldset > b')?.focus({ preventScroll: true }); intoSight(at('.eta-pick'), .87); }
+    else if (phase === 'wait') at('.step-live')?.focus({ preventScroll: true });
+    else if (phase === 'idle' && [document.body, at('[role=status]')].includes(document.activeElement as HTMLElement)) at(':scope > button')?.focus({ preventScroll: true });
+  }, [phase]);
+  const esc = (e: React.KeyboardEvent) => { if (e.key === 'Escape' && !sumBusy) setPhase('idle'); };
   useEffect(() => { alive.current = true; return () => {
     alive.current = false; if (timer.current) clearInterval(timer.current);
     if (phaseRef.current === 'wait' && !gone.current && what.current) { gone.current = true; void sendStep(what.current, post, () => false, true).then((r) => { if (r?.ok) router.refresh(); }); }
@@ -125,11 +135,11 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
     : to === 'in_progress' ? t('Marking the work started in {n} s…', { n: Math.max(0, left) })
     : t('Marking the job done in {n} s…', { n: Math.max(0, left) });
   return (
-    <div className="stepbtn">
+    <div ref={top} className="stepbtn">
       {phase === 'idle' && <button type="button" className={small ? 'btn ghost sm' : 'btn big-step'} onClick={() => (to === 'on_the_way' ? setPhase('pick') : priceAsk && !sumSent ? setPhase('price') : start())}>{label}</button>}
       {/* (while the sum is on its way nothing else on the card can be pressed: "start without a price" would leave the sum behind) */}
-      {phase === 'price' && priceAsk && <div className="card eta-pick" role="group" aria-label={priceAsk.head}><fieldset className="bare" disabled={sumBusy}>
-        <b>{priceAsk.head}</b>
+      {phase === 'price' && priceAsk && <div className="card eta-pick" role="group" aria-label={priceAsk.head} onKeyDown={esc}><fieldset className="bare" disabled={sumBusy}>
+        <b tabIndex={-1}>{priceAsk.head}</b>
         <span className="sm">{priceAsk.text}</span>
         {priceAsk.sum !== undefined && <form className="agreed-sum" onSubmit={sendSum}>
           <label className="sm" htmlFor={`sum-${id}`}>{t('Agreed in person? Write the sum: it goes to the client as a quote, and one tap confirms it.')}</label>
@@ -140,15 +150,15 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
           <button type="button" className="btn ghost sm" onClick={start}>{priceAsk.on}</button>
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
       </fieldset></div>}
-      {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t(office ? 'When does the technician arrive?' : 'When do you arrive?')}>
-        <b>{t(office ? 'When does the technician arrive?' : 'When do you arrive?')}</b>
+      {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t(office ? 'When does the technician arrive?' : 'When do you arrive?')} onKeyDown={esc}>
+        <b tabIndex={-1}>{t(office ? 'When does the technician arrive?' : 'When do you arrive?')}</b>
         <div className="chips">{ETA_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
         <span className="mu sm">{t('The client gets this note at once, on the site and by email if their emails are on:')}</span>
         <q className="eta-note">{note}</q>
         <div className="chips"><button type="button" className="btn" onClick={start}>{t(office ? 'Send the note' : 'Send: on my way')}</button>
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
       </div>}
-      <div role="status" aria-live="polite" className={phase === 'wait' || phase === 'send' || phase === 'sent' ? 'step-live' : 'sr-only'}>
+      <div role="status" aria-live="polite" tabIndex={-1} className={phase === 'wait' || phase === 'send' || phase === 'sent' ? 'step-live' : 'sr-only'}>
         {sumSent > 0 && phase !== 'idle' && phase !== 'pick' && phase !== 'price' && <span>✓ {t('{sum} went to the client to confirm.', { sum: usd(sumSent) })} </span>}
         {phase === 'wait' && <><span>{waitText}</span> <button type="button" className="btn sm" onClick={undo}>{t('Undo')}</button></>}
         {phase === 'send' && t('Sending…')}
@@ -166,6 +176,12 @@ export function LateButton({ id, base, start, pro, me, label }: { id: string; ba
   /** the office says whose visit runs late */ label?: string }) {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [open, setOpen] = useState(false); const [mins, setMins] = useState<number>(15);
+  // (as the big button above: the focus goes to the question, and back)
+  const top = useRef<HTMLDivElement>(null), was = useRef(false);
+  useEffect(() => {
+    if (was.current === open) return; was.current = open; const at = (q: string) => top.current?.querySelector<HTMLElement>(q);
+    if (open) { at('.eta-pick > b')?.focus({ preventScroll: true }); intoSight(at('.eta-pick'), .87); } else if (document.activeElement === document.body) at(':scope > button')?.focus({ preventScroll: true });
+  }, [open]);
   const [state, setState] = useState<'idle' | 'send' | 'sent'>('idle'); const [err, setErr] = useState(''); const fail = (e: string) => { seenAll(); setErr(e); setState('idle'); };
   // the arrival time that went out: kept, as the page then reloads with it as the new base (Codex Part 7 review 1)
   const [sentEta, setSentEta] = useState('');
@@ -185,10 +201,10 @@ export function LateButton({ id, base, start, pro, me, label }: { id: string; ba
     } catch { fail(noAnswer(on)); }
   };
   return (
-    <div className="latebtn">
+    <div ref={top} className="latebtn">
       {!open && <button type="button" className="btn ghost sm" onClick={() => { setOpen(true); setState('idle'); }}>⏱ {label ?? t('Running late')}</button>}
-      {open && <div className="card eta-pick" role="group" aria-label={t('How late?')}>
-        <b>{t('How late?')}</b>
+      {open && <div className="card eta-pick" role="group" aria-label={t('How late?')} onKeyDown={(e) => { if (e.key === 'Escape' && state !== 'send') setOpen(false); }}>
+        <b tabIndex={-1}>{t('How late?')}</b>
         <div className="chips">{LATE_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
         <span className="mu sm">{t('The client gets this note at once, on the site and by email if their emails are on:')}</span>
         <q className="eta-note">{t('{a} is running about {b} min late: new arrival around {c}.', { a: me, b: mins, c: eta })}</q>

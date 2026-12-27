@@ -52,7 +52,7 @@ import ProjectCard from '@/components/ProjectCard';
 import FlipCounter from '@/components/FlipCounter';
 import HeroJobs from '@/components/HeroJobs';
 import { listProjects } from '@/lib/projects';
-import { SITE } from '@/lib/seo';
+import { proRobots, SITE } from '@/lib/seo';
 import { PRICE_FACTORS } from '@/lib/service-info';
 import { alsoChosen } from '@/lib/discovery';
 import PostCard from '@/components/PostCard';
@@ -78,6 +78,7 @@ import MoreLink from '@/components/MoreLink';
 import CheckChip from '@/components/CheckChip';
 import ViewPing from '@/components/ViewPing';
 import { callName, tradeLine } from '@/lib/display-name';
+import { textLang } from '@/lib/text-lang';
 
 /** Letters in the longest word of the big heading (+1 for the dot), so the font can shrink to fit a phone. */
 const longWord = (...lines: string[]) => Math.max(8, ...lines.join(' ').split(/\s+/).map((w) => w.length)) + 1;
@@ -107,8 +108,7 @@ export async function generateMetadata({ params, searchParams }: Props) {
     // the tab in the reader's language; what search engines and chats show of a link stays in English
     title: `${pro.name}${pro.businessName ? ` (${pro.businessName})` : ''} · ${pro.area ? tr('{trade} in {area}', { trade: tr(trade), area: pro.area }) : tr(trade)}`, description,
     alternates: { canonical: `${SITE}/${pro.slug}` },
-    // Demo profiles are examples: never in Google. A new profile goes to Google only after NovaFides checked it.
-    robots: pro.isDemo ? { index: false, follow: false } : pro.unchecked ? { index: false, follow: true } : undefined,
+    robots: proRobots(pro),
     openGraph: { type: 'profile', title: `${pro.name} · ${trade}`, description, url: `${SITE}/${pro.slug}`, images: [{ url: image }] },
     twitter: { card: face ? 'summary' : 'summary_large_image', title: `${pro.name} · ${trade}`, description, images: [image] },
   };
@@ -259,14 +259,14 @@ export default async function ProPage({ params, searchParams }: Props) {
   };
   const reviewCard = (r: (typeof pro.reviews)[number]) => {
     return (
-      <div key={r.id} className="card rv" data-review={r.id}>
+      <div key={r.id} id={`review-${r.id}`} className="card rv" data-review={r.id}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{shownName(r.who, tr)}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: starText(r.stars) })} /></div>
         {r.why && WHY[r.why] && <div className="rv-why">{tr(WHY[r.why])}</div>}
-        {r.text && <div>{r.text}</div>}
+        {r.text && <div lang={textLang(r.text)}>{r.text}</div>}
         {/* The job and the date share one row with "Helpful" (Part 8: a shorter card), before the pro's reply. */}
         <div className="rv-foot"><span className="mu xs">{jobWords(r.service, lang) || tr('Job by agreement')} · {dateLabel(r.date, lang)}{r.resolved && <span className="badge ok" style={{ marginLeft: 8 }}>{tr('Resolved with the pro')}</span>}</span>
           <HelpfulButton reviewId={r.id} count={r.helpful ?? 0} voted={voted.has(r.id)} back={`/${pro.slug}`} disabled={me?.id === pro.id || wrote.has(r.id)} /></div>
-        {r.reply && <div className="reply" lang="en"><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{r.replyOffice ? tr('Reply from the office of {company}', { company: r.replyOffice }) : tr('Reply from {name}', { name: first })}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
+        {r.reply && <div className="reply" lang={textLang(r.reply)}><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{r.replyOffice ? tr('Reply from the office of {company}', { company: r.replyOffice }) : tr('Reply from {name}', { name: first })}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
       </div>
     );
   };
@@ -420,7 +420,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <div className="pf-details">
             {showJobs && <FlipCounter jobs={pro.jobs} />}
             {pro.online && <div className="onl"><span className="dot" />{pro.onlineArea ? tr('Online in {city}', { city: pro.onlineArea }) : tr('Online now')}{pro.onlineSpot ? ` · ${tr('takes jobs within {n} mi', { n: pro.onlineSpot.radius })}` : ''}</div>}
-            {pro.urgent && <div className="badge urg" style={{ marginTop: 8 }}>⚡ {pro.urgentFee ? tr('Takes urgent calls · +${fee} call-out', { fee: pro.urgentFee }) : tr('Takes urgent calls')}</div>}
+            {pro.urgent && <div className="badge urg" style={{ marginTop: 8 }}>⚡ {pro.urgentFee ? tr('Takes urgent calls · +{fee} call-out', { fee: usd(pro.urgentFee) }) : tr('Takes urgent calls')}</div>}
             {/* The level says how it is earned (only from NovaFides jobs and ratings): the rules page lists what counts. */}
             {stats
               ? <Link className="hexlvl" href="/rules#levels" title={tr(levelOf(pro.jobs, pro.rating).rule)}><i /><div><small>{tr('Pro level')} · {tr('how it is earned')}</small><b style={{ color: 'var(--cu-l)' }}>{tr(levelOf(pro.jobs, pro.rating).n)}</b></div></Link>
@@ -628,7 +628,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <div className="colls">{colleagues.map((c) => (
             <div key={c.id} className="card coll" style={{ ['--acc' as string]: c.accent }}>
               <a href={`/${c.slug}`} className="ava"><Figure name={c.name} accent={c.accent} photo={c.photoUrl} /></a>
-              <span style={{ minWidth: 0 }}><a href={`/${c.slug}`}><b>{c.name}</b></a><br /><span className="mu xs">{tr(tradeLabel(c as { trade: Trade; customTrade?: string | null }))}{c.note ? ` · “${c.note}”` : ''}</span><br /><LicenseTag license={c.license} state={c.licenseState} tr={tr} company={c.company} className="lic-tag xs" /></span>
+              <span style={{ minWidth: 0 }}><a href={`/${c.slug}`}><b>{c.name}</b></a><br /><span className="mu xs">{tr(tradeLabel(c as { trade: Trade; customTrade?: string | null }))}{c.note && <> · <span lang={textLang(c.note)}>{tr('“{q}”', { q: c.note })}</span></>}</span><br /><LicenseTag license={c.license} state={c.licenseState} tr={tr} company={c.company} className="lic-tag xs" /></span>
               {isOwner && <Press action={unrecommendPro} className="coll-x"><input type="hidden" name="colleague" value={c.id} /><input type="hidden" name="path" value={`/${pro.slug}`} /><button className="btn ghost sm" aria-label={`${tr('Remove')}: ${c.name}`}>✕</button></Press>}
             </div>))}</div>
         </div>}
@@ -700,7 +700,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             : <Press action={recommendHere}><input type="hidden" name="pro" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm">👍 {tr('Recommend to neighbors')}</button>
               <span className="mu xs">{tr('Your name is not shown here: only the number of neighbors, your city and how many of them had a finished job here. A pro with few jobs may guess who it was.')}</span></Press>)}
           {votes.length > 0 && <Fold label={tr('Who recommends (only you see this)')} className="ghost" open={Boolean(sp.nb)}><ul className="nb-votes" id="votes">{votes.map((v) => (
-            <li key={v.id}><b>{v.name || '—'}</b> <span className="mu xs">{v.city && `${v.city} · `}{dateLabel(v.createdAt, lang)}{!v.counted && ` · ${tr('not counted now')}`}{v.asked && <> · <Link className="tap" href={`/neighbors/${v.asked}`}>{tr('Question')}</Link></>} · <Link className="tap" href={`/report/rec/${v.id}`}>{tr('Remove')}</Link></span>{v.note && <span className="user-text sm">{v.note}</span>}</li>))}</ul><MoreLink href={moreHref(`/pro/${pro.slug}`, {}, nv, 'nb')} more={moreVotes} n={votes.length} list="votes" /></Fold>}
+            <li key={v.id}><b>{v.name || '—'}</b> <span className="mu xs">{v.city && `${v.city} · `}{dateLabel(v.createdAt, lang)}{!v.counted && ` · ${tr('not counted now')}`}{v.asked && <> · <Link className="tap" href={`/neighbors/${v.asked}`}>{tr('Question')}</Link></>} · <Link className="tap" href={`/report/rec/${v.id}`}>{tr('Remove')}</Link></span>{v.note && <span className="user-text sm" lang={textLang(v.note)}>{v.note}</span>}</li>))}</ul><MoreLink href={moreHref(`/pro/${pro.slug}`, {}, nv, 'nb')} more={moreVotes} n={votes.length} list="votes" /></Fold>}
         </div>}
 
         <div className="blk" id="reviews" style={{ scrollMarginTop: 90 }}>
@@ -783,7 +783,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <p className="mu xs" style={{ marginTop: -6 }}>{tr('Written by people who got a personal link from {name}. These jobs were not booked here and NovaFides did not check them, so they stand apart and do not count in the rating.', { name: first })}</p>
           <div className="list">{(outside ?? []).map((o: any) => (
             <div key={o.id} className="card rv"><div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{shownName(o.author_name, tr)}</b><Stars n={o.rating} label={tr('{n} of 5 stars', { n: o.rating })} /></div>
-              <div className="mu xs">{o.job}{o.job_year ? ` · ${o.job_year}` : ''}</div>{o.body && <div>{o.body}</div>}</div>))}</div>
+              <div className="mu xs">{o.job}{o.job_year ? ` · ${o.job_year}` : ''}</div>{o.body && <div lang={textLang(o.body)}>{o.body}</div>}</div>))}</div>
         </div>}
         {alsoPros.length > 0 && <div className="blk"><PeerPicks pros={alsoPros} counts={alsoMap} title={tr('Clients who chose {name} also choose', { name: first })} note={tr('Counted from finished jobs, saves and high ratings. Shown only when at least 3 clients agree.')} /></div>}
       </div></div>

@@ -20,6 +20,7 @@ import ProToday from '@/components/ProToday';
 import ProChecks from '@/components/ProChecks';
 import NotesBox, { type Note } from '@/components/NotesBox';
 import StartHere from '@/components/StartHere';
+import Begun from '@/components/Begun';
 import { unread as unreadCounts } from '@/lib/unread';
 import { CITIES } from '@/lib/areas';
 import { requestClosing } from '@/lib/orders';
@@ -69,7 +70,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const [portfolio, { data: olderRows }, act, toPay, taken, asked] = await Promise.all([
     me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id, created_at').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }).then(read) : [] as any[],
     // my photos saved before the small and screen-size copies existed (not the ones a client agreed to: their yes is for this very file, 0109)
-    me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).eq('agreed', false).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
+    me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).is('booking_id', null).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
     // the hub's numbers: my orders that wait for me (a time to pick, a quote to answer, a job to confirm) and my bills to pay
     clientActCount(me.id),
     sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null).gt('total', 0).then(counted), // a bill of $0 asks for nothing
@@ -80,7 +81,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // the exact number of unread notifications (the box shows the newest 8; all of them are on /account/notifications)
   const unread = (await unreadCounts(me.id)).any;
   const tradeSvcs = SERVICES.filter((x) => x.trade === proRow?.trade).map((x) => ({ id: x.id, name: svcName(x, lang) }));
-  // My older work photos (saved before the small and screen-size copies existed): the page makes the copies once.
+  // The older photos of my own page (saved before the small and screen-size copies existed): the page makes the copies once. A photo of a job keeps its file (0109).
   const oldPhotos = (olderRows ?? []).filter((p: any) => ownPhotoUrl(p.url, me.id) && !dimsOf(p.url) && /\/[a-z]+(?:-hd)?-\d{12,14}-[a-z0-9]+\.jpg$/.test(p.url)).map((p: any) => ({ id: p.id as string, url: p.url as string }));
 
   // (never an empty phone box that would be saved over the real number)
@@ -149,7 +150,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       </nav>
       {clientJobs === 0 && asClient && <StartHere tr={tr} what="Your orders, bills and finished jobs will appear here. Start by finding a pro for your job." />}
     </>);
-  const notesBox = <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={asClient && unread > 0} tr={tr} lang={lang} />;
+  const hide = Boolean(me.pro || me.companies.length) && await moneyHidden();
+  const notesBox = <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={asClient && unread > 0} hide={hide} tr={tr} lang={lang} />;
   // the company a technician works for (Today names it, with a way to reach its office)
   const tm = me.companies.find((c) => c.role === 'technician');
   const teamOf = me.pro && tm ? { id: tm.id, slug: tm.slug, name: tm.name } : null;
@@ -161,18 +163,21 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr(proRow?.license_no ? 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.' : 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID.')}</div>}
       {sp.mate && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>🤝 {tr('When your profile is checked, you and the colleague who invited you are friends.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
-      {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr(team.status !== 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.'
+      {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr(proRow?.trade === 'handyman' ? (team.status === 'verified' && me.pro?.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs.' : 'You joined {company} as a technician. Its office can now see your schedule.') // (what a handyman may take stands below: ProChecks)
+        : team.status !== 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.'
         : me.pro?.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.' : 'You joined {company} as a technician. Its office can now see your schedule, and you work under the company’s license.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('The office can give you visits after NovaFides has checked your ID.')} ${tr('Clients already see your page, marked “New · not checked yet” until we check your ID.')}` : ''}</div>; })()}
       {(sp.left === 'office' || sp.left === 'both') && <div className="okmsg" role="status" style={{ marginBottom: 14 }}>{tr('You left the company office. Your account stays; the office is closed to you.')}{sp.left === 'both' && ` ${tr('Your company visits that were not under way went back to the office, and the clients know. You now work on your own: add your own license and hours if needed.')}`}</div>}
       {sp.joined === 'wait' && <div className="note" style={{ marginBottom: 14 }}>⏳ {tr('Invite accepted. The owner approves it, then the office opens to you. You get a notification.')}</div>}
 
+      {!me.pro && <Begun id="pro-new" href="/join/pro" say={tr('Your pro profile is not created yet. What you typed is kept in this browser.')} go={tr('Go on with the profile')} />}
+      {!me.companies.length && <Begun id="company-new" href="/join/company" say={tr('Your company is not registered yet. What you typed is kept in this browser.')} go={tr('Go on with the registration')} />}
 
       {asClient && notesBox}
       {me.pro && hiring && <>{clientSide}<div className="today-head"><h2>{tr('Today')}</h2><span className="mu">{todayWords(lang)}</span></div></>}
 
       {me.pro && <>
         <DeskTop row={proRow} tr={tr} lang={lang} rep={{ rating: repRow?.rating != null ? Number(repRow.rating) : null, reviews: Number(repRow?.reviews ?? 0), counted: repRow?.counted != null ? Number(repRow.counted) : undefined, reply: proRow?.response_minutes ?? null }} />
-        <ProToday team={teamOf} uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} calendar={calendar} />
+        <ProToday team={teamOf} uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={hide} calendar={calendar} />
         {/* a new pro: the first steps right under Today; later they sit lower (each card shows only while it is needed) */}
         {newPro && <div id="first-steps"><ProChecks team={teamOf?.name} row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} /></div>}
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} after={<>
@@ -213,7 +218,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         {proRow?.urgent_ok
           ? <div className="card bk urgent-set">
               <span className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('on')}</b><br />
-                <span className="mu sm">{proRow?.urgent_fee != null ? tr('Clients see you as ready for urgent calls while you are online. Urgent call-out: +${fee}.', { fee: Number(proRow.urgent_fee) }) : tr('Clients see you as ready for urgent calls while you are online.')}</span></span></span>
+                <span className="mu sm">{proRow?.urgent_fee != null ? tr('Clients see you as ready for urgent calls while you are online. Urgent call-out: +{fee}.', { fee: usd(Number(proRow.urgent_fee)) }) : tr('Clients see you as ready for urgent calls while you are online.')}</span></span></span>
               <ActionForm action={setUrgent}><input type="hidden" name="take" value="0" /><button className="btn ghost sm">{tr('Turn off')}</button></ActionForm>
             </div>
           : !teamOf && me.pro.status !== 'suspended' && <details className="card urgent-set urgent-fold">

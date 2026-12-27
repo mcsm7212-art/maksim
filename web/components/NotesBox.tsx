@@ -4,13 +4,13 @@ import ActionForm from './ActionForm';
 import Ago from './Ago';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import type { Lang, T } from '@/lib/i18n-core';
-import { noteText } from '@/lib/notes';
+import { hiddenText, noteText } from '@/lib/notes';
 
 export type Note = { id: number; body: string; link: string | null; read_at: string | null; created_at: string };
 
-/** One notification: it opens its page and counts as read there (/account/notifications/<id>). */
-export function NoteLine({ n, tr, lang }: { n: Note; tr: T; lang: Lang }) {
-  const text = noteText(n.body, tr, lang);
+/** One notification: it opens its page and counts as read there (/account/notifications/<id>). `hide`: "Hide amounts" is on. */
+export function NoteLine({ n, hide, tr, lang }: { n: Note; hide: boolean; tr: T; lang: Lang }) {
+  const said = noteText(n.body, tr, lang), text = hide ? hiddenText(n.body, said) : said;
   return (
     <li className={n.read_at ? 'mu sm' : 'sm'}>
       {n.link?.startsWith('/') ? <a href={`/account/notifications/${n.id}`}>{text}</a> : text}
@@ -20,7 +20,7 @@ export function NoteLine({ n, tr, lang }: { n: Note; tr: T; lang: Lang }) {
 }
 
 /** The newest notifications in the account, with the exact number of unread ones and a link to all of them. */
-export default function NotesBox({ notes, unread, open, tr, lang }: { notes: Note[]; unread: number; open: boolean; tr: T; lang: Lang }) {
+export default function NotesBox({ notes, unread, open, hide, tr, lang }: { notes: Note[]; unread: number; open: boolean; hide: boolean; tr: T; lang: Lang }) {
   if (!notes.length) return null;
   return (
     <details className={`card formcard notes-box${unread > 0 ? ' lit' : ''}`} open={open}>
@@ -30,7 +30,7 @@ export default function NotesBox({ notes, unread, open, tr, lang }: { notes: Not
       </summary>
       {/* the button sits below the summary, not inside it: a button inside the summary is a control inside a control */}
       {unread > 0 && <ActionForm action={markRead} className="chips"><button className="btn ghost sm">{tr('Mark all as read')}</button></ActionForm>}
-      <ul className="note-list">{notes.map((n) => <NoteLine key={n.id} n={n} tr={tr} lang={lang} />)}</ul>
+      <ul className="note-list">{notes.map((n) => <NoteLine key={n.id} n={n} hide={hide} tr={tr} lang={lang} />)}</ul>
       <Link href="/account/notifications" className="sm">{tr('All notifications')} →</Link>
     </details>
   );

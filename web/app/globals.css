@@ -798,7 +798,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .cmp-t.on{color:var(--ink);border-color:color-mix(in srgb,var(--cu-l,#C08A62) 60%,var(--line))}
 .cmp-t input{margin:0}
 .cmp-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:40;display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid color-mix(in srgb,var(--cu-l,#C08A62) 50%,var(--line));border-radius:14px;padding:8px 10px 8px 14px;box-shadow:0 12px 30px rgba(0,0,0,.35);max-width:calc(100% - 32px)}
-@media (max-width:760px){.cmp-bar{bottom:76px}}
+@media (max-width:760px){.cmp-bar{bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
 .savesearch{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .cmp-scroll{overflow-x:auto;margin-top:12px}
 .cmp-table{border-collapse:separate;border-spacing:0;width:100%;min-width:560px}
@@ -2206,7 +2206,7 @@ a.tap-link{display:inline-flex;align-items:center;min-height:44px;padding:4px 0}
 .cal-row{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:44px;padding:6px 8px;border-radius:10px;color:inherit;text-decoration:none;border:1px solid var(--line)}
 a.cal-row:hover{border-color:var(--cu)}
 .cal-row.s-requested{border-left:3px solid #E0A030}
-.cal-t{font-weight:700;font-size:14px}
+.cal-t{font-weight:700;font-size:14px;line-height:1.2}
 .cal-w{min-width:0;font-size:14px;overflow-wrap:anywhere}
 .cal-busy{grid-template-columns:76px minmax(0,1fr);border-style:dashed;background:transparent}
 .sec h2.cal-sync-h{font-size:clamp(20px,3vw,24px);margin:8px 0 10px}
@@ -2346,7 +2346,8 @@ details.rights[open]>summary::after{content:'▴'}
   .stick3[data-show] .s3-line{flex:1 1 0;font-size:14px}
   .stick3[data-show] .s3-btns{flex:0 0 min(420px,46%)}
   .stick3 .s3-desk{display:inline}
-  html:has(.stick3[data-show]){scroll-padding-bottom:96px}
+  /* (also while it is not there yet: it comes up after the scroll that brings the next link to the edge of the screen, and would stand on it) */
+  html:has(.stick3){scroll-padding-bottom:96px}
 }
 @media (min-width:761px) and (prefers-reduced-motion:no-preference){.stick3[data-show]{animation:s3up .2s ease-out}@keyframes s3up{from{transform:translateY(100%)}}}
 /* The pro's card with the QR code, to show on a phone or print (AC-5). */
@@ -3030,4 +3031,20 @@ form.xs>.err,.coll-x>.err{display:block;margin-top:6px}
 .money-tg:has(.err){display:grid;gap:6px;justify-items:start}
 /* the folds at the head of a chat (block or report, pass the job, need a hand) are lines of text: without the room of a box around each */
 .chat-safety,.handoff-box,.help-box{margin:0}.chat-safety:not([open]),.handoff-box:not([open]),.help-box:not([open]){padding:0}.chat-safety>summary,.handoff-box>summary,.help-box>summary{padding:9px 0}
+/* an open one keeps its distance to what stands under it (its last button touched the card of a quote) */
+.chat-safety[open],.handoff-box[open],.help-box[open]{margin-bottom:14px}
 /* <<< lead */
+/* >>> wp */
+/* a small button whose answer is on its way (components/Press Mark), or whose work is not done yet: it looks locked, but keeps the focus */
+.mark[aria-busy=true] .btn,.btn[aria-disabled=true]{opacity:.45;cursor:not-allowed}
+/* a question of a price card (accept, decline) stands alone in its place as long as it is open */
+.qask:has(.confirmstep)>:not(.confirmstep){display:none}
+/* a window over the page has the focus itself when it opens (components/OverPage): no ring around the whole screen */
+.pv:focus,.peek-modal:focus{outline:none}
+/* what the Tab key brings to the foot of the screen stops above what stands there: the bar of the comparison, the writing box of a chat (their
+   measured heights; on a phone the 150 px kept at the foot hold the menu and a part of the box) */
+html:has(.cmp-bar){scroll-padding-bottom:calc(var(--cmp-h,88px) + 24px)}
+@media (max-width:760px){html:has(.cmp-bar){scroll-padding-bottom:calc(var(--cmp-h,90px) + 100px + env(safe-area-inset-bottom,0px))}}
+.chat>:not(.composer) :is(a,button,summary,input,select,textarea){scroll-margin-bottom:min(calc(var(--composer-h,0px) + 12px),50vh)}
+@media (max-width:760px){.chat>:not(.composer) :is(a,button,summary,input,select,textarea){scroll-margin-bottom:min(calc(var(--composer-h,0px) - 80px),50vh)}}
+/* <<< wp */

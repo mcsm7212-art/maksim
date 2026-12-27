@@ -13,6 +13,12 @@ export const lengthChoices = (now?: number | null): number[] => (now && !VISIT_L
 export const lengthOk = (h: number): boolean => Number.isInteger(h) && ((h >= 1 && h <= 12) || (h >= 34 && h <= 322 && h % 24 === 10));
 /** "4 hours", "3 days" in the reader's language. */
 export const lengthWords = (h: number | null | undefined, lang: Lang = 'en'): string => { const n = h ?? USUAL_LENGTH; return n > 12 ? nForm(Math.ceil(n / 24), lang, FORMS.days) : nForm(n, lang, FORMS.hours); };
+/** How long the job takes for its client: as the calendar keeps it, or by the accepted quote when that is longer (another visit stood in the way of all of it).
+ *  `ev`: the order's records. A length that the pro or the office has set since the yes to the quote stands: the client got a note about it. */
+export const agreedLength = (kept: number | null | undefined, quote: number | null | undefined, ev: { type: string; created_at: string }[] = []): number | null => {
+  const last = (type: string) => ev.reduce((m, e) => (e.type === type && e.created_at > m ? e.created_at : m), '');
+  return quote != null && Number(quote) > Number(kept ?? USUAL_LENGTH) && last('visit_hours') <= last('quote_accepted') ? Number(quote) : kept ?? null;
+};
 /** How many days a visit stands in the calendar: one, or the days of a job of several days. */
 export const visitDays = (h: number | null | undefined): number => (h && h > 12 ? Math.ceil(h / 24) : 1);
 /** When the visit ends, in milliseconds. */

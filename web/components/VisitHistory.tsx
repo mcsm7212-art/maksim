@@ -18,7 +18,7 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
   const sb = await supabaseServer();
   const rows = (extra(await sb.rpc('visit_history', { b_id: id })) ?? []) as Row[]; // (without it the page of the visit still stands)
   if (!rows.length) return null;
-  const techIds = [...new Set(rows.filter((r) => ['assigned', 'reassigned', 'swap_proposed', 'tech_left', 'turned_back', 'tech_kept', 'tech_coming', 'asked_cant_make'].includes(r.type))
+  const techIds = [...new Set(rows.filter((r) => ['assigned', 'reassigned', 'swap_proposed', 'swap_off', 'tech_left', 'turned_back', 'tech_kept', 'tech_coming', 'asked_cant_make'].includes(r.type))
     .flatMap((r) => [r.payload?.from, r.payload?.to]).filter((x) => typeof x === 'string' && ID.test(x)))];
   const { data: ps } = techIds.length ? await sb.from('pros').select('id, display_name').in('id', techIds) : { data: [] as any[] };
   const tech = new Map<string, string>(((ps ?? []) as any[]).map((p) => [p.id, p.display_name]));
@@ -37,6 +37,7 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
       case 'swap_proposed': return tr('Asked the client to change the technician to {name}', { name: nm(p.to) });
       case 'swap_accepted': return tr('The client agreed to the new technician');
       case 'swap_declined': return tr('The client kept the technician');
+      case 'swap_off': return tr('{name} cannot come any more: the question to the client is closed', { name: nm(p.to) });
       case 'tech_left': return tr('{name} left the team: the visit needs another technician', { name: nm(p.from) });
       case 'turned_back': return tr('{name} set off and then could not make it', { name: nm(p.from) });
       case 'tech_kept': return tr('The office kept {name} on the visit', { name: nm(p.to) });

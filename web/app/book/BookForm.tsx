@@ -13,7 +13,8 @@ import FormError from '@/components/FormError';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { sendForm } from '@/lib/keep-form';
-import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
+import { usdShort } from '@/lib/money';
+import { linkUsed, noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepCut, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
@@ -357,11 +358,11 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (missing.length) { setMsg(null); setInfo(null); setTries((n) => n + 1); return; }
     lock.current = true; setBusy(true); setMsg(null); setInfo(null);
     const sb = supabaseBrowser(), out = keepCut(draftKey, code), before = out.again || cut.current === code;
-    const { data, error } = await sb.auth.verifyOtp({ email: codeTo, token: code, type: 'email' });
-    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, before)); if (noAnswer(error)) cut.current = code; else out.undo(); return; }
-    dropSent(); if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
+    const { data, error } = await sb.auth.verifyOtp({ email: codeTo, token: code, type: 'email' }), user = error ? await linkUsed(sb, codeTo) : data.user;
+    if (error && !user) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, before)); if (noAnswer(error)) cut.current = code; else out.undo(); return; }
+    dropSent(); if (user) cameIn(user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
-    await keepFirstLang(sb, data.user, lang);
+    await keepFirstLang(sb, user, lang);
     lock.current = false; setSigned(true); setStep('form'); setBusy(false);
     // Signed in now: the same form is sent (its photos go up first; if they fail, the form waits with a message).
     setTimeout(() => sendForm(ref.current), 120);
@@ -376,7 +377,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const urgent = mode === 'book' && summary.urgent && (at ? summary.urgent.slots.includes(at) : summary.urgent.slots.length > 0) ? summary.urgent.fee : null;
   // What this page names as the cost right now: when the pro has raised it since, the site says so before anything is sent.
   const costs: Costs | null = mode === 'book' && summary.costs ? { job: v.svc ?? summary.svc ?? '', t: at, price: svc?.price ?? null, per: svc?.unit ?? '', ...summary.costs, today: at && urgent ? summary.urgent!.sum : null } : null;
-  const money = (n: number | null, k: Rise['k']) => (n == null ? t(k === 'price' ? 'comes in the quote' : k === 'today' ? 'none' : 'not set') : `${k === 'today' ? '+' : ''}$${n.toLocaleString('en-US')}`);
+  const money = (n: number | null, k: Rise['k']) => (n == null ? t(k === 'price' ? 'comes in the quote' : k === 'today' ? 'none' : 'not set') : `${k === 'today' ? '+' : ''}${usdShort(n)}`);
   /** What a price is for ("per hour"), when the old and the new one are not both for the whole job. */
   const forWhat = (n: number | null, i: 0 | 1, per: Rise['per']) => (n == null || !per ? '' : ` ${t(per[i] || 'for the whole job')}`);
   const sameJob = asked.current === (v.svc ?? summary.svc ?? ''), dear = sameJob && state?.dearer, twice = sameJob && state?.twice, office = state?.office;
@@ -430,7 +431,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <dl>
           <dt>{t('Goes only to')}</dt><dd>{summary.to}{mode === 'book' && summary.office ? ` · ${summary.office}` : ''}</dd>
           <dt>{t('Job')}</dt><dd>{other ? t('Not in the list: described by you') : svc?.name ?? ((v.notes ?? '').trim().length >= 5 ? t('Described by you') : <span className="mu">{t('Not filled in yet')}</span>)}</dd>
-          <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>${svc.price.toLocaleString('en-US')}{svc.per} <span className="mu xs">{summary.own}</span></>
+          <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>{usdShort(svc.price)}{svc.per} <span className="mu xs">{summary.own}</span></>
             : <span className="mu">{t(other ? 'The pro answers with a price' : 'Agreed in a quote before work starts')}</span>}</dd>
           <dt>{t('Visit fee')}</dt><dd>{summary.trip}</dd>
           {urgent && <><dt>{t('Urgent visit')}</dt><dd>{urgent} <span className="mu xs">{t('for a visit today')}</span></dd></>}

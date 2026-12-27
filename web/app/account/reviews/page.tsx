@@ -7,6 +7,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import CopyLink from '@/components/CopyLink';
+import InPlace from '@/components/InPlace';
 import MoreLink from '@/components/MoreLink';
 import Stars from '@/components/Stars';
 import { cut, howMany, moreHref } from '@/lib/more';
@@ -15,6 +16,7 @@ import { HIDDEN_WHY, ratedSkills, reviewStars, SKILL_NAMES, starText } from '@/l
 import { shownName } from '@/lib/shown-name';
 import { ReplyForm, ReportForm, ToReview } from './ReviewTools';
 import { STARS_MIN } from '@/lib/levels';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('My reviews');
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -44,20 +46,19 @@ export default async function MyReviews({ searchParams }: { searchParams: Promis
         {reviews.map((r) => {
           const avg = reviewStars(r);
           const reply = Array.isArray(r.review_replies) ? r.review_replies[0] : r.review_replies;
-          const skills = ratedSkills(r); const rep = mine.get(r.id);
+          const skills = ratedSkills(r); const rep = mine.get(r.id), said = rep?.answer && <><br /><span className="rep-text" lang={textLang(rep.answer)}>{tr('“{q}”', { q: rep.answer })}</span></>;
           return (
             <div key={r.id} id={`r-${r.id}`} className="card formcard" style={{ scrollMarginTop: 90 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{shownName(r.author_name, tr)}</b><Stars n={avg} label={tr('{n} of 5 stars', { n: starText(avg) })} /></div>
               <div className="mu xs">{jobName(r.booking ?? r, lang, tr('Job by agreement'))} · {dateLabel(r.created_at, lang)}{skills.length > 0 && ` · ${skills.map(([k, v]) => `${tr(SKILL_NAMES[k])}\u00a0${v}`).join(', ')}`}{r.updated_once && ` · ${tr('updated after the problem was solved')}`}</div>
-              {r.hidden && <p className="note sm" style={{ margin: 0 }}>{r.hidden_reason ? tr('A moderator hid this review: {why}. Clients do not see it, and it does not count in your rating.', { why: tr(HIDDEN_WHY[r.hidden_reason] ?? HIDDEN_WHY.other) }) : tr('A moderator hid this review. Clients do not see it, and it does not count in your rating.')}{rep?.answer && <><br /><span className="rep-text">“{rep.answer}”</span></>}</p>}
+              {r.hidden && <p className="note sm" style={{ margin: 0 }}>{r.hidden_reason ? tr('A moderator hid this review: {why}. Clients do not see it, and it does not count in your rating.', { why: tr(HIDDEN_WHY[r.hidden_reason] ?? HIDDEN_WHY.other) }) : tr('A moderator hid this review. Clients do not see it, and it does not count in your rating.')}{said}</p>}
               {!r.hidden && Number(r.weight ?? 1) < 1 && <div className="rv-why">{tr('Counts {p}% in your rating', { p: Math.round(Number(r.weight) * 100) })}{r.weight_reason === 'resolved' ? ` — ${tr('the problem was resolved with you')}` : ` — ${tr('this author rates very differently from other clients; a moderator checks it')}`}</div>}
               {Number(r.helpful_count ?? 0) > 0 && <div className="mu xs">👍 {tr('{n} found this helpful', { n: r.helpful_count })}</div>}
-              {r.body && <div>{r.body}</div>}
-              {reply ? <div className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{reply.office_name ? tr('Reply from the office of {company}', { company: reply.office_name }) : tr('Your reply')} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div></div>
+              {r.body && <div lang={textLang(r.body)}>{r.body}</div>}
+              {reply ? <InPlace id={`reply-${r.id}`} className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{reply.office_name ? tr('Reply from the office of {company}', { company: reply.office_name }) : tr('Your reply')} · {dateLabel(reply.created_at, lang)}</b><span lang={textLang(reply.body)}>{reply.body}</span></div></InPlace>
                 : !r.hidden && <ReplyForm review={r.id} words={r.body} waitUntil={avg < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
-              {!r.hidden && rep && <p className="note sm" style={{ margin: 0 }}>{rep.status === 'open' ? tr('Being checked by a moderator since {date}, after your report. The review stays up meanwhile.', { date: dateLabel(rep.created_at, lang) })
-                : tr('Your report was looked at on {date}: the review stays.', { date: dateLabel(rep.decided_at ?? rep.created_at, lang) })}{rep.answer && <><br /><span className="rep-text">“{rep.answer}”</span></>}</p>}
-              {!r.hidden && rep?.status !== 'open' && <ReportForm review={r.id} />}
+              {!r.hidden && rep && rep.status !== 'open' && <p className="note sm" style={{ margin: 0 }}>{tr('Your report was looked at on {date}: the review stays.', { date: dateLabel(rep.decided_at ?? rep.created_at, lang) })}{said}</p>}
+              {!r.hidden && (rep?.status === 'open' ? <InPlace id={`report-${r.id}`} className="note sm">{tr('Being checked by a moderator since {date}, after your report. The review stays up meanwhile.', { date: dateLabel(rep.created_at, lang) })}{said}</InPlace> : <ReportForm review={r.id} />)}
             </div>
           );
         })}

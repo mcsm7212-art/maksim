@@ -26,7 +26,8 @@ export async function addReminder(_p: S, f: FormData): Promise<S> {
   // pressed once more because no answer came: the reminder of the first press stands there already
   const q = sb.from('home_reminders').select('id').eq('title', title).in('due', days).is('done_at', null).limit(1), there = again ? await (booking ? q.eq('booking_id', booking) : q.is('booking_id', null)) : null;
   const { error } = there?.error || there?.data?.length ? { error: there.error } : await sb.from('home_reminders').insert({ title, due, booking_id: booking });
-  if (error) return { error: error.message.includes('limit') ? 'You can keep up to 30 open reminders. Mark one done or remove one first.' : failed(error, 'Could not save. Try again.') };
+  // ('twice': these words for this day stand there since a moment, 0109: the button was pressed twice)
+  if (error && !error.message.startsWith('twice:')) return { error: error.message.includes('limit') ? 'You can keep up to 30 open reminders. Mark one done or remove one first.' : failed(error, 'Could not save. Try again.') };
   revalidatePath('/my-home');
   return { ok: 'Reminder saved.' };
 }

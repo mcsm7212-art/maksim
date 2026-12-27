@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import ActionForm from './ActionForm';
 import { useT } from './I18n';
 import { answerProblem } from '@/app/orders/actions';
+import { WENT_FIRST } from '@/lib/lost';
 import { OTHER_ANSWER } from '@/lib/orders';
 
 /** The answer of the other side to a report on a visit: open while there is none, folded behind "Change your answer" later. An
@@ -12,10 +13,11 @@ export default function AnswerProblem({ id, problem, answer, seen, until }: { id
   /** Until when the answer is due, in words. */ until: string }) {
   const t = useT(); const [open, setOpen] = useState(!answer);
   // The page draws itself anew while somebody types: the answer that stood here when the typing began goes along with the words, not the one
-  // that has come since. The first send over that one is refused and says so; from then on it has been read.
+  // that has come since. The first send over that one is refused and says so; from then on it has been read. (So has one's own, from a press
+  // whose answer was lost.)
   const [known, setKnown] = useState(seen); const typing = useRef(false), now = useRef(seen); now.current = seen;
   useEffect(() => { if (!typing.current) setKnown(seen); }, [seen]);
-  const said = (error: string | undefined) => { if (error && error !== OTHER_ANSWER) return; typing.current = false; setKnown(now.current); };
+  const said = (error: string | undefined) => { if (error && error !== OTHER_ANSWER && error !== WENT_FIRST) return; typing.current = false; setKnown(now.current); };
   return (
     <details className={answer ? 'notes-box' : undefined} style={{ marginTop: 8 }} open={open} onToggle={(e) => setOpen(e.currentTarget.open)} onInput={() => { typing.current = true; }}>
       <summary className="sm" hidden={!answer && open}>{t(answer ? 'Change your answer' : 'Your answer')}</summary>

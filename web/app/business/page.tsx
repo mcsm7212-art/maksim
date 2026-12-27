@@ -3,6 +3,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { TRADES, type Trade } from '@/lib/catalog';
 import { notesText } from '@/lib/request-frame';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -11,7 +12,7 @@ import { lastAsked } from '@/lib/asked-at';
 import { companyOrders, officeWaits, reportsToAnswer } from '@/lib/order-count';
 import { visitUnclosed } from '@/lib/orders';
 import { extra, read } from '@/lib/read';
-import { allRows, clientPhone, dayNo, lateness, officeBookable, soonFirst, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
+import { allRows, cannotSend, clientPhone, dayNo, lateness, officeBookable, soonFirst, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
 import { lengthWords } from '@/lib/visit-length';
 import AskCheck from '@/components/AskCheck';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
@@ -22,6 +23,7 @@ import { HIDDEN_AMOUNT, usd } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
 import { waitFor } from '@/lib/wait';
 import AutoRefresh from '@/components/AutoRefresh';
+import InPlace from '@/components/InPlace';
 import Press from '@/components/Press';
 import { confirmVisit, keepTechnician } from './actions';
 import AssignBox from './AssignBox';
@@ -33,6 +35,8 @@ import WaitsOwner, { waitedCompany } from './WaitsOwner';
 import Stars from '@/components/Stars';
 import { reviewStars, starText } from '@/lib/reviews';
 import { ReplyForm } from '@/app/account/reviews/ReviewTools';
+import { textLang } from '@/lib/text-lang';
+import Spoken from '@/components/Spoken';
 
 export const generateMetadata = titled('Business');
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -82,11 +86,11 @@ export default async function Business({ searchParams }: { searchParams: Promise
   // when each request was last put to the technician (sent, moved by the client, or its time picked)
   const rqIds = bookings.filter((b: any) => b.status === 'requested').map((b: any) => b.id);
   const askedAt = await lastAsked(sb, rqIds);
-  // the team as the office plans with it (the next two weeks, and the days of every job listed here, so a job weeks
+  // the team as the office plans with it (the next month, and the days of every job listed here, so a job weeks
   // ahead still shows who is free then): free or busy at a visit's time, visits that day, distance
   const at = bookings.map((b: any) => (b.starts_at ? new Date(b.starts_at).getTime() : NaN)).filter((t) => Number.isFinite(t));
-  const plan = await teamPlan(sb, co.id, new Date(Math.max(now - 30 * 864e5, Math.min(now - 864e5, ...at.map((t) => t - 864e5)))),
-    new Date(Math.min(now + 120 * 864e5, Math.max(now + 15 * 864e5, ...at.map((t) => t + 15 * 864e5))))); // (the longest visit takes 14 days)
+  const [plan, barred] = await Promise.all([teamPlan(sb, co.id, new Date(Math.max(now - 30 * 864e5, Math.min(now - 864e5, ...at.map((t) => t - 864e5)))),
+    new Date(Math.min(now + 120 * 864e5, Math.max(now + 30 * 864e5, ...at.map((t) => t + 15 * 864e5))))), cannotSend(sb, bookings.map((b: any) => b.id))]); // (the longest visit takes 14 days)
   // Public reviews of company jobs: the office hears about each one and can answer it here (one reply per review,
   // from the technician or the office, whoever answers first). Low marks with no answer come first.
   const teamReviews = read(await sb.from('reviews')
@@ -156,8 +160,8 @@ export default async function Business({ searchParams }: { searchParams: Promise
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{shownName(r.author_name, tr, 'Client')}</b><Stars n={n} label={tr('{n} of 5 stars', { n: starText(n) })} /></div>
         {!reply && n < 3 && <span className="badge p" style={{ alignSelf: 'flex-start' }}>{tr('Low rating, no answer yet: answer it first')}</span>}
         <div className="mu xs rev-meta">{pro?.slug ? <Link href={`/pro/${pro.slug}#reviews`}>{pro.display_name}</Link> : pro?.display_name} · {jobName(r.booking ?? r, lang, tr('Job by agreement'))} · {dateLabel(r.created_at, lang)}</div>
-        {r.body && <div>{r.body}</div>}
-        {reply ? <div className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply')} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div></div>
+        {r.body && <div lang={textLang(r.body)}>{r.body}</div>}
+        {reply ? <InPlace id={`reply-${r.id}`} className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply')} · {dateLabel(reply.created_at, lang)}</b><span lang={textLang(reply.body)}>{reply.body}</span></div></InPlace>
           : <ReplyForm review={r.id} words={r.body} waitUntil={n < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
       </div>
     );
@@ -171,7 +175,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
       <p id="status" className="mu sm" style={{ marginTop: 0 }}>{co.status === 'verified' ? <>{tr('Public page:')} <Link href={`/company/${co.slug}`}>/company/{co.slug}</Link></>
         : co.status === 'suspended' ? <><span className="badge p">{tr('Page closed by NovaFides')}</span> {tr('Questions about the check: support@novafides.pro')}</>
         : tr('Waiting for license verification. Your page goes public after the check.')} · <Link href="/business/profile">{tr(owner ? 'Edit company page' : 'Company page')}</Link></p>
-      {sp.joined && co.status === 'pending' && <p className="okmsg" role="status">{tr('The company is registered. NovaFides checks the license by hand. The answer comes to Notifications, and by email if your emails are on. Technicians can join after the check.')}</p>}
+      {sp.joined && co.status === 'pending' && <p className="okmsg" role="status">{tr('The company is registered. NovaFides checks the license by hand. The answer comes to Notifications, and by email if your emails are on. Technicians can join after the check.')}{Object.hasOwn(TRADES, sp.joined) && <><br />{tr('It keeps the trade of your first press: {trade}. To change the trade, write to support@novafides.pro.', { trade: tr(TRADES[sp.joined as Trade].name) })}</>}</p>}
       <AskCheck kind="company" id={co.id} tr={tr} lang={lang} mayAsk={owner} number={co.license_no} />
       <div className="chips" style={{ marginBottom: 14 }}>
         <Link href="/business/board" className="btn">{tr("Open the schedule")}</Link>
@@ -196,7 +200,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
             <div key={r.id} className="card formcard office-ask">
               <span><b>{r.kind === 'cant_make' ? tr('{name} can’t make it to a visit', { name: whoSaid(r) }) : tr('{name} asks for another technician', { name: tr('The client') })}</b>
                 <span className="mu xs"> · {inlineSlot(r.created_at, tr, lang)}</span></span>
-              {r.note && <span className="sm">“{r.note}”</span>}
+              {r.note && <span className="sm" lang={textLang(r.note)}>{tr('“{q}”', { q: r.note })}</span>}
               <span className="chips">
                 <Link className="btn ghost sm" href={`/orders/${r.booking_id}`}>{tr('Open the visit')}</Link>
                 {!r.author_id || nameOf.has(r.author_id) || r.kind === 'other_tech' ? keep(r) : null}
@@ -236,7 +240,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
               <span><span className="status">{tr(ended ? 'The day has passed: say how it went' : b.status === 'needs_time' && !b.quote_id ? 'Waiting for the client to pick a time' : STATUS[b.status] ?? b.status)}</span>
                 <h3 style={{ margin: '4px 0' }}><Link href={`/orders/${b.id}`}>{jobName(b, lang, tr('Estimate visit'))}</Link></h3>
                 <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {shownName(b.client?.full_name || b.client_name, tr, 'Client')}{ph.tel && b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
-                {ph.notes && <span className="mu xs" style={{ display: 'block' }}>“{notesText(ph.notes, tr, lang)}”</span>}
+                {ph.notes && <span className="mu xs" style={{ display: 'block' }}><Spoken text={tr('“{q}”', { q: notesText(ph.notes, tr, lang) })} /></span>}
                 {ph.tel && <span className="xs" style={{ display: 'block' }}>{tr('Client phone:')} <a href={`tel:${ph.tel}`}>{ph.text}</a></span>}
                 {b.status === 'requested' && <span className="mu xs" style={{ display: 'block' }}>⏳ {tr('waiting {t}', { t: waitFor(since, tr) })}{b.starts_at && !tm.closed ? ` · ${tr(b.quote_id && b.pro ? 'confirm by {time}' : 'closes at {time}', { time: inlineSlot(new Date(new Date(b.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}` : ''}</span>}</span>
               <span className="sm">{b.pro ? <>{tr('Tech:')} <b>{b.pro.display_name}</b><br /><span className="mu xs">{tr(b.chosen_by === 'client' ? 'Chosen by client: changes need their OK' : 'Assigned by office')}</span>
@@ -245,7 +249,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
             {ended && <Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/orders/${b.id}#how`}>{tr('Say how it went')}</Link>}
             {ask.map((r) => <div key={r.id} className="note sm office-ask" style={{ margin: 0 }}>
               {/* (somebody who is not on this visit any more: they left the team, and the visit waits for another technician) */}
-              <span>{r.kind === 'cant_make' ? `🙋 ${r.author_id === b.pro_id ? tr('The technician can’t make it') : tr('{name} can’t make it to a visit', { name: whoSaid(r) })}` : `🔄 ${tr(under(b) ? 'The client asks for another technician' : 'The client asks for another technician: your pick applies at once')}`}{r.note ? `: “${r.note}”` : ''} <span className="mu xs">· {inlineSlot(r.created_at, tr, lang)}</span></span>
+              <span>{r.kind === 'cant_make' ? `🙋 ${r.author_id === b.pro_id ? tr('The technician can’t make it') : tr('{name} can’t make it to a visit', { name: whoSaid(r) })}` : `🔄 ${tr(under(b) ? 'The client asks for another technician' : 'The client asks for another technician: your pick applies at once')}`}{r.note && <>: <span lang={textLang(r.note)}>{tr('“{q}”', { q: r.note })}</span></>} <span className="mu xs">· {inlineSlot(r.created_at, tr, lang)}</span></span>
               <span className="chips" style={{ marginTop: 6 }}>
                 {b.pro_id && (r.kind === 'other_tech' || r.author_id === b.pro_id) && keep(r, b.pro_id)}
                 <Link className="btn ghost sm" href={`/orders/${r.booking_id}`}>{tr('Open the visit')}</Link>
@@ -259,7 +263,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
             {b.proposed && !tm.closed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
             {tm.late && <p className="note sm">{tr(b.quote_id && b.pro ? 'Too late to confirm: less than an hour is left. The agreed price stays, and the client picks another time.' : 'Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}
             {['on_the_way', 'in_progress'].includes(b.status) ? !ask.length && !ended && <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.closed && tm.byClient ? null
-              : <AssignBox b={b} plan={plan} asks={ask} tr={tr} lang={lang} open={sp.open === b.id} summary={fold ? 'linkbtn sm' : 'btn sm'} now={now} />}
+              : <AssignBox b={b} plan={plan} barred={barred.get(b.id)} asks={ask} tr={tr} lang={lang} open={sp.open === b.id} summary={fold ? 'linkbtn sm' : 'btn sm'} now={now} />}
             {tm.clientPicks && !['on_the_way', 'in_progress'].includes(b.status) && <span className="mu xs">{tr('The client picks the time and address')}</span>}
             {b.status === 'requested' && b.pro && !tm.closed && <Press action={confirmVisit} at={`/business#job-${b.id}`}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="seen_pro" value={b.pro_id} />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></Press>}
           </div>

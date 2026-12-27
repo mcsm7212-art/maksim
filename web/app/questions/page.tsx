@@ -15,6 +15,7 @@ import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import QuestionForm from './QuestionForm';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('Questions');
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
           <Link key={q.id} href={`/questions/${q.id}`} className="card qrow">
             <span className="qcount" aria-label={nForm(q.answers, lang, FORMS.answers)}><b className="num">{q.answers}</b><small>{nWord(q.answers, lang, FORMS.answers)}</small></span>
             <span style={{ minWidth: 0 }}>
-              <b>{q.title}</b>{q.bestId && <span className="badge ok" style={{ marginLeft: 8 }}>✓ {tr('Solved')}</span>}
+              <b lang={textLang(q.title)}>{q.title}</b>{q.bestId && <span className="badge ok" style={{ marginLeft: 8 }}>✓ {tr('Solved')}</span>}
               <br /><span className="mu xs">{shownName(q.name, tr)} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} /></span>
             </span>
           </Link>

@@ -36,7 +36,7 @@ async function startChat(f: FormData): Promise<{ error: string }> {
   if (/^[0-9a-f-]{36}$/.test(job)) {
     const { data: chat, error } = await sb.rpc('open_job_chat', { b_id: job });
     if (error && !refused(error.code)) return { error: LOST_PRESS };
-    if (error || !chat) return { error: chatError(error?.message ?? '') };
+    if (error || !chat) return { error: chatError(error?.message ?? '', f.get('office') ? 'office' : 'pro') };
     redirect(at(chat));
   }
   // "takes no messages from other pros" is for a colleague only; a client a pro blocked reads that they take none now
@@ -56,7 +56,8 @@ async function startChat(f: FormData): Promise<{ error: string }> {
   if (found) redirect(at(found.id));
   const { data, error } = await sb.from('conversations').insert({ client_id: me.id, company_id: target.id }).select('id').single(); if (noAnswer(error)) return lost;
   const chat = data ?? (error?.code === '23505' ? (await mine()).data : null); // 23505: opened at the same moment in another tab
-  if (!chat) return no(error?.message);
+  // (a technician of this company reads why under the button: its page says nothing to the company's own people)
+  if (!chat) return me.companies.some((c) => c.id === target.id && c.role === 'technician') ? { error: chatError(error?.message ?? '', 'office') } : no(error?.message);
   redirect(at(chat.id));
 }
 

@@ -16,7 +16,7 @@ import { blockedSay } from './things';
 export type InviteStatus = 'asked' | 'yes' | 'no' | 'withdrawn' | 'cancelled';
 export type JobInvite = { id: string; fromId: string; toId: string; startsAt: string; hours: number; city: string; task: string; pay: string; bookingId: string | null;
   status: InviteStatus; moved: boolean; /** they had said yes, and the visit moved since: a promised job is always told about (0103) */ wasYes: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; /** null: nobody of the two (the visit was cancelled, moved to another pro or is over) */ closedBy: string | null; closeNote: string; createdAt: string; /** when the colleague was last asked: with the invite, or when the visit moved (0111) */ askedAt: string;
-  /** closed by the site: the inviter has no confirmed license any more, NovaFides stopped their page, or the visit was done before this time (0111) */ closedWhy: 'license' | 'stopped' | 'done' | null;
+  /** closed by the site: the inviter has no confirmed license any more, NovaFides stopped their page or that of their company, or the visit was done before this time (0111, 0112) */ closedWhy: 'license' | 'stopped' | 'company' | 'done' | null;
   /** the visit ended while the helper was there: the time after it is free again in both calendars (0111) */ overAt: string | null };
 /** The other one of the two, as a list line shows them. */
 export type InviteWith = JobInvite & { mine: boolean; name: string; slug: string | null };

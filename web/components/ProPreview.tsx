@@ -1,5 +1,4 @@
 'use client';
-import { useEffect } from 'react';
 import { tradeLabel, usd, type Trade } from '@/lib/catalog';
 import { colorWord } from '@/lib/colors';
 import { callName, tradeLine } from '@/lib/display-name';
@@ -8,6 +7,7 @@ import HeroJobs from './HeroJobs';
 import { useLang, useT } from './I18n';
 import Icon from './Icon';
 import LicenseTag from './LicenseTag';
+import OverPage from './OverPage';
 import { FORMS, nForm, yearsWord } from '@/lib/i18n-base';
 import type { LicenseInfo } from '@/lib/license-of';
 import { JOBS_COUNTER_MIN } from '@/lib/levels';
@@ -20,7 +20,6 @@ export type PreviewData = { /** what stands above the name on the real page */ m
  *  the same marks, words, jobs and places as in app/pro/[slug]. */
 export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewData; onClose: () => void; onMirror?: () => void; busy?: boolean }) {
   const t = useT(); const lang = useLang();
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
   const first = callName(d.name) || t('Your name');
   const tl = tradeLine({ ...d, company: d.company ? { name: d.company } : null, inCompany: d.company != null });
   const line = (d.businessName ? tl.key : t(tl.key, tl.vars)).toUpperCase(), role = tl.role ? t(tl.role).toUpperCase() : '';
@@ -31,12 +30,12 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
   const popular = (d.jobsDone ?? 0) >= JOBS_COUNTER_MIN && jobs.every((j) => (j.done ?? 0) > 0);
   const skills = d.skills; // one tag per skill, all of them, like on the page (the form decides the list)
   return (
-    <div className="pv" role="dialog" aria-modal="true" aria-label={t('Preview of your page')} onClick={onClose}>
+    <OverPage className="pv" label={t('Preview of your page')} onClose={onClose}>
       <div className="pv-box" onClick={(e) => e.stopPropagation()}>
         <div className="pv-top">
           <b>👁 {t('This is how clients will see your page')}</b>
           <span className="chips">
-            {onMirror && (d.figure || d.photo) && <button type="button" className="btn ghost sm" onClick={onMirror} disabled={busy}>⇋ {t('Mirror')}</button>}
+            {onMirror && (d.figure || d.photo) && <button type="button" className="btn ghost sm" onClick={busy ? undefined : onMirror} aria-disabled={busy || undefined}>⇋ {t('Mirror')}</button>}
             <button type="button" className="btn sm" onClick={onClose}>{t('Back to editing')}</button>
           </span>
         </div>
@@ -71,6 +70,6 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
         </div>
         {!d.figure && <p className="mu xs" style={{ margin: '10px 4px 0' }}>{t('Tip: add a full-height photo, and your page shows you standing in the glow of your clothes color.')}</p>}
       </div>
-    </div>
+    </OverPage>
   );
 }

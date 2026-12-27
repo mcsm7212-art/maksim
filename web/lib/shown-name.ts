@@ -8,6 +8,7 @@ const OURS = new Set(['Former client', 'NovaFides member']);
 export const nameInText = (name: string, tr: T, lang: Lang): string => { if (!OURS.has(name) || lang === 'en') return name; const x = tr(name); return `${lang === 'es' ? 'un ' : ''}${x.charAt(0).toLocaleLowerCase(lang)}${x.slice(1)}`; };
 const RU: [RegExp, string, string][] = [[/(^|[\s(])(от|у|для) /, 'участника', 'бывшего клиента'], [/(^|[\s(])(с|со) /, 'участником', 'бывшим клиентом'], [/(^|[\s(])(к) /, 'участнику', 'бывшему клиенту']];
 export const nameForms = (text: string, lang: Lang): string => {
+  if (lang === 'ru') text = text.replace(/(^|[\s(])(с|от|у|к) клиент(?:ом|а|у) (?=участник NovaFides|бывший клиент)/gi, '$1$2 '); // («с клиентом {b}»: "client" once is enough)
   if (lang === 'ru') for (const [re, one, two] of RU) text = text.replace(new RegExp(`${re.source}(участник(?= NovaFides)|бывший клиент)`, 'gi'), (_, a, b, w) => `${a}${b} ${/^у/i.test(w) ? one : two}`);
   return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
 };

@@ -53,4 +53,5 @@ const t = (l: Lang) => makeT(l);
 is([firstShown('Dana Lee', t('ru'), 'ru'), firstShown(' Ken ', t('en')), firstShown('', t('es'), 'es'), firstShown(null, t('en'))], ['Dana', 'Ken', '', ''], 'a first name');
 is([firstShown('Former client', t('en')), firstShown('Former client', t('es')), firstShown('Former client', t('ru'))], ['Former client', t('es')('Former client'), t('ru')('Former client')], 'whole, in the reader’s language');
 is(firstShown('Former client', t('es'), 'es').startsWith('un '), true, 'inside a Spanish sentence'); is(nameForms(`Отзыв от ${firstShown('Former client', t('ru'), 'ru')}`, 'ru'), 'Отзыв от бывшего клиента', 'inside a Russian one');
+is([nameForms('о проблеме по заказу с клиентом бывший клиент.', 'ru'), nameForms('ваш заказ от клиента участник NovaFides открыт', 'ru'), nameForms('по заказу с клиентом Cora W.', 'ru')], ['О проблеме по заказу с бывшим клиентом.', 'Ваш заказ от участника NovaFides открыт', 'По заказу с клиентом Cora W.'], 'the word "client" stands once');
 console.log(`order-end: ${n} passed`);

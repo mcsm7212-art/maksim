@@ -136,6 +136,8 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   const add = (kind: InvLine['kind'], description = '') => setRows([...rows, { kind, description, qty: '1', price: '' }]);
   // The client did not hire the pro: the bill is the fee they saw when asking, and nothing else.
   const feeRows: Row[] = ([['Visit fee', fees.visit], ['Urgent visit', fees.urgent]] as const).filter(([, n]) => n > 0).map(([description, n]) => ({ kind: 'fee', description, qty: '1', price: n.toFixed(2) }));
+  // Nothing but those fees stands on the bill, at whatever price: "bill only this" once more keeps the lines that they took the place of.
+  const onlyFees = rows.every((r) => emptyRow(r) || feeRows.some((f) => f.kind === r.kind && f.description === r.description));
   const feeWords = [fees.visit > 0 && t('visit fee {sum}', { sum: usdShort(fees.visit) }), fees.urgent > 0 && t('urgent visit {sum}', { sum: `+${usdShort(fees.urgent)}` })].filter(Boolean).join(', ');
   // a removed line can be put back for 8 seconds (an empty one is simply gone)
   const undo = useUndo<Row>();
@@ -220,7 +222,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
         {offer != null && latest == null && <span className="mu sm">{t('The client did not answer your quote of {sum}, so that price was not agreed. The lines here are from it.', { sum: usd(offer) })}</span>}
         {unpriced && latest == null && !shut && <span className="mu sm">{t('No price was agreed on NovaFides for this job. The client will read that beside the sum to pay, so describe the lines clearly.')}</span>}
         {unpriced && latest == null && feeRows.length > 0 && !another && <span className="sm">{t('When asking, the client saw: {fees}.', { fees: feeWords })}{fees.visit > 0 && <> {t('If they hired you, the visit fee goes toward the price of the work.')}</>}{' '}
-          <button type="button" className="btn ghost sm wrapbtn" onClick={() => { if (JSON.stringify(rows) === JSON.stringify(feeRows)) return; undo.clear(); setAside(rows); setRows(feeRows); }}>{t('They did not hire me: bill only this')}</button></span>}
+          <button type="button" className="btn ghost sm wrapbtn" onClick={() => { if (JSON.stringify(rows) === JSON.stringify(feeRows)) return; undo.clear(); if (!aside || !onlyFees) setAside(rows); setRows(feeRows); }}>{t('They did not hire me: bill only this')}</button></span>}
         {/* (until the lines are changed: what is written after it would go with the old lines) */}
         {aside && JSON.stringify(rows) === JSON.stringify(feeRows) && <UndoBar text={t('Your lines were taken off: only the fees from the request are on the bill now.')} onUndo={() => { setRows(aside); setAside(null); }} />}
         {rows.map((l, i) => (

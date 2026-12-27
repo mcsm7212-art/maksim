@@ -17,10 +17,13 @@ import { waitingChats } from '@/lib/pro-today';
 import { extra, read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { siteState } from '@/lib/site-state';
-import { usd } from '@/lib/money';
+import { HIDDEN_AMOUNT, usd } from '@/lib/money';
+import { moneyHidden } from '@/lib/money-view';
+import MoneyToggle from '@/components/MoneyToggle';
 import { openChat } from './actions';
 import { jobWords } from '@/lib/job-name';
 import { messageText } from './words';
+import Spoken from '@/components/Spoken';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Messages') }; }
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -113,6 +116,10 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const peerNames = new Map<string, string>(), staffNames = new Map<string, string>();
   // (the pro's own automatic reply is no answer of theirs: the client's words before it are what waits)
   const lastOf = (c: any) => (c.client_id !== me.id && c.messages?.[0]?.auto && c.messages[1]) || c.messages?.[0];
+  /** The quote that is newer than every message of the chat. */
+  const quoteOf = (c: any) => { const q = lastQuote.get(c.id), last = lastOf(c); return q && (!last || q.created_at > last.created_at) ? q : null; };
+  // "Hide amounts" is on: dots for the quotes that this reader or their office has sent (what a pro is asked to pay as a client stays, as on Requests)
+  const hides = Boolean(me.pro || me.companies.length) && await moneyHidden(), dots = hides && rows.some((c: any) => c.client_id !== me.id && quoteOf(c));
   const byStaff = (c: any): string | null => { const s = lastOf(c)?.sender_id; return c.company_id && s && c.client_id !== me.id && s !== c.client_id && s !== me.id ? s : null; };
   await Promise.all([...(data ?? []).filter((c: any) => c.peer_id || (c.between_pros && !mateOf(c))).map(async (c: any) => {
     const other = c.client_id === me.id ? c.peer_id ?? c.pro_id : c.client_id;
@@ -150,13 +157,14 @@ export default async function Messages({ searchParams }: { searchParams: Promise
         <Link className="chip" aria-current={(!shelf) ? 'true' : undefined} href="/messages">{tr('All')} <b>{all.length}</b></Link>
         {SHELVES.filter(([k]) => count(k) > 0 || k === shelf).map(([k, l]) => <Link key={k} className={`chip${(k === 'new' || k === 'mine') && count(k) > 0 ? ' hot' : ''}`} aria-current={shelf === k ? 'true' : undefined} href={`/messages?shelf=${k}`}>{tr(l)} <b>{count(k)}</b></Link>)}
       </div>}
+      {dots && <div className="chips" style={{ marginBottom: 12 }}><MoneyToggle hidden tr={tr} /></div>}
       <div className="list">
         {rows.map((c: any) => {
           const iAmClient = c.client_id === me.id;
           const mate = mateOf(c), role = teamRole(c), myOffice = iAmClient && me.companies.some((x) => x.id === c.company_id);
           const title = mate ? mate.display_name : c.peer_id || c.between_pros ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.pro_name ?? c.company?.name ?? c.company_name ?? tr('Pro')) : `${shownName(c.client?.full_name || c.client_name, tr, role ? 'Team member' : 'Client')}${c.company ? ` · ${c.company.name}` : ''}`;
           const last = lastOf(c); const staffer = byStaff(c);
-          const q = lastQuote.get(c.id); const quoteLast = q && (!last || q.created_at > last.created_at);
+          const q = quoteOf(c);
           const news = fresh.get(c.id) ?? 0;
           const wq = waiting.get(c.id);
           // a client sees whom they write to: the pro's photo, or the company's logo; colleagues see each other
@@ -164,7 +172,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           return (
             <Link key={c.id} href={`/messages/${c.id}`} className={`card bk${face ? ' chat-row' : ''}`} style={{ textDecoration: 'none', ...(face ? {} : { gridTemplateColumns: 'minmax(0, 1fr) auto' }) }}>
               {face && <span className="chat-ava" aria-hidden><Figure name={face.name || '?'} accent={face.accent ?? '#B57A50'} photo={face.photo ?? null} /></span>}
-              <span style={{ minWidth: 0 }}><b style={{ marginRight: 4 }}>{title}</b>{(c.between_pros || role || myOffice) && <> <span className="badge cu">{tr(role === 'technician' ? 'Your technician' : myOffice ? 'Your office' : 'Colleague')}</span></>}{c.quiet && !iAmClient && <> <span className="badge n" title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span></>}{c.peer_id && <> <span className="badge n">{tr('Neighbor')}</span></>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${jobWords(q.title, lang)}` : last ? `${last.auto ? `🤖 ${tr('Auto-reply')}: ` : last.sender_id === me.id ? `${tr('You')}: ` : staffer ? `${staffNames.get(staffer)}: ` : ''}${messageText(last.body, tr, lang) || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : qs ? tr('No messages yet') : ''}</span>
+              <span style={{ minWidth: 0 }}><b style={{ marginRight: 4 }}>{title}</b>{(c.between_pros || role || myOffice) && <> <span className="badge cu">{tr(role === 'technician' ? 'Your technician' : myOffice ? 'Your office' : 'Colleague')}</span></>}{c.quiet && !iAmClient && <> <span className="badge n" title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span></>}{c.peer_id && <> <span className="badge n">{tr('Neighbor')}</span></>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q ? <>🧾 {tr('Quote: {total}', { total: hides && !iAmClient ? HIDDEN_AMOUNT : usd(Number(q.total)) })} · <Spoken text={jobWords(q.title, lang)} /></> : last ? <>{last.auto ? `🤖 ${tr('Auto-reply')}: ` : last.sender_id === me.id ? `${tr('You')}: ` : staffer ? `${staffNames.get(staffer)}: ` : ''}{last.body ? <Spoken text={messageText(last.body, tr, lang)} /> : last.photo_url ? `📷 ${tr('Photo')}` : ''}</> : qs ? tr('No messages yet') : ''}</span>
                 {wq && <span className="qwait xs">🧾 {tr('Quote {total} waits for your answer', { total: usd(Number(wq.total)) })}</span>}</span>
               <span className="mu xs" style={{ textAlign: 'right', flex: 'none' }}>{news > 0 && <><span className="badge cu">{nForm(news, lang, FORMS.fresh)}</span><br /></>}<time dateTime={c.last_message_at}>{chatWhen(c.last_message_at, lang)}</time></span>
             </Link>

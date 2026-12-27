@@ -9,6 +9,7 @@ import { callName } from '@/lib/display-name';
 import { getT, titled } from '@/lib/i18n';
 import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
+import { pacificParts } from '@/lib/time';
 import { addOutsideReview } from './actions';
 
 export const generateMetadata = titled('Confirm a past job', { robots: { index: false } });
@@ -20,7 +21,7 @@ export default async function ConfirmPast({ params }: { params: Promise<{ slug: 
   if (pro.slug !== slug) redirect(`/pro/${pro.slug}/confirm`); // the link was given out with an address the pro had before
   const tr = await getT(); const me = await getMe();
   if (!me) redirect(`/login?next=${encodeURIComponent(`/pro/${pro.slug}/confirm`)}`);
-  const year = new Date().getFullYear(); const first = callName(pro.name);
+  const { y: year } = pacificParts(new Date()); const first = callName(pro.name);
   // One review of a person for a pro: written again, it takes the place of the first (add_outside_review, 0103), so the form opens with it.
   const sb = await supabaseServer();
   // Not for somebody of the pro's own company, its owner or manager: the database refuses it (0109), and the page says it before.

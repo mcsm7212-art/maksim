@@ -1,6 +1,7 @@
 // Notifications are stored in English by the database; this shows them in the reader's language.
 import { SERVICES } from './catalog';
 import { FORMS, nForm, svcName, type Forms, type Lang, type T } from './i18n-base';
+import { hideSums } from './money';
 import { dayWords, stampWords } from './time';
 import { nameForms, nameInText } from './shown-name';
 
@@ -57,6 +58,7 @@ const PATTERNS: [RegExp, string][] = [
   // What stands behind the news about a license or a stopped page (TAIL below), or alone (0111, 0112).
   [/^Your own open visits that need this license: (\d+)\. They cannot start now, and their clients know\.$/, 'Your own open visits that need this license: {a}. They cannot start now, and their clients know.'],
   [/^Invites to colleagues closed: (\d+)\. Without an active contractor license nobody may work for you\.$/, 'Invites to colleagues closed: {a}. Without an active contractor license nobody may work for you.'],
+  [/^Invites to colleagues closed: (\d+)\.$/, 'Invites to colleagues closed: {a}.'],
   // How long a visit takes (0104).
   [new RegExp(`^The job with (.+) takes ${L} by your quote, but your next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by your quote, but your next visit starts at {c}. Move one of the two visits.'],
   [new RegExp(`^The job with (.+) takes ${L} by the quote of (.+), but their next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by the quote of {c}, but their next visit starts at {d}. Move one of the two visits.'],
@@ -102,6 +104,9 @@ const PATTERNS: [RegExp, string][] = [
   [/^Your company was not approved: ([^]+)\. Your open visits are closed and their clients know\.$/, 'Your company was not approved: {a}. Your open visits are closed and their clients know.'],
   [/^NovaFides stopped the page of your company: the CSLB license #(.+) is not active in the official list\.$/, 'NovaFides stopped the page of your company: the CSLB license #{a} is not active in the official list.'],
   [/^NovaFides stopped your page: ([^]+)\.$/, 'NovaFides stopped your page: {a}.'],
+  // (a page that was refused or stopped before, and asked for another check: 0112)
+  [/^NovaFides looked again, and your page stays closed: ([^]+)\.$/, 'NovaFides looked again, and your page stays closed: {a}.'],
+  [/^NovaFides looked again, and the page of your company stays closed: ([^]+)\.$/, 'NovaFides looked again, and the page of your company stays closed: {a}.'],
   [/^NovaFides stopped the page of your company: ([^]+)\.$/, 'NovaFides stopped the page of your company: {a}.'],
   [/^A warning from NovaFides: ([^]+)\.$/, 'A warning from NovaFides: {a}.'],
   [/^We checked your page again: it is open, and clients can ask you for visits\. We could not confirm your CSLB license number, so it was removed\. The license of (.+) still covers your jobs\.$/, 'We checked your page again: it is open, and clients can ask you for visits. We could not confirm your CSLB license number, so it was removed. The license of {a} still covers your jobs.'],
@@ -156,8 +161,14 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) assigned (.+) to your visit\.$/, '{a} assigned {b} to your visit.'],
   [/^(.+) changed your technician: (.+) → (.+)\.$/, '{a} changed your technician: {b} → {c}.'],
   [/^(.+) asks to change your technician to (.+)\. Your approval is needed\.$/, '{a} asks to change your technician to {b}. Your approval is needed.'],
+  // (the technician of that question cannot come any more: 0109)
+  [/^(.+) no longer asks to change your technician\. (.+) stays your technician\.$/, '{a} no longer asks to change your technician. {b} stays your technician.'],
+  [/^Your question to (.+) about another technician is closed: (.+) cannot come\. (.+) stays on the visit\.$/, 'Your question to {a} about another technician is closed: {b} cannot come. {c} stays on the visit.'],
   [/^Your technician is no longer with (.+)\. The office will assign another one and confirm the time with you\. You can also cancel the visit\.$/, 'Your technician is no longer with {a}. The office will assign another one and confirm the time with you. You can also cancel the visit.'],
   [/^(.+) left the (.+) team\. Their open visits are back in Open jobs to reassign\.$/, '{a} left the {b} team. Their open visits are back in Open jobs to reassign.'],
+  // (whoever leaves on the way to a visit or in the middle of one finishes it: nobody has to look for it in "Open jobs", 0109)
+  [/^(.+) left the (.+) team\. Their open visits are back in Open jobs to reassign\. The visit they are on now stays with them until it is done\.$/, '{a} left the {b} team. Their open visits are back in Open jobs to reassign. The visit they are on now stays with them until it is done.'],
+  [/^(.+) left the (.+) team\. The visit they are on now stays with them until it is done\.$/, '{a} left the {b} team. The visit they are on now stays with them until it is done.'],
   [/^(.+) left the (.+) team\.$/, '{a} left the {b} team.'],
   [/^You are no longer on the (.+) team\. The visit you are on now stays with you until it is done; the other company jobs are closed to you\. Your profile, reviews and job count stay yours\.$/, 'You are no longer on the {a} team. The visit you are on now stays with you until it is done; the other company jobs are closed to you. Your profile, reviews and job count stay yours.'],
   [/^You are no longer on the (.+) team\. Company jobs are closed to you\. Your profile, reviews and job count stay yours\.$/, 'You are no longer on the {a} team. Company jobs are closed to you. Your profile, reviews and job count stay yours.'],
@@ -217,6 +228,7 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^You do not need to come to the job with (.+) on ${S}: the visit was cancelled or changed\\.$`), 'You do not need to come to the job with {a} on {b}: the visit was cancelled or changed.'],
   [new RegExp(`^You do not need to come to the job with (.+) on ${S}: this pro has no confirmed contractor license now, and without one nobody may work for them\\.$`), 'You do not need to come to the job with {a} on {b}: this pro has no confirmed contractor license now, and without one nobody may work for them.'],
   [new RegExp(`^You do not need to come to the job with (.+) on ${S}: NovaFides stopped their page\\.$`), 'You do not need to come to the job with {a} on {b}: NovaFides stopped their page.'],
+  [new RegExp(`^You do not need to come to the job with (.+) on ${S}: NovaFides stopped the page of their company\\.$`), 'You do not need to come to the job with {a} on {b}: NovaFides stopped the page of their company.'],
   [new RegExp(`^(.+) moved the job to ${S}\\. Can you still come\\?$`), '{a} moved the job to {b}. Can you still come?'],
   [new RegExp(`^(.+) will bring a helper to your visit on ${S}: (.+)\\.$`), '{a} will bring a helper to your visit on {b}: {c}.'],
   [new RegExp(`^(.+) will come to your visit on ${S} without (.+)\\.$`), '{a} will come to your visit on {b} without {c}.'],
@@ -335,7 +347,11 @@ const COUNTS: [RegExp, Forms][] = [
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Behind the news of a license that ended, or of a stopped page, stands what it closed, each in a sentence of its own (0112: license_tail, refuse_check).
  *  They are worded one by one, so the news in front needs no second form for every one of them. */
-const TAIL = / (?:Your own open visits that need this license: \d+\. They cannot start now, and their clients know\.|Invites to colleagues closed: \d+\. Without an active contractor license nobody may work for you\.)$/;
+const TAIL = / (?:Your own open visits that need this license: \d+\. They cannot start now, and their clients know\.|Invites to colleagues closed: \d+\.(?: Without an active contractor license nobody may work for you\.)?)$/;
+/** A note to somebody as a client: its sum is what they were asked to pay. */
+const TO_PAY = /^(?:New invoice|Invoice|Reminder: invoice|New quote from|Updated quote from) \S|^.+ withdrew the quote for “/;
+/** The words of a note (`said`: in the reader's language) while "Hide amounts" is on: dots for the sums of one's work, not for what one was asked to pay as a client. */
+export const hiddenText = (body: string, said = body): string => (TO_PAY.test(body) ? said : hideSums(said));
 export function noteText(body: string, tr: T, lang: Lang = 'en'): string {
   const direct = tr(body);
   if (direct !== body) return direct;

@@ -22,6 +22,7 @@ import Press, { PressStep } from '@/components/Press';
 import Said from '@/app/friends/Said';
 import { askPro, clientPaid, markPaid, remindNow, sendInvoice, setAutoRemind, voidInvoice } from '../actions';
 import KeptBill from '../new/KeptBill';
+import { textLang } from '@/lib/text-lang';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Invoice') }; }
 
@@ -34,7 +35,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // The notes that lead here (sent, the client says it is paid, a reminder went out) are read once the bill has been shown.
   const page = `/invoice/${id}`, unread = await notesTo(sb, me.id, page);
   const inv = read<any>(await sb.from('invoices')
-    .select('*, client_name, pro:pros(display_name, business_name, company_id, slug), company:companies(name, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, trip_fee, urgent_fee, work_license, license_now, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, company_id))')
+    .select('*, client_name, pro:pros(display_name, business_name, company_id, slug), company:companies(name, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, status, address, starts_at, price_estimate, trip_fee, urgent_fee, work_license, license_now, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, company_id))')
     .eq('id', id).maybeSingle());
   if (!inv) { await notesSeen(sb, page, unread); notFound(); } // a bill that is no longer theirs: its notes lead nowhere
   const i = inv as any; const b = i.booking ?? {};
@@ -83,7 +84,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // a sent bill keeps the name its job went out with; the pro's words stay as written, the name of a catalog job is read in the reader's language
   const own: string = sent?.job || acc?.title || b.photo?.title || b.own_job || '';
   const job = jobWords(own, lang) || svcName(serviceById(b.service_id ?? ''), lang) || tr('Service visit');
-  const lineWords = (w: string) => <span lang={jobWords(w, lang) === w ? 'en' : undefined}>{jobWords(w, lang)}</span>;
+  const lineWords = (w: string) => <span lang={jobWords(w, lang) === w ? textLang(w, 'en') : undefined}>{jobWords(w, lang)}</span>;
   const billTo: string | null = sent ? (sent.bill ?? null) : (i.client?.full_name || i.client_name || null);
   const address: string | null = sent ? (sent.address ?? null) : (b.address ?? null);
   const visit: string | null = sent ? (sent.visit ?? null) : (b.starts_at ?? null);
@@ -125,7 +126,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
     if (conv?.id) return <Link className={cls} style={two} href={`/messages/${conv.id}?inv=${i.id}`}>{label}</Link>;
     const [k, slug] = i.company_id ? ['company', i.company?.slug] : ['pro', i.pro?.slug];
     // (no page of theirs any more, NovaFides stopped it: the job's own chat)
-    return <Press action={askPro} nav><input type="hidden" name={slug ? k : 'job'} value={slug ?? i.booking_id} /><input type="hidden" name="inv" value={i.id} /><button className={cls} style={two}>{label}</button></Press>;
+    return <Press action={askPro} nav><input type="hidden" name={slug ? k : 'job'} value={slug ?? i.booking_id} />{!slug && i.company_id && !['on_the_way', 'in_progress'].includes(i.booking?.status) && <input type="hidden" name="office" value="1" />}<input type="hidden" name="inv" value={i.id} /><button className={cls} style={two}>{label}</button></Press>;
   };
   // Reminders about the unpaid invoice, for whoever bills the job: what went out, what goes next, "Remind now" (0083).
   const rem = !mine || shut ? null : reminderPlan(i, tr, (iso) => momentDayWords(iso, lang), (iso) => inlineSlot(iso, tr, lang));
@@ -216,13 +217,13 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           : tr('The client said they paid on {d}{how}, and the bill was cancelled after that. Agree with them on the money in the job’s chat.', said)}</div>}
         {/* how to pay, or the plain fact that it is not written, with the way to ask: "as shown above" is said only when it stands above */}
         {asked && (i.payment_instructions
-          ? <div className="note"><b>{tr('How to pay')}:</b><br /><span style={{ whiteSpace: 'pre-wrap' }} lang="en">{i.payment_instructions}</span></div>
+          ? <div className="note"><b>{tr('How to pay')}:</b><br /><span style={{ whiteSpace: 'pre-wrap' }} lang={textLang(i.payment_instructions, 'en')}>{i.payment_instructions}</span></div>
           : isClient ? <div className="note"><b>{tr('How to pay')}:</b><br />{tr('It is not written on this bill. Ask in the job’s chat, and pay only with the details you get there.')}<div className="chips noprint" style={{ marginTop: 6 }}>{ask(tr('Ask how to pay'), 'btn ghost sm')}</div></div>
           : mine && !(shut && i.status !== 'draft') && <div className="note noprint">⚠ {i.status === 'draft'
             ? <>{tr(shut ? 'You have not written how to pay: add it before you issue the bill.' : 'You have not written how to pay. The client will have to ask you: add it before you send the bill.')}{' '}<Link href={`/invoice/new?edit=${i.id}#inv-pay`}>{tr('Add how to pay')} →</Link></>
             : <>{tr('This bill does not say how to pay: write it to the client in the job’s chat.')}{' '}{conv?.id && <Link href={`/messages/${conv.id}`}>{tr('Open the chat')} →</Link>}</>}</div>)}
         {asked && i.status === 'sent' && i.payment_instructions && <div className="sm">🔒 {tr('Pay only with the details on this invoice. If anyone asks you to pay another way or to another account, ask the pro in this job’s chat first.')}</div>}
-        {i.notes && <div className="sm" style={{ whiteSpace: 'pre-wrap' }} lang="en">{i.notes}</div>}
+        {i.notes && <div className="sm" style={{ whiteSpace: 'pre-wrap' }} lang={textLang(i.notes, 'en')}>{i.notes}</div>}
         {/* "pay the pro directly" only where money is still asked: a void or paid invoice says no payment is due */}
         <div className="mu xs">{asked && i.payment_instructions ? tr('Booked through NovaFides Marketplace. NovaFides does not take payments; pay the pro directly as shown above.') : tr('Booked through NovaFides Marketplace. NovaFides does not take payments.')}</div>
       </div>

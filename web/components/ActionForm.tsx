@@ -9,7 +9,7 @@ import { useAnswer } from './useAnswer';
 
 type State = { error?: string; ok?: string } | undefined;
 /** Small form around a server action: shows the error or success text and clears itself after success. */
-export default function ActionForm({ action, children, className, style, okText, keep, onOk, onSent, onAnswer, at, draft, settings }: {
+export default function ActionForm({ action, children, className, style, okText, keep, onOk, onSent, onAnswer, at, draft, settings, who }: {
   action: (p: State, f: FormData) => Promise<State>; children: React.ReactNode; className?: string; style?: React.CSSProperties; okText?: boolean;
   /** Keep what was typed after saving (settings, notes), instead of clearing the form for the next entry. */
   keep?: boolean;
@@ -25,6 +25,8 @@ export default function ActionForm({ action, children, className, style, okText,
   draft?: string;
   /** The form changes what is saved: words that come back are said not to be saved yet. */
   settings?: boolean;
+  /** Whom it is about, for a screen reader: in a list of cards the same fields stand on every one. */
+  who?: string;
 }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
   const [state, run, pending] = useAnswer(action, at, () => { if (draft) forgetKept(draft); onSent?.(); }, settings ? undefined : draft); // (settings pressed twice say the same)
@@ -37,7 +39,7 @@ export default function ActionForm({ action, children, className, style, okText,
   }, [state]);
   return (
     <form ref={ref} action={run} onSubmit={(e) => sendKeeping(e, run)} onInput={state?.ok ? () => setOver(state) : undefined} data-flush className={className} style={style} aria-busy={pending}>
-      <fieldset disabled={pending} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>{children}</fieldset>
+      <fieldset aria-label={who} disabled={pending} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>{children}</fieldset>
       {draft && <KeepForm id={draft} say={settings} />}
       <FormError error={state?.error} />
       {okText && state?.ok && state.ok !== 'ok' && state !== over && <span className="okmsg xs" role="status">{t(state.ok)}</span>}

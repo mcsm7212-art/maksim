@@ -2,9 +2,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useT } from './I18n';
 import { nonLatin, notEnglish } from '@/lib/clean-words';
-import { unsent } from '@/lib/drafts';
+import { standsAt, unsent } from '@/lib/drafts';
 import { byBack, given, moved } from '@/lib/fields';
-import { cameBack, sends, settled, stillOpen, through, wentOut } from '@/lib/kept-words';
+import { cameBack, PROFILE_STEPS, sends, settled, stillOpen, wentOut } from '@/lib/kept-words';
+import { LOST, LOST_PRESS } from '@/lib/lost';
 
 type Saved = Record<string, string | boolean>;
 const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
@@ -12,8 +13,8 @@ const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
   Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, v);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 };
-const PARTS = ['_photo', '_custom', '_map', '_work', '_trade'];
-/** Deletes a draft and its parts (photo, own services, map, work photos). */
+const PARTS = ['_photo', '_custom', '_map', '_work', '_trade', '_at'];
+/** Deletes a draft and its parts (photo, own services, map, work photos, where it was begun). */
 const clearDraft = (key: string) => { try { for (const k of ['', ...PARTS, '_went']) unsent.removeItem(key + k); } catch { /* storage off */ } };
 const readParts = (key: string) => Object.fromEntries(PARTS.map((p) => { try { return [p, unsent.getItem(key + p)]; } catch { return [p, null]; } }));
 /** (A box that must be ticked is a statement, "I agree", "I hold a valid license": it is given anew.) */
@@ -55,18 +56,26 @@ const keptPic = (key: string): string | null => {
   const d = JSON.parse(raw) as { gone?: boolean; figure?: string | null; photo?: string }; return d.gone ? '' : d.figure || d.photo || null;
 };
 
+/** The parts with a draft of their own that say in the form what they hold: the area on the map, and the list of own jobs as a save compares it (components/CustomServices). */
+const HOLDS: Record<string, (f: HTMLFormElement) => string | undefined> = {
+  _map: (f) => f.querySelector<HTMLInputElement>('input[name=service_polygon]')?.value, _custom: (f) => f.querySelector<HTMLInputElement>('input[name=custom_edit]')?.dataset.list,
+};
+const holds = (f: HTMLFormElement): Record<string, string> => Object.fromEntries(Object.keys(HOLDS).flatMap((p) => { const v = HOLDS[p](f); return v === undefined ? [] : [[p, v]]; }));
+
 /** The first thing in a form with a FormDraft, before the parts of it that keep a draft of their own (photo, map, own services) read theirs. A save whose page was left before the answer came has often
- *  gone through: what stands on the site by now, or stood there and was changed since on another device, is no draft any more, or the older words would come back over the newer ones. */
+ *  gone through, whole or up to one of its steps: what stands on the site by now, or stood there and was changed since on another device, is no draft any more, or the older words would come back over
+ *  the newer ones. */
 export function SavedMeanwhile({ form, id, photo }: { form: RefObject<HTMLFormElement | null>; id: string; /** the address of the picture as it is saved */ photo?: string | null }) {
   useEffect(() => {
     const f = form.current, key = `nf_draft_${id}`; if (!f) return;
     try {
-      const kept = JSON.parse(unsent.getItem(key) ?? '{}') as Saved, pic = keptPic(key), w = wentOut(key), there = said(snap(f, true), onScreen(f)), at = (k: string) => (k === '_photo' ? photo ?? '' : there(k));
-      const { _photo, ...left } = stillOpen<string | boolean>(pic === null ? kept : { ...kept, _photo: pic }, at, w), n = Object.keys(left).length;
+      const kept = JSON.parse(unsent.getItem(key) ?? '{}') as Saved, pic = keptPic(key), w = wentOut(key), there = said(snap(f, true), onScreen(f)), at = (k: string) => (k === '_photo' ? photo ?? '' : k in HOLDS ? HOLDS[k](f) : there(k));
+      // (a part is looked at while it is still the very one that went out)
+      const parts = Object.fromEntries(Object.keys(HOLDS).flatMap((p) => { const x = w?.f[p], raw = x ? unsent.getItem(key + p) : null; return x && raw !== null && raw === w?.p?.[p] ? [[p, String(x[1])]] : []; }));
+      const open = stillOpen<string | boolean>({ ...kept, ...parts, ...(pic === null ? {} : { _photo: pic }) }, at, w, PROFILE_STEPS), left = Object.fromEntries(Object.entries(open).filter(([k]) => k in kept)), n = Object.keys(left).length;
       if (n < Object.keys(kept).length) { if (n) unsent.setItem(key, JSON.stringify(left)); else unsent.removeItem(key); }
-      if (pic !== null && _photo === undefined) unsent.removeItem(`${key}_photo`);
-      if (w && through(at, w)) for (const p of PARTS) if (w.p?.[p] && unsent.getItem(key + p) === w.p[p]) unsent.removeItem(key + p);
-      if (w && settled(at, w)) cameBack(key);
+      for (const p of [...Object.keys(parts), ...(pic === null ? [] : ['_photo'])]) if (!(p in open)) unsent.removeItem(key + p);
+      if (w && settled(at, w, PROFILE_STEPS)) cameBack(key);
     } catch { /* no draft, or storage off */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -94,10 +103,11 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
   // changes meanwhile are kept as they are. `own` marks the changes made by putting the draft back.
   const busy = useRef(false); const own = useRef(false); const touched = useRef(new Set<unknown>()); const run = useRef(0);
   // Draft fields not on screen yet when the draft was put back, and what was sent when Save was pressed.
-  const late = useRef<Saved>({}); const sent = useRef<{ fields: Saved; parts: Record<string, string | null> } | null>(null);
+  const late = useRef<Saved>({}); const sent = useRef<{ fields: Saved; parts: Record<string, string | null>; holds: Record<string, string> } | null>(null);
+  const held = useRef<Record<string, string>>({}); // the map and the list of own jobs as they are saved (HOLDS)
   const last = useRef(''); // the form as this tab looked at it last
   // The draft and its parts as another tab of this form last wrote them (that tab may not have saved them yet).
-  const other = useRef<Record<string, string | null>>({});
+  const other = useRef<Record<string, string | null>>({}), another = (part: string, v: string | null) => part in other.current && other.current[part] === v;
   useEffect(() => {
     const seen = (e: StorageEvent) => { if (e.key === key || e.key?.startsWith(key + '_')) other.current[e.key.slice(key.length)] = e.newValue; };
     window.addEventListener('storage', seen); return () => window.removeEventListener('storage', seen);
@@ -144,20 +154,21 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
   useEffect(() => {
     const f = form.current; if (!f) return;
     if (id === 'pro-edit') clearDraft('nf_draft_pro-new'); // the new-profile draft is no longer needed
+    if (!opened.current && id.endsWith('-new')) standsAt(id);
     // What the draft is compared with: the form as the page wrote it, and again after a save went through (the form now shows
     // what is saved). Not after a failed save: the form still holds unsaved text. What the fields say beside that when the form
     // opens was typed before the page's script was there, or put back by the browser after "Back": the person's, like the draft.
-    const early = opened.current ? [] : keyed(f).flatMap(([, el]) => (moved(el) ? [el] : [])); if (!opened.current) base.current = snap(f, true);
+    const early = opened.current ? [] : keyed(f).flatMap(([, el]) => (moved(el) ? [el] : [])); if (!opened.current) { base.current = snap(f, true); held.current = holds(f); }
     opened.current = true; last.current = JSON.stringify(snap(f));
     if (done) {
       cameBack(key); setRestored(false); // saved: “Nothing is saved on the site until you press Save” is over
       run.current++; busy.current = false; late.current = {}; // a draft still being put back stops here
       const s = sent.current; sent.current = null;
-      if (!s) { base.current = snap(f); clearDraft(key); }
+      if (!s) { base.current = snap(f); held.current = holds(f); clearDraft(key); }
       else {
         // The site now has what was sent. Kept: what changed after Save was pressed (typed while the save was on its way),
         // and a part (photo, own services, map...) changed since then.
-        base.current = s.fields; const out: Saved = {};
+        base.current = s.fields; held.current = s.holds; const out: Saved = {};
         for (const [k, v] of Object.entries(snap(f))) if (s.fields[k] !== v) out[k] = v;
         try {
           // (another tab wrote last: what it typed and this save did not send stays)
@@ -165,7 +176,7 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
           if (Object.keys(out).length) unsent.setItem(key, JSON.stringify(out)); else unsent.removeItem(key);
           for (const p of PARTS) {
             const v = unsent.getItem(key + p);
-            if (v === s.parts[p] && !(p in other.current && other.current[p] === v)) unsent.removeItem(key + p); // not another tab's
+            if (v === s.parts[p] && !another(p, v)) unsent.removeItem(key + p);
           }
         } catch { /* storage off */ }
       }
@@ -203,19 +214,21 @@ export default function FormDraft({ form, id, done, again, photo }: { form: RefO
       }
     });
     appear.observe(f, { childList: true, subtree: true });
-    // What Save sends: after the save went through, only what changed since then stays in the draft.
+    // What Save sends: after the save went through, only what changed since then stays in the draft. (A part that another tab of this form wrote last did not go out from here.)
     const sending = () => {
-      const now = snap(f), parts = readParts(key), was = said(base.current, onScreen(f)); sent.current = { fields: now, parts };
-      let pic: string | null = null; try { pic = keptPic(key); } catch { /* storage off */ }
-      sends(key, { f: { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => base.current[k] !== v).map(([k, v]) => [k, [was(k) ?? null, v]])), ...(pic === null ? {} : { _photo: [photo ?? '', pic] }) }, p: parts });
+      const now = snap(f), parts = readParts(key), was = said(base.current, onScreen(f)), own = holds(f), mine = Object.fromEntries(Object.entries(parts).filter(([p, v]) => !another(p, v))); sent.current = { fields: now, parts, holds: own };
+      let pic: string | null = null; try { pic = '_photo' in mine ? keptPic(key) : null; } catch { /* storage off */ }
+      sends(key, { p: mine, f: { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => base.current[k] !== v).map(([k, v]) => [k, [was(k) ?? null, v]])), ...(pic === null ? {} : { _photo: [photo ?? '', pic] }),
+        ...Object.fromEntries(Object.entries(own).filter(([p, v]) => held.current[p] !== v).map(([p, v]) => [p, [held.current[p] ?? null, v]])) } });
     };
     f.addEventListener('input', save); f.addEventListener('change', save); f.addEventListener('submit', sending); check();
     if (early.length && !busy.current) f.dispatchEvent(new Event('change')); // kept from now on, not from the next letter on
     return () => { f.removeEventListener('input', save); f.removeEventListener('change', save); f.removeEventListener('submit', sending); appear.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);
-  // After a failed save React clears the form: put the draft back.
-  useEffect(() => { if (again) restore(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [again]);
+  // After a failed save React clears the form: put the draft back. Refused in words ("Could not save"): the site has told what came of that press, a part of it may be saved, and all that the page does not
+  // say yet still waits.
+  useEffect(() => { if (!again) return; const e = (again as { error?: string }).error; if (e && e !== LOST && e !== LOST_PRESS) cameBack(key); restore(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [again]);
 
   return <>
     {restored && <div className="note xs draft-note">↺ {t('We kept what you typed before. Nothing is saved on the site until you press Save.')} <button type="button" className="linkbtn xs" onClick={() => { clearDraft(key); location.reload(); }}>{t('Start over')}</button></div>}

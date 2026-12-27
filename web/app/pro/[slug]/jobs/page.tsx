@@ -18,11 +18,13 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { ourPhotos } from '@/lib/photos';
+import { proRobots } from '@/lib/seo';
+import { textLang } from '@/lib/text-lang';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const pro = await getPro((await params).slug); const tr = await getT();
-  return { title: pro ? tr('{name}: job history', { name: pro.name }) : tr('Job history') };
+  return pro ? { title: tr('{name}: job history', { name: pro.name }), robots: proRobots(pro) } : { title: tr('Job history') };
 }
 
 /** Every finished job of a pro: date, service, before/after photos the client allowed, and the review. */
@@ -54,7 +56,7 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
               {j.before_urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /><small>{tr('Before')}</small></a>)}
               {j.after_urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /><small>{tr('After')}</small></a>)}
             </div>}
-            {j.review && <blockquote className="jh-rev">“{j.review}”<span className="mu xs"> · {shownName(j.author, tr)}</span></blockquote>}
+            {j.review && <blockquote className="jh-rev"><span lang={textLang(j.review)}>{tr('“{q}”', { q: j.review })}</span><span className="mu xs"> · {shownName(j.author, tr)}</span></blockquote>}
           </article>); })}
         {!jobs.length && <div className="card empty">{tr(pro.isDemo ? 'This is an example profile: it has no real jobs.' : 'No finished jobs yet. The first ones appear here right after they are done.')}</div>}
       </div>

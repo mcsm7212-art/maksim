@@ -33,6 +33,7 @@ import { callName } from '@/lib/display-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import type { Pro } from '@/lib/types';
+import { textLang } from '@/lib/text-lang';
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -329,8 +330,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
               <div key={r.id} className="card rv">
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{shownName(r.who, tr)}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: r.stars.toFixed(1) })} /></div>
                 <span className="mu xs">{jobWords(r.service, lang) || tr('Job by agreement')} · {dateLabel(r.date, lang)}{shown.has(r.pro.id) && <> · <Link href={`/pro/${r.pro.slug}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></>}</span>
-                {r.text && <p lang="en" style={{ margin: 0 }}>{r.text}</p>}
-                {r.reply && <div className="reply" lang="en"><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{fromOffice.get(r.id) ? tr('Reply from the office of {company}', { company: fromOffice.get(r.id)! }) : shown.has(r.pro.id) ? tr('Reply from {name}', { name: callName(r.pro.name) }) : tr('Reply')}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
+                {r.text && <p lang={textLang(r.text)} style={{ margin: 0 }}>{r.text}</p>}
+                {r.reply && <div className="reply" lang={textLang(r.reply)}><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{fromOffice.get(r.id) ? tr('Reply from the office of {company}', { company: fromOffice.get(r.id)! }) : shown.has(r.pro.id) ? tr('Reply from {name}', { name: callName(r.pro.name) }) : tr('Reply')}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
               </div>
             ))}</div>
           </> : <p className="mu">{tr('No reviews yet. Reviews come only from clients who booked through NovaFides.')}</p>}

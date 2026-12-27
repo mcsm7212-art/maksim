@@ -48,15 +48,24 @@ export function clockText(h: number, min: number, lang: string = 'en'): string {
   const mm = String(min).padStart(2, '0');
   return lang === 'ru' ? `${h}:${mm}` : `${h % 12 || 12}:${mm}\u00a0${h < 12 ? 'AM' : 'PM'}`; // a no-break space: "10:00 AM" is never torn over two lines
 }
-/** A day and month in numbers the way each language writes them: "21.12" in Russian, "21/12" in Spanish, "12/21" in English. */
-export function dayMonth(m: number, d: number, lang: string = 'en'): string {
-  return lang === 'ru' ? `${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}` : lang === 'es' ? `${d}/${m}` : `${m}/${d}`;
+/** A day and month in numbers the way each language writes them: "21.12" in Russian, "21/12" in Spanish, "12/21" in English; with `y` the year too. */
+export function dayMonth(m: number, d: number, lang: string = 'en', y?: number): string {
+  const s = lang === 'ru' ? `${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}` : lang === 'es' ? `${d}/${m}` : `${m}/${d}`;
+  return y ? `${s}${lang === 'ru' ? '.' : '/'}${y}` : s;
 }
+type Day = { y: number; m: number; d: number };
+/** Does a day say its year? Without one it is read as the nearest such day: "Fri 1/9" in December is the coming January. So
+ *  a day of another year says it (not in the two weeks before and after New Year), and so does one more than half a year away. */
+function yearSaid(p: Day, n: Day = pacificParts(new Date())): boolean {
+  const days = Math.abs(Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5;
+  return days > 182 || (p.y !== n.y && days > 14);
+}
+const yearOf = (p: Day): Intl.DateTimeFormatOptions => (yearSaid(p) ? { year: 'numeric' } : {});
 export function slotLabel(iso: string, tr: ((s: string) => string) & { lang?: string } = (s) => s, lang?: string): [string, string] {
   const L = lang ?? tr.lang ?? 'en';
   const t = new Date(iso); const p = pacificParts(t); const n = pacificParts(new Date());
   const dd = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5);
-  const day = dd === 0 ? tr('Today') : dd === 1 ? tr('Tomorrow') : `${tr(WD[p.weekday])} ${dayMonth(p.m, p.d, L)}`;
+  const day = dd === 0 ? tr('Today') : dd === 1 ? tr('Tomorrow') : `${tr(WD[p.weekday])} ${dayMonth(p.m, p.d, L, yearSaid(p, n) ? p.y : undefined)}`;
   return [day, clockText(p.h, p.min, L)];
 }
 /** A visit time inside a sentence ("by 1:00 PM tomorrow"): the clock first, then the day; "today" and "tomorrow" in lower
@@ -71,7 +80,7 @@ export function askDay(iso: string, now: Date = new Date()): 'today' | 'tomorrow
   const p = pacificParts(new Date(iso)), n = pacificParts(now); const d = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5);
   return d === 0 ? 'today' : d === 1 ? 'tomorrow' : d > 1 && d < 7 ? 'week' : null;
 }
-/** Only the day of it: "today", "Tue 12/22", "вт 22.12". */
+/** Only the day of it: "today", "Tue 12/22", "вт 22.12", a year ago "Tue 12/30/2025". */
 export function inlineDay(iso: string, tr: ((s: string) => string) & { lang?: string } = (s) => s, lang: string = tr.lang ?? 'en'): string {
   const [day] = slotLabel(iso, tr, lang);
   return day === tr('Today') || day === tr('Tomorrow') || lang !== 'en' ? day.charAt(0).toLocaleLowerCase(lang) + day.slice(1) : day;
@@ -148,22 +157,23 @@ export function agoWords(iso: string, lang: string = 'en', now: Date = new Date(
 export const amPm = (s: string) => s.replace(/\s([ap])\.\s?m\./g, (_, x: string) => `\u00a0${x.toUpperCase()}M`).replace(/(\d)\s(?=[AP]M\b)/g, '$1\u00a0');
 /** The exact moment, for the title of such a label: "Dec 24, 2026, 3:15 PM". */
 export const momentText = (iso: string, lang: string = 'en') => amPm(new Date(iso).toLocaleString(LOC(lang), { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' }));
-/** A moment with its weekday: "Mon, Dec 21, 7:45 PM", "lun, 21 de dic, 7:45 PM", "пн, 21 дек., 19:45". */
-export const stampWords = (d: Date, lang: string = 'en', tz: string = TZ) => amPm(new Intl.DateTimeFormat(LOC(lang), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz }).format(d));
+/** A moment with its weekday: "Mon, Dec 21, 7:45 PM", "lun, 21 de dic, 7:45 PM", "пн, 21 дек., 19:45" (with its year when it is far away: yearSaid). */
+export const stampWords = (d: Date, lang: string = 'en', tz: string = TZ) => amPm(new Intl.DateTimeFormat(LOC(lang), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz,
+  ...yearOf(tz === TZ ? pacificParts(d) : { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }) }).format(d));
 /** The same without the weekday, for the line under a message: "Dec 21, 7:45 PM". */
-export const sentAt = (iso: string, lang: string = 'en') => amPm(new Date(iso).toLocaleString(LOC(lang), { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+export const sentAt = (iso: string, lang: string = 'en') => amPm(new Date(iso).toLocaleString(LOC(lang), { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...yearOf(pacificParts(new Date(iso))) }));
 /** Only the clock of a moment: "7:45 PM", "19:45". */
 export const momentClock = (iso: string, lang: string = 'en') => { const p = pacificParts(new Date(iso)); return clockText(p.h, p.min, lang); };
-/** Today in the Bay Area with its weekday, for the pro's Today heading: "Monday, December 21", "lunes, 21 de diciembre",
- *  "понедельник, 21 декабря". */
+/** Today (or another day) in the Bay Area with its weekday, for the pro's Today heading: "Monday, December 21", "lunes, 21 de diciembre",
+ *  "понедельник, 21 декабря" (with its year when it is far away: yearSaid). */
 export function todayWords(lang: string = 'en', now: Date = new Date()): string {
-  return new Intl.DateTimeFormat(LOC(lang), { weekday: 'long', month: 'long', day: 'numeric', timeZone: TZ }).format(now);
+  return noG(new Intl.DateTimeFormat(LOC(lang), { weekday: 'long', month: 'long', day: 'numeric', timeZone: TZ, ...yearOf(pacificParts(now)) }).format(now));
 }
 
-/** A calendar day (YYYY-MM-DD) short, with its weekday: "Wed, Dec 23", "mié, 23 dic", "ср, 23 дек.". */
-export function shortDay(ymd: string, lang: string = 'en'): string {
+/** A calendar day (YYYY-MM-DD) short, with its weekday: "Wed, Dec 23", "mié, 23 dic", "ср, 23 дек." (with its year when it is far away: yearSaid). */
+export function shortDay(ymd: string, lang: string = 'en', weekday: 'short' | 'long' = 'short'): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); if (!m) return ymd;
-  return new Intl.DateTimeFormat(LOC(lang), { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+  return noG(new Intl.DateTimeFormat(LOC(lang), { weekday, month: 'short', day: 'numeric', timeZone: 'UTC', ...yearOf({ y: +m[1], m: +m[2], d: +m[3] }) }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))));
 }
 /** The Bay Area day n days from today, as YYYY-MM-DD. */
 export function pacificDayPlus(n: number, now: Date = new Date()): string {

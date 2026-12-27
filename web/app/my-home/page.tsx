@@ -22,6 +22,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { addMonths, dateLabel, dayWords, pacificDayPlus, pacificToday } from '@/lib/time';
 import { addReminder, deleteReminder, doneReminder } from './actions';
 import { ourShots } from '@/lib/photos';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('My home');
 export const dynamic = 'force-dynamic';
@@ -69,7 +70,7 @@ export default async function MyHome() {
           const due = r.due <= today; const j = r.booking_id ? jobById.get(r.booking_id) : null; const again = due && j ? bookAgainHref(j) : null;
           return (
             <div key={r.id} className={`card bk${due ? ' rem-due' : ''}`}>
-              <span><b>{r.title}</b><br /><span className="mu xs">{due ? `${tr('It is time')} · ` : ''}{dayWords(r.due, lang)}</span></span>
+              <span><b lang={textLang(r.title)}>{r.title}</b><br /><span className="mu xs">{due ? `${tr('It is time')} · ` : ''}{dayWords(r.due, lang)}</span></span>
               <span className="chips noprint">
                 {/* a reminder that is due: book the job's pro right from here, or find a pro for it */}
                 {again ? <Link className="btn sm" href={again}>{tr('Book the pro')}</Link>

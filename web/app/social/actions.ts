@@ -25,8 +25,10 @@ async function signedIn(next = '/', again?: string) {
 }
 const refresh = (...paths: string[]) => paths.forEach((p) => revalidatePath(p));
 
-/** Save a pro to "My pros", hide them, or clear (status = ''). */
-export async function setSave(proId: string, status: 'saved' | 'hidden' | '', path = '/'): Promise<SocialState> {
+// The small buttons (components/Press Mark) send what is wanted in "to", not "the other way round": pressed once more, they do the same.
+/** Save a pro to "My pros", hide them, or clear (to = ''). */
+export async function setSave(_p: SocialState, f: FormData): Promise<SocialState> {
+  const proId = String(f.get('pro') ?? ''), path = String(f.get('path') ?? '/'), status = ['saved', 'hidden'].find((x) => x === f.get('to')) ?? '';
   const me = await signedIn(path, status === 'hidden' ? 'hide' : 'save'); if (!me) return { error: DEMO };
   const sb = await supabaseServer();
   const { error } = status
@@ -36,15 +38,17 @@ export async function setSave(proId: string, status: 'saved' | 'hidden' | '', pa
   refresh(path.split(/[?#]/)[0], '/my-pros', '/feed', '/search'); return { ok: 'ok' };
 }
 
-export async function toggleLike(postId: string, like: boolean): Promise<SocialState> {
+export async function toggleLike(_p: SocialState, f: FormData): Promise<SocialState> {
+  const postId = String(f.get('post') ?? ''), like = f.get('to') === '1';
   const me = await signedIn(`/feed/${postId}`, 'like'); if (!me) return { error: DEMO }; // the post's own page: there the button is not lost among others
   const sb = await supabaseServer();
   const { error } = like ? await sb.from('post_likes').insert({ post_id: postId, user_id: me.id }) : await sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', me.id);
   return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? (await goneSay(sb, 'posts', postId, error)) ?? failed(error, NOT_SAVED, false) } : { ok: 'ok' };
 }
 
-export async function toggleHelpful(reviewId: string, on: boolean, back: string): Promise<SocialState> {
-  const me = await signedIn(back, 'helpful'); if (!me) return { error: DEMO };
+export async function toggleHelpful(_p: SocialState, f: FormData): Promise<SocialState> {
+  const reviewId = String(f.get('review') ?? ''), on = f.get('to') === '1';
+  const me = await signedIn(String(f.get('back') ?? '/'), 'helpful'); if (!me) return { error: DEMO };
   const sb = await supabaseServer();
   const { error } = on ? await sb.from('review_helpful').insert({ review_id: reviewId, user_id: me.id }) : await sb.from('review_helpful').delete().eq('review_id', reviewId).eq('user_id', me.id);
   return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? (await goneSay(sb, 'reviews', reviewId, error)) ?? failed(error, NOT_SAVED, false) } : { ok: 'ok' };

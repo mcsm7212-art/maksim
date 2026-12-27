@@ -29,6 +29,7 @@ import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { closedToMe } from '@/lib/social';
 import { supabaseServer } from '@/lib/supabase/server';
+import { textLang } from '@/lib/text-lang';
 
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ id: string }> };
@@ -53,8 +54,9 @@ export default async function Question({ params }: Props) {
   const { q, answers } = data;
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
-  // my question without an answer: does any checked pro here do this trade? (an addition: a number that did not come says nothing)
-  const nobody = mineQ && !answers.length && q.trade && sb ? (await sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false).eq('trade', q.trade).neq('id', me!.id)).count === 0 : false;
+  // my question without an answer: does any checked pro here do this trade, except me? (an addition: a list that did not come says nothing)
+  const checked = mineQ && !answers.length && q.trade && sb ? (await sb.from('pros').select('id').eq('status', 'verified').eq('is_demo', false).eq('trade', q.trade).limit(2)).data : null;
+  const nobody = checked?.every((p) => p.id === me!.id) ?? false, alone = nobody && checked!.length > 0;
   const mute = mineQ && !answers.length && await notesOff(me!.id, 'answers');
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
   const { chat: closed } = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write
@@ -62,9 +64,9 @@ export default async function Question({ params }: Props) {
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link className="tap" href="/questions">← {tr('Questions')}</Link></div>
       {risk === 'gas' ? <GasAlert t={tr} compact /> : risk ? <DangerNote t={tr} kind={risk} compact /> : null}
-      <h1 className="pt rec-h">{q.title}</h1>
+      <h1 className="pt rec-h" lang={textLang(q.title)}>{q.title}</h1>
       <div className="mu xs">{shownName(q.name, tr)} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} />{!mineQ && <> · <ReportLink what="question" id={q.id} tr={tr} admin={admin} /></>}</div>
-      {q.body && <p style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
+      {q.body && <p lang={textLang(q.body)} style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
       {q.photos.length > 0 && <div className="q-photos"><PhotoGrid photos={q.photos} tr={tr} /></div>}
       {mineQ && <ConfirmStep act={deleteQuestion} fields={{ id: q.id }} label={tr('Delete question')} ask={tr('Delete this question?')} note={tr('The answers go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
 
@@ -79,7 +81,7 @@ export default async function Question({ params }: Props) {
               <span className="ans-who"><span>{a.pro ? <Link className="tap" href={`/${a.pro.slug}`}><b>{a.name}</b></Link> : <b>{shownName(a.name, tr)}</b>}
                 {a.id === q.bestId && <span className="badge ok" style={{ marginLeft: 6 }}>★ {tr('Best answer')}</span>}</span>
                 {((when) => (a.pro ? <ProFacts p={a.pro} tr={tr} lang={lang} after={when} /> : <span className="mu xs">{when}</span>))(<><Ago at={a.createdAt} lang={lang} />{me?.id !== a.proId && <> · <ReportLink what="answer" id={a.id} tr={tr} admin={admin} /></>}</>)}</span>
-              <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{a.body}</p>
+              <p lang={textLang(a.body)} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{a.body}</p>
               <div className="chips" style={{ alignItems: 'center' }}>
                 {me && me.id !== a.proId
                   ? <ActionForm action={voteAnswer} className="vote-form"><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id} /><input type="hidden" name="on" value={a.voted ? '0' : '1'} />
@@ -96,7 +98,7 @@ export default async function Question({ params }: Props) {
             </div>
           </article>
         ))}
-        {!answers.length && <div className="card empty">{tr(mineQ && nobody ? 'No answers yet. No checked pro of this trade is here yet. Your question waits: when one joins, the site shows it to them.' : mineQ ? (mute ? 'No answers yet. Local pros will see your question and reply here.' : 'No answers yet. Local pros will see your question and reply here; you will get a notification.') : 'No answers yet.')}{mute && !nobody && <> <NotesOff tr={tr} /></>}</div>}
+        {!answers.length && <div className="card empty">{tr(alone ? 'No answers yet. Besides you, no checked pro of this trade is here yet. Your question waits: when one joins, the site shows it to them.' : nobody ? 'No answers yet. No checked pro of this trade is here yet. Your question waits: when one joins, the site shows it to them.' : mineQ ? (mute ? 'No answers yet. Local pros will see your question and reply here.' : 'No answers yet. Local pros will see your question and reply here; you will get a notification.') : 'No answers yet.')}{mute && !nobody && <> <NotesOff tr={tr} /></>}</div>}
       </div>
 
       {canAnswer && <ActionForm action={answerQuestion} draft={`qa_${q.id}`} className="card formcard" style={{ marginTop: 16 }}>

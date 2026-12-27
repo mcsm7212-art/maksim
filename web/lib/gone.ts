@@ -1,5 +1,7 @@
 import 'server-only';
 import { refused } from './lost';
+import { extra } from './read';
+import { isThing, THING_TABLE } from './things';
 
 /** What a page that stood open still shows, and what is not there for this reader any more: its writer deleted it, the owner of the site
  *  removed it, or it was closed to them. "Please try again" would never help. The words stay in the form. */
@@ -16,4 +18,14 @@ export async function goneSay(sb: any, table: keyof typeof GONE, id: string | nu
   if (!refused(e.code)) return null;
   const { data, error } = await sb.from(table).select('id').eq('id', id).maybeSingle();
   return !error && !data ? GONE[table] : null;
+}
+
+/** Removed records that were put back, and that this reader does not find any more ("what:id"): deleted since, unless they were removed once more or
+ *  closed to the reader. Of a kind that could not be read nothing is said. */
+export async function goneSince(sb: any, back: { what: string; thing_id: string }[]): Promise<Set<string>> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const kinds = [...new Set(back.map((r) => r.what))].filter(isThing);
+  return new Set((await Promise.all(kinds.map(async (what) => {
+    const ids = back.filter((r) => r.what === what).map((r) => r.thing_id), there = extra(await sb.from(THING_TABLE[what]).select('id').in('id', ids)) as { id: string | number }[] | null;
+    return there ? ids.filter((id) => !there.some((x) => String(x.id) === id)).map((id) => `${what}:${id}`) : [];
+  }))).flat());
 }

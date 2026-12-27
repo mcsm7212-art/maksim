@@ -81,6 +81,16 @@ export const unsent = {
   removeItem: (k: string) => { if (mine()) localStorage.removeItem(k); },
   keys: (start: string): string[] => { try { return mine() ? Object.keys(localStorage).filter((k) => k.startsWith(start)) : []; } catch { return []; } },
 };
+const atKey = (id: string) => `nf_draft_${id}_at`;
+/** A new profile or company (a form with components/FormDraft) that was begun in this browser and is not sent: words in its fields, or only a photo, an area on the map, a job of
+ *  one's own. */
+export const begun = (id: string): boolean => {
+  const has = (part: string, sign: RegExp) => { try { return sign.test(unsent.getItem(`nf_draft_${id}${part}`) ?? ''); } catch { return false; } };
+  return has('', /":/) || has('_photo', /http/) || has('_work', /http/) || has('_map', /\d/) || has('_custom', /"name":"[^"]/);
+};
+/** What the address of that form says beside its place: the invite, the trade. One that was begun with them and is opened again without them keeps them (`beganAt`: for the way back). */
+export const standsAt = (id: string) => { try { if (location.search) unsent.setQuiet(atKey(id), location.search); else if (!begun(id)) unsent.removeItem(atKey(id)); } catch { /* storage off */ } };
+export const beganAt = (id: string): string => { try { return unsent.getItem(atKey(id)) ?? ''; } catch { return ''; } };
 /** A name for this tab, the same after a reload, '' where the browser keeps none. (A copied tab starts with the name of the other one:
  *  it only says whose words come first, never whose they are.) */
 export const tabName = (): string => { try { const x = sessionStorage.getItem('nf_tab') ?? newKey(); sessionStorage.setItem('nf_tab', x); return x; } catch { return ''; } };

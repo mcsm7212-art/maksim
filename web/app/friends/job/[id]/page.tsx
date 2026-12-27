@@ -23,6 +23,7 @@ import { ChatButton } from '../../FriendsTab';
 import Person from '../../Person';
 import { answerInvite, closeInvite } from '../actions';
 import AnswerButtons from '../AnswerButtons';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('Job invite', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
@@ -87,6 +88,9 @@ export default async function InviteView({ params, searchParams }: { params: Pro
           : v.closedWhy === 'stopped'
           ? !mine ? 'NovaFides stopped the page of the pro who invited you, so you do not need to come.' : knew ? 'NovaFides stopped your page, so this invite is closed. Your colleague knows that they do not need to come.'
             : 'NovaFides stopped your page, so this invite is closed. Your colleague had not answered it and got no note.'
+          : v.closedWhy === 'company'
+          ? !mine ? 'NovaFides stopped the page of the company of the pro who invited you, so you do not need to come.' : knew ? 'NovaFides stopped the page of your company, so this invite is closed. Your colleague knows that they do not need to come.'
+            : 'NovaFides stopped the page of your company, so this invite is closed. Your colleague had not answered it and got no note.'
           : mine ? knew ? 'You had no confirmed contractor license any more, and without one nobody may work for you: that is why this invite is closed. Your colleague knows.'
             : 'You had no confirmed contractor license any more, and without one nobody may work for you: that is why this invite is closed. Your colleague had not answered it and got no note.' : 'The pro who invited you had no confirmed contractor license any more, and without one nobody may work for them. You do not need to come.')}</p>}
         {f && <Person f={f} tr={tr}>
@@ -99,12 +103,12 @@ export default async function InviteView({ params, searchParams }: { params: Pro
           <div><dt>{tr('Where')}</dt><dd>{place?.address ? <>{place.address}{area ? <><br /><span className="mu xs">{tr(mine ? 'The street comes when you confirm the new time of the visit.' : 'The street comes when {name} confirms the new time.', { name: first })}</span></>
             : <> <a className="xs" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.address)}`} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a></>}</> : v.city}
             {!place && asked && <><br /><span className="mu xs">{tr(v.bookingId && (v.moved || since) ? 'You see the phone after you say yes, and the address once {name} has confirmed the new time.' : 'You see the address and the phone after you say yes.', { name: first })}</span></>}</dd></div>
-          <div><dt>{tr('What to do')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{v.task}</dd></div>
+          <div><dt>{tr('What to do')}</dt><dd lang={textLang(v.task)} style={{ whiteSpace: 'pre-wrap' }}>{v.task}</dd></div>
           <div><dt>{tr('Pay')}</dt><dd>{v.pay}</dd></div>
           {mine && job && <div><dt>{tr('Your visit')}</dt><dd><Link href={`/orders/${v.bookingId}`}>{nameOf(job)}</Link>{(job as any).status === 'cancelled' && <> · {tr('the visit was cancelled')}</>}</dd></div>}
           {mine && phone && <div><dt>{tr('Your phone for that day')}</dt><dd>{phone}</dd></div>}
-          {note && <div><dt>{tr(mine ? 'They wrote' : 'You wrote')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>“{note}”</dd></div>}
-          {v.closeNote && <div><dt>{tr(byMe ? 'You wrote' : 'They wrote')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>“{v.closeNote}”</dd></div>}
+          {note && <div><dt>{tr(mine ? 'They wrote' : 'You wrote')}</dt><dd lang={textLang(note)} style={{ whiteSpace: 'pre-wrap' }}>{tr('“{q}”', { q: note })}</dd></div>}
+          {v.closeNote && <div><dt>{tr(byMe ? 'You wrote' : 'They wrote')}</dt><dd lang={textLang(v.closeNote)} style={{ whiteSpace: 'pre-wrap' }}>{tr('“{q}”', { q: v.closeNote })}</dd></div>}
         </dl>
 
         {!mine && asked && <>

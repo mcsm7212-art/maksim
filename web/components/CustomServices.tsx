@@ -81,7 +81,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
     f.addEventListener('submit', on); return () => f.removeEventListener('submit', on);
   }, []);
   useEffect(() => { if (saved && sent.current != null) { setKnown(sent.current); sent.current = null; } }, [saved]);
-  const edited = <input type="hidden" name="custom_edit" value={now !== known ? '1' : ''} />;
+  const edited = <input type="hidden" name="custom_edit" value={now !== known ? '1' : ''} data-list={now} />; // (`data-list`: components/FormDraft tells by it whether a save went through that far)
 
   const row = (r: Row, i: number) => {
     const needs = ownNeedsLicense(r), lic = !licensed && needs;

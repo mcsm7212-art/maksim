@@ -14,6 +14,7 @@ import NoMessages from './NoMessages';
 import PhotoGrid from './PhotoGrid';
 import Press from './Press';
 import ReportLink from './ReportLink';
+import { textLang } from '@/lib/text-lang';
 
 export const LOUNGE_KINDS = { talk: 'Talk shop', help: 'Need a hand', handoff: 'Passing a job', idea: 'Ideas for the site' } as const;
 const STATUS = { planned: 'Planned', done: 'Done', later: 'Later' } as const;
@@ -27,7 +28,7 @@ export default function LoungeCard({ p, me, tr, lang, closed, full, children }: 
       <span className={`kind ${p.kind}`}>{tr(LOUNGE_KINDS[p.kind])}{p.trade ? ` · ${tr(TRADES[p.trade as Trade].name)}` : ''}{p.city ? ` · ${p.city}` : ''}{p.needOn && ` · 🗓 ${shortDay(p.needOn, lang)}`}{p.ideaStatus && <b className={`idea-st ${p.ideaStatus}`}> · {tr(STATUS[p.ideaStatus])}</b>}</span>
       <span>{p.slug ? <Link className="tap" href={`/${p.slug}`}><b>{p.name}</b></Link> : <b>{p.name}</b>} <span className="mu xs">· {full ? <Ago at={p.createdAt} lang={lang} /> : <Link className="tap ago" href={page}><Ago at={p.createdAt} lang={lang} /></Link>}{!mine && <> · <ReportLink what="lounge" id={p.id} tr={tr} admin={admin} /></>}</span></span>
       {!loungeOpen(p) && <span><span className={`badge ${p.foundAt ? 'ok' : 'n'}`}>{p.foundAt ? `✓ ${tr(p.kind === 'handoff' ? 'Already passed' : 'Already found')}` : tr('The day has passed')}</span></span>}
-      <p className="user-text">{p.body}</p>
+      <p className="user-text" lang={textLang(p.body)}>{p.body}</p>
       <PhotoGrid photos={p.photos} tr={tr} {...(full ? {} : { href: page })} />
       <div className="chips" style={{ alignItems: 'center' }}>
         {!full && <Link className="btn ghost sm" href={`${page}#replies`} aria-label={p.replyCount ? nForm(p.replyCount, lang, FORMS.replies) : tr('Reply…')}>💬 {p.replyCount || tr('Reply…').replace('…', '')/* the verb: «Reply» alone is the noun */}</Link>}

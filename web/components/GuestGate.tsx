@@ -4,7 +4,7 @@ import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useLang, useT } from './I18n';
 import { sendForm } from '@/lib/keep-form';
-import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
+import { linkUsed, noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepCut, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { afterOut, cameIn, keepInTab } from '@/lib/drafts';
@@ -76,11 +76,11 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     // The box can be unticked while the code is on its way: nothing is sent then, and its line says why (the code stays good for the next press).
     if (!agree) { setTried(true); setInfo(null); setMsg(null); box.current?.querySelector<HTMLElement>('[data-guest="agree"]')?.focus(); return; }
     lock.current = true; setBusy(true); setMsg(null); setInfo(null); const sb = supabaseBrowser(), out = keepCut(loginNext, code), before = out.again || cut.current === code;
-    const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
-    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, before)); if (noAnswer(error)) cut.current = code; else out.undo(); return; }
-    dropSent(); try { sessionStorage.removeItem(WHO); } catch { /* storage off */ } if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
+    const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' }), user = error ? await linkUsed(sb, email) : data.user;
+    if (error && !user) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, before)); if (noAnswer(error)) cut.current = code; else out.undo(); return; }
+    dropSent(); try { sessionStorage.removeItem(WHO); } catch { /* storage off */ } if (user) cameIn(user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
-    await keepFirstLang(sb, data.user, lang);
+    await keepFirstLang(sb, user, lang);
     lock.current = false; setSigned(true); setBusy(false);
     setTimeout(() => sendForm(form()), 150);
   };
@@ -89,7 +89,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   const lacks = { name: say('name'), email: say('email'), agree: say('agree') };
   return (
     <div ref={box} className="card step guest-step guest-wait">
-      <h3><i>✉</i>{t('How to reach you')}</h3>
+      <h2><i>✉</i>{t('How to reach you')}</h2>
       <span className="mu sm">{t('No password and no separate sign-up page: we email you a 6-digit code, you type it here and the request is sent. When the pro answers, a link to the answer comes to this email.')}</span>
       <div className="row2">
         <div className="guest-f"><label className="f">{t('Your name')}<input className="inp" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} value={name} onChange={(e) => { setName(e.target.value); keepWho({ name: e.target.value, email }); }} onInvalid={quiet} {...lacks.name.has} data-guest="name" /></label>{lacks.name.note}</div>

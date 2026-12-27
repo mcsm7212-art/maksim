@@ -3,6 +3,7 @@
 import Module from 'node:module';
 import { calendarEnd, restDays, restsIn, startsWell } from '../../lib/office-free';
 import { atPacific, pacificParts } from '../../lib/time';
+import { agreedLength } from '../../lib/visit-length';
 // (lib/data.ts reads the database for the pages; its calendar only counts. The page parts of the framework stay out of here.)
 const M = Module as unknown as { _load: (name: string, ...rest: unknown[]) => unknown }, load = M._load; M._load = (name, ...rest) => (name === 'next/navigation' ? {} : load(name, ...rest));
 const { dayGrid, jobGaps, openSlots } = require('../../lib/data') as typeof import('../../lib/data');
@@ -28,6 +29,7 @@ const end = (start: number, h: number | null) => { const p = pacificParts(calend
 is('in a calendar a visit of two hours ends two hours later', end(thu, null), '1/7 10');
 is('a job of two days begun at 4 PM ends at 6 PM of the second day', end(atPacific(2027, 1, 7, 16).getTime(), DAYS2), '1/8 18');
 is('two weeks', end(thu, DAYS14), '1/20 18');
+is('a job of three days that was done after 26 hours ended just then (0111 calendar_feed), and one done after 13', [end(thu, 26), end(thu, 13)], ['1/8 10', '1/7 21']);
 is('over the change of the clocks', [end(atPacific(2027, 3, 13, 8).getTime(), DAYS3), end(atPacific(2027, 11, 6, 8).getTime(), DAYS3)], ['3/15 18', '11/8 18']);
 
 // the calendar a client sees (the days are counted from today: the names of the weekdays decide, not the dates)
@@ -38,4 +40,15 @@ is('and the weekend is a day off, not a gap', grid(WEEK, DAYS3).filter((c) => [0
 is('a week of work for somebody who rests on weekends: every working day is offered', [jobGaps(pro(WEEK), DAYS7), grid(WEEK, DAYS7).some((c) => c.state === 'gap')], ['all', false]);
 is('a short visit: no gaps', grid(WEEK, 2).some((c) => c.state === 'gap'), false);
 is('the open times begin on the offered days only', openSlots(pro(WEEK), 14, { existing: true, hours: DAYS3 }).every((x) => startsWell(WEEK, pacificParts(new Date(x)).weekday, DAYS3)), true);
+// a visit that is moved: what the calendar keeps for it now is not in its way, also when the job takes longer by the accepted quote (another visit stood in the way of all of it)
+const soon = dayGrid(pro(ALL), 14, { existing: true, hours: 2 })[3].slots[0], at = Date.parse(soon), later = new Date(at + 72 * 36e5).toISOString(); // (the first start of the third day from today)
+const moved = { ...pro(ALL), busy: [{ start: soon, end: new Date(at + DAYS3 * 36e5).toISOString() }, { start: later, end: new Date(at + 74 * 36e5).toISOString() }] } as any;
+const firsts = (hours: number, own?: { at: string | null; hours: number | null }) => openSlots(moved, 14, { existing: true, hours, own }).map((x) => (Date.parse(x) - at) / 36e5);
+is('the days between it and the next visit hold no three days more', [firsts(DAYS3, { at: soon, hours: DAYS3 }).includes(0), firsts(DAYS3, { at: soon, hours: DAYS3 }).some((h) => h > 0 && h < 72)], [false, false]);
+is('a shorter visit is offered inside the days it keeps now', [firsts(2, { at: soon, hours: DAYS3 }), firsts(2)].map((l) => l.some((h) => h > 0 && h < DAYS3)), [true, false]);
+is('five days by the quote: only behind the visit that stands in the way', firsts(DAYS5, { at: soon, hours: DAYS3 }).every((h) => h < -DAYS5 || h >= 74), true);
+is('and behind it they are offered', firsts(DAYS5, { at: soon, hours: DAYS3 }).some((h) => h >= 74), true);
+is('how long the client reads', [agreedLength(DAYS3, DAYS5), agreedLength(DAYS5, DAYS3), agreedLength(null, 4), agreedLength(null, 2), agreedLength(4, null), agreedLength(null, null)], [DAYS5, DAYS5, 4, null, 4, null]);
+const yes = { type: 'quote_accepted', created_at: '2026-12-27T20:09:00.512+00:00' }, set = (created_at: string) => ({ type: 'visit_hours', created_at });
+is('a length set since the yes to the quote stands, one set before it does not', [[yes], [set('2026-12-27T20:09:00.5+00:00'), yes], [yes, set('2026-12-27T20:10:00+00:00')], [yes, set('2026-12-27T20:10:00+00:00'), { ...yes, created_at: '2026-12-28T08:00:00+00:00' }]].map((ev) => agreedLength(DAYS3, DAYS5, ev)), [DAYS5, DAYS5, DAYS3, DAYS5]);
 console.log(`${n} checks of days off, ${bad} wrong`); if (bad) process.exit(1);

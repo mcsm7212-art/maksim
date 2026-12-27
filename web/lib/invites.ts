@@ -8,6 +8,8 @@ export type InviteStatus = {
   /** that company's id: the page sends it back with "Join", so that no other team is left than the one it named (accept_invite, 0111) */
   other_id?: string | null;
   expires?: string;
+  /** somebody used it already (0112): said to its own office too, whose state is 'member' */
+  used?: boolean;
   has_pro?: boolean;
 };
 

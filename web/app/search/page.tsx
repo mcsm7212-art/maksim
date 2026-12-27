@@ -75,7 +75,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }) {
   // Work that nobody here does (the page says so): the tab carries the client's own words, not a trade guessed from them.
   // The same for somebody's name, or a trade in a pro's own words: the heading of the page is what was typed.
   const risk = sp.q ? worstDanger(sp.q) : null, none = !sc.svc && !sp.ask && Boolean(sp.q) && (!risk || (risk === 'elec' && (sc.trade ?? sc.guess) !== 'electrical')) && nobodyFor(sp.q);
-  const typed = `“${(sp.q ?? '').trim().slice(0, 60)}”`;
+  const typed = makeT(lang)('“{q}”', { q: (sp.q ?? '').trim().slice(0, 60) });
   return { title: !none && await isName(sp, sc) ? typed : [none ? typed : h.what, h.where].filter(Boolean).join(' · ') };
 }
 /** Do the words surely name a job of the site's list (and are no name of somebody here)? */
@@ -110,7 +110,7 @@ function NoTrade({ q, loc, jobs, lang, elec }: { q: string; loc: string; jobs: S
       <div className="search-wide" style={{ marginTop: 14 }}><SearchBox initial={q} loc={loc} vision={visionEnabled()} shown={elec ? 'elec' : null} /></div>
       <div className="card no-trade" role="status">
         <h2>{tr('No pros for this here yet.')}</h2>
-        <p className="mu sm">{tr('You can find plumbers, electricians, handymen and builders here.')}</p>
+        <p className="mu sm">{tr('NovaFides is for plumbing, electrical, handyman and building jobs.')}</p>
         {jobs.length > 0 && <><p className="sm">{tr('Or did you mean one of these jobs?')}</p>
           <div className="chips">{jobs.map((m) => <Link key={m.id} className="chip" href={`/search?${new URLSearchParams({ svc: m.id, ...(elec ? { q } : {}) })}`}>{svcName(m, lang)}</Link>)}</div></>}
         <p className="res-foot sm"><Link href={`/questions?${new URLSearchParams({ q: q.slice(0, 140) })}`}>{tr('Ask in Questions')} →</Link><Link href="/search?trade=all&new=1">{tr('All pros')} →</Link></p>

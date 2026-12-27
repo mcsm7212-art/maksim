@@ -28,6 +28,7 @@ import Press from './Press';
 import WaitConfirm, { WaitSaid } from './WaitConfirm';
 import { openChat } from '@/app/messages/actions';
 import { supabaseServer } from '@/lib/supabase/server';
+import { textLang } from '@/lib/text-lang';
 
 /** How many lines of one kind Today shows before "and n more" (a busy day stays short); of the people who wait, all kinds
  *  together, a few more. */
@@ -127,7 +128,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team, cale
         act: <Link className="btn sm" href={href} aria-label={`${tr('Answer')}: ${who}`}>{tr('Answer')}</Link> };
       const phone = part(a.body, 'Phone'), problem = part(a.body, 'Problem');
       return { key: w.conversation_id, href, kind: tr('Call-back request'), since: a.at, call: true, notes: [part(a.body, 'When'), quiet],
-        text: <><b>{who}</b> · <span className="num">{phone}</span>{problem && <> · <span lang="">{problem.length > 60 ? `${problem.slice(0, 60).trimEnd()}…` : problem}</span></>}</>,
+        text: <><b>{who}</b> · <span className="num">{phone}</span>{problem && <> · <span lang={textLang(problem)}>{problem.length > 60 ? `${problem.slice(0, 60).trimEnd()}…` : problem}</span></>}</>,
         act: <a className="btn sm" href={`tel:${phone.replace(/[^\d+]/g, '')}`} aria-label={`${tr('Call')}: ${who}, ${phone}`}>{tr('Call')}</a> };
     }),
   ].sort((a, b) => (a.closes ?? Infinity) - (b.closes ?? Infinity) || new Date(a.since).getTime() - new Date(b.since).getTime());
@@ -164,7 +165,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team, cale
     { id: 'pick', more: ['/orders', 'All requests'], lines: d.toPick.map((j) => ({ key: j.id, href: j.chat ? `/messages/${j.chat}` : `/orders/${j.id}`, kind: tr('Price agreed'),
       text: <><b>{job(j)}</b>{first(j.client) && ` · ${first(j.client)}`}</>, note: `${tr('waiting for the client to pick a time')} · ${waitFor(j.agreed_at ?? j.created_at, tr)}` })) },
     { id: 'quotes', more: ['/messages', 'All messages'], lines: d.quotes.map((q) => ({ key: q.id, href: `/messages/${q.conversation_id}`, kind: tr('Quote'),
-      text: <>“{jobWords(q.title ?? '', lang)}” · {amt(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
+      text: <><span lang={textLang(jobWords(q.title ?? '', lang))}>{tr('“{q}”', { q: jobWords(q.title ?? '', lang) })}</span> · {amt(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
     // last: it holds nobody's work up
     { id: 'friends', more: ['/friends?tab=friends', 'All friend requests'], lines: asks.map((a) => ({ key: a.id, href: `/friends?tab=friends#r-${a.id}`, kind: tr('Friend request'),
       text: <b>{tr('{a} wants to add you as a friend.', { a: a.name })}</b>, note: tr('waiting {t}', { t: waitFor(a.since, tr) }) })) },

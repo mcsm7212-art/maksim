@@ -4,6 +4,7 @@ import { deletePost, togglePin } from '@/app/social/actions';
 import { tradeLabel, type Trade } from '@/lib/catalog';
 import { FORMS, nForm, type Lang, type T } from '@/lib/i18n-base';
 import { POST_TAGS, type PostView } from '@/lib/social';
+import { textLang } from '@/lib/text-lang';
 import ActionForm from './ActionForm';
 import Ago from './Ago';
 import ConfirmStep from './ConfirmStep';
@@ -28,7 +29,7 @@ export default function PostCard({ p, tr, lang, mine, meId = null, admin, path =
         {/* only what is not a usual finished work is marked: a tip, a friends-only post, a pinned one */}
         {marked && <span className="chips post-marks">{p.audience === 'friends' && <span className="badge n" title={tr('Only your pro friends see this')}>🔒 {tr('Friends only')}</span>}{p.pinned && <span className="badge cu">📌 {tr('Pinned')}</span>}{p.tag !== 'work' && <span className={`badge ${p.tag === 'partner' ? 'p' : 'n'}`}>{tr(POST_TAGS[p.tag])}</span>}</span>}
       </header>
-      {p.body && <p lang="en" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.body}</p>}
+      {p.body && <p lang={textLang(p.body)} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.body}</p>}
       {/* In the feed a photo opens this work's own page (all its photos, comments, "I have the same"), not the bare image file. */}
       {p.photos.length > 0 && <div className="ph-by"><PhotoGrid photos={p.photos} tr={tr} href={full ? undefined : `/feed/${p.id}`} />
         {p.tag === 'work' && p.audience !== 'friends' && <span className="ph-mark xs" title={tr('Posted by the pro. Not a review and not tied to a NovaFides order.')}>{tr('Added by the pro')}</span>}</div>}

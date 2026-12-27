@@ -13,6 +13,8 @@
 --      clients in its name; a technician who broke down on the way could not hand the visit back.
 --  10. What eight testers met on the repaired site (27 December): a job done under a license could not be billed after that license had ended; the
 --      quotes of a stopped company's technicians stayed open; a job passed on while a visit with the first pro stood.
+--  11. What eight testers and a repeater met in the fifth round (27 December): the client of a job whose pro has no page any more could write to nobody; a finished
+--      job put its kind of work on the pro's list; the office sent a technician to a client who had blocked them.
 --   6. Smaller ones: a company stopped at the very moment of a request, the urgent extra after a move by the office, $0 quotes and
 --      bills, an answer to a report written over another one, the calendar read again from an old address, notes about photos in a
 --      chat, chats of closed accounts, emails that open the Team page, own jobs, and working hours saved in one step.
@@ -211,8 +213,10 @@ begin
   -- Their open visits and the proposals of them are locked after their row (office_assign and answer_swap take the
   -- technician's row before the visit too, so one waits for the other), all in one go and in a fixed order: two people
   -- leaving at once never each hold a visit the other needs. A job the client cancels at this moment stays cancelled.
+  -- (0109) The visit they are on now is held too: it may be ending at this very moment, and with it their question about its photos.
   perform 1 from public.bookings where company_id = cid
-     and ((pro_id = member and status in ('assigning', 'needs_time', 'requested', 'confirmed')) or swap_proposed_pro = member)
+     and ((pro_id = member and (status in ('assigning', 'needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress')
+          or photos_asked_at is not null and (photos_answered_at is null or photos_answered_at < photos_asked_at))) or swap_proposed_pro = member)
    order by id for update;
   delete from public.company_members where company_id = cid and profile_id = member;
   update public.pros set company_id = null where id = member and company_id = cid;
@@ -231,11 +235,23 @@ begin
     back := back + 1;
     perform public.notify(r.client_id, format('Your technician is no longer with %s. The office will assign another one and confirm the time with you. You can also cancel the visit.', cname), '/orders/' || r.id);
   end loop;
+  perform public.swap_over(member, cid, auth.uid()); -- (0109, part 11: the client and the office hear that the proposal is over)
   update public.bookings set swap_proposed_pro = null where company_id = cid and swap_proposed_pro = member;
   stays := exists (select 1 from public.bookings b where b.company_id = cid and b.pro_id = member and b.status in ('on_the_way', 'in_progress'));
+  -- The question about photos of a finished job of the company: whoever asked it shows none of them any more (answer_job_photos).
+  -- (One that the client is reading at this moment is read, and stays: nobody waits here.)
+  delete from public.notifications where id in (select n.id from public.bookings b join public.notifications n on n.user_id = b.client_id and n.link = '/orders/' || b.id || '#photos'
+    where b.company_id = cid and b.pro_id = member and b.status not in ('on_the_way', 'in_progress') and n.read_at is null
+      and n.body like '% asks to show the photos of your job on their page. %' for update of n skip locked);
+  update public.bookings set photos_asked_at = null where company_id = cid and pro_id = member and status not in ('on_the_way', 'in_progress')
+     and photos_asked_at is not null and (photos_answered_at is null or photos_answered_at < photos_asked_at); -- (back on the team one day, they may ask anew)
 
   if member = auth.uid() then
-    perform public.notify(m.profile_id, format(case when back > 0 then '%s left the %s team. Their open visits are back in Open jobs to reassign.' else '%s left the %s team.' end, who, cname),
+    perform public.notify(m.profile_id, format(case
+        when back > 0 and stays then '%s left the %s team. Their open visits are back in Open jobs to reassign. The visit they are on now stays with them until it is done.'
+        when back > 0 then '%s left the %s team. Their open visits are back in Open jobs to reassign.'
+        when stays then '%s left the %s team. The visit they are on now stays with them until it is done.'
+        else '%s left the %s team.' end, who, cname),
         case when back > 0 then '/business#jobs' else '/business/team' end)
       from public.company_members m where m.company_id = cid and m.role in ('owner', 'manager');
   else
@@ -283,6 +299,10 @@ declare r public.reviews;
 begin
   select * into r from public.reviews where booking_id = b_id and client_id = auth.uid() for update;
   if r.id is null then raise exception 'no review'; end if;
+  if r.company_id is not null and (exists (select 1 from public.company_members m where m.company_id = r.company_id and m.profile_id = auth.uid())
+       or exists (select 1 from public.pros p where p.id = auth.uid() and p.company_id = r.company_id)) then
+    raise exception 'own review: you work at this company now'; -- (0109, as review_check_insert)
+  end if;
   if r.hidden then raise exception 'review hidden'; end if;
   if r.updated_once then raise exception 'already updated'; end if;
   if not exists (select 1 from public.problems pr where pr.booking_id = b_id and pr.status = 'resolved') then raise exception 'no solved problem'; end if;
@@ -451,6 +471,8 @@ begin
     if tg_op = 'UPDATE' and (new.booking_id is distinct from old.booking_id or (new.kind = 'portfolio') is distinct from (old.kind = 'portfolio')) then
       raise exception 'photos: a photo stays with the visit it was taken at';
     end if;
+    -- (another file in its place would take away what the client agreed to show, or what a problem of the job is about: a wrong photo is deleted, delete_job_photo)
+    if tg_op = 'UPDATE' and old.booking_id is not null and new.url is distinct from old.url then raise exception 'photos: a photo of a job keeps its file'; end if;
     if f is not null and (tg_op = 'INSERT' or new.url is distinct from old.url) then
       perform pg_advisory_xact_lock(hashtextextended('nf_photo:' || f, 0)); -- (the same file at the same moment in two windows)
       select x.booking_id into home from public.job_photo_files x where x.file = f;
@@ -689,7 +711,7 @@ create policy pro_photos_read on public.pro_photos for select using (
   or (booking_id is not null and exists (select 1 from public.bookings b where b.id = pro_photos.booking_id)));
 drop policy if exists pro_photos_delete on public.pro_photos;
 create policy pro_photos_delete on public.pro_photos for delete using (
-  public.is_admin() or (pro_id = auth.uid() and (booking_id is null or kind = 'portfolio' or exists (select 1 from public.bookings b where b.id = pro_photos.booking_id))));
+  public.is_admin() or (pro_id = auth.uid() and (booking_id is null or kind = 'portfolio'))); -- (a photo of a job: delete_job_photo, part 11)
 drop policy if exists pro_photos_update on public.pro_photos;
 create policy pro_photos_update on public.pro_photos for update using (
   pro_id = auth.uid() and (booking_id is null or kind = 'portfolio' or exists (select 1 from public.bookings b where b.id = pro_photos.booking_id))) with check (pro_id = auth.uid());
@@ -732,6 +754,8 @@ create or replace function public.ask_job_photos(b_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare b public.bookings; n int; fresh int;
 begin
+  -- Their place in the team first, before the visit (as client_paid does): whoever takes them off the team at this moment waits, and finds the question; or they wait, and are off the team.
+  perform 1 from public.company_members m where m.profile_id = auth.uid() and m.company_id = (select x.company_id from public.bookings x where x.id = b_id) for share;
   select * into b from public.bookings where id = b_id for update;
   if b.id is null or b.pro_id is distinct from auth.uid() or not public.open_to_tech(b.company_id, b.status) then raise exception 'not your job'; end if;
   if b.status not in ('in_progress', 'done') then raise exception 'photos: after the work'; end if;
@@ -758,8 +782,11 @@ begin
   select * into b from public.bookings where id = b_id for update;
   if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not your job'; end if;
   if ok is null then raise exception 'photos: yes or no'; end if;
-  if ok and b.photos_asked_at is null and b.photos_ok is null then raise exception 'photos: nobody asked'; end if;
-  same := b.photos_ok is not distinct from ok and b.photos_answered_at >= coalesce(b.photos_asked_at, b.photos_answered_at);
+  -- (0109: nor when the technician who asked has left the company since: its finished jobs are closed to them, and a yes put the photos on their own page.
+  -- The no always counts.)
+  if ok and (b.photos_asked_at is null and b.photos_ok is null or not public.open_to_tech(b.company_id, b.status, b.pro_id)) then raise exception 'photos: nobody asked'; end if;
+  same := b.photos_ok is not distinct from ok and b.photos_answered_at >= coalesce(b.photos_asked_at, b.photos_answered_at)
+    and not (ok and exists (select 1 from public.pro_photos ph where ph.booking_id = b_id and ph.pro_id = b.pro_id and ph.kind in ('before', 'after') and ph.id = any (seen) and not ph.agreed));
   update public.bookings set photos_ok = ok, photos_answered_at = now() where id = b_id;
   perform set_config('nf.photos_answer', b_id::text, true);
   if ok then
@@ -921,8 +948,9 @@ begin
   perform set_config('nf.status_set', b_id::text || ':' || new_status, true);
   if new_status = 'done' and b.service_id is not null and b.pro_id is not null then
     perform set_config('nf.trusted', '1', true);
-    insert into public.pro_services (pro_id, service_id, jobs_count) values (b.pro_id, b.service_id, 1)
-      on conflict (pro_id, service_id) do update set jobs_count = public.pro_services.jobs_count + 1;
+    -- (0109: a job that is not on the pro's own list is not put there: part 11)
+    perform pg_advisory_xact_lock(hashtextextended('nf_jobs:' || b.pro_id, 0)); -- (protect_jobs_count)
+    update public.pro_services set jobs_count = jobs_count + 1 where pro_id = b.pro_id and service_id = b.service_id;
     perform set_config('nf.trusted', '', true);
   end if;
   -- Who acted, as the other side should read it: the pro by name, an office by the company name.
@@ -1051,8 +1079,8 @@ begin
     -- the job counts for the pro as one they marked done themselves (set_booking_status)
     if b.service_id is not null then
       perform set_config('nf.trusted', '1', true);
-      insert into public.pro_services (pro_id, service_id, jobs_count) values (b.pro_id, b.service_id, 1)
-        on conflict (pro_id, service_id) do update set jobs_count = public.pro_services.jobs_count + 1;
+      perform pg_advisory_xact_lock(hashtextextended('nf_jobs:' || b.pro_id, 0));
+      update public.pro_services set jobs_count = jobs_count + 1 where pro_id = b.pro_id and service_id = b.service_id; -- (as there, 0109)
       perform set_config('nf.trusted', '', true);
     end if;
   end if;
@@ -1435,7 +1463,12 @@ language sql stable security definer set search_path = public as $$
    order by x.created_at, x.part, x.id;
 $$;
 
--- The CSLB number the work of a visit was begun under (part 10 says why). Written by booking_job_license below, never by a sender.
+-- The CSLB number the work of a visit was begun under (part 10 says why). Written by booking_job_license below, never by a sender. (Whether the column is new is kept
+-- for part 10: the jobs begun before it get their number once. Run again later, this file would write one into jobs that have none on purpose.)
+do $$ begin
+  perform set_config('nf.work_license_new', case when exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'bookings' and column_name = 'work_license') then 'no' else 'yes' end, false);
+end $$;
 alter table public.bookings add column if not exists work_license text;
 comment on column public.bookings.work_license is 'The CSLB number the work of this visit was begun under; null: none';
 
@@ -1595,7 +1628,7 @@ declare b public.bookings; nm text; co text; n int := 0; under int := 0; back in
 begin
   nm := case when p is not null then (select display_name from public.pros where id = p) else (select name from public.companies where id = c) end;
   perform 1 from public.bookings x where (x.pro_id = p or x.company_id = c or x.swap_proposed_pro = p) and x.status not in ('done', 'cancelled') order by x.id for update;
-  update public.bookings set swap_proposed_pro = null where swap_proposed_pro = p and status not in ('done', 'cancelled');
+  perform public.swap_over(p); -- (0109, part 11)
   select count(*)::int into quotes_n from public.open_quotes(p, c) x where x.valid_until is null or x.valid_until >= (now() at time zone 'America/Los_Angeles')::date;
   for b in select * from public.bookings x where (x.pro_id = p or x.company_id = c) and x.status not in ('done', 'cancelled') order by x.id loop
     if b.status = 'in_progress' then under := under + 1; continue; end if;
@@ -1852,6 +1885,12 @@ begin
   if new_pro is distinct from b.pro_id and exists (select 1 from public.pros p where p.id = new_pro and p.status <> 'verified') then
     raise exception 'technician not checked: NovaFides has not checked % yet', tech_name;
   end if;
+  -- (0109) Nobody comes to the door of somebody they have blocked or who has blocked them: neither of the two could write to the other, and no price could
+  -- be sent. And nobody works on their own order, which they would then close and review themselves. (The office does not read which of the reasons it is.)
+  if new_pro is distinct from b.pro_id and (new_pro = b.client_id or exists (select 1 from public.user_blocks u
+       where (u.user_id = b.client_id and u.blocked_id = new_pro) or (u.user_id = new_pro and u.blocked_id = b.client_id))) then
+    raise exception 'technician barred: % cannot be sent to this client', tech_name;
+  end if;
   select display_name into old_name from public.pros where id = b.pro_id;
   select coalesce(name, 'The office') into co from public.companies where id = b.company_id;
   same := b.pro_id is not null and new_pro = b.pro_id;
@@ -1885,6 +1924,8 @@ begin
          and o.status not in ('cancelled', 'done') and o.starts_at is not null and public.visit_range(o.starts_at, o.hours) && public.visit_range(b.starts_at, h)) then
       raise exception 'bookings_no_overlap: % already has a visit at that time', tech_name;
     end if;
+    -- (0109) The same question stands already (a colleague of the office asked it, or an old page): the client is not asked twice.
+    if b.swap_proposed_pro = new_pro and h is not distinct from b.hours then return 'proposed'; end if;
     if h is distinct from b.hours then perform public.set_visit_hours(b_id, h); end if;
     update public.bookings set swap_proposed_pro = new_pro where id = b_id;
     insert into public.booking_events (booking_id, actor_id, type, payload)
@@ -2186,6 +2227,9 @@ begin
   if exists (select 1 from public.bookings where client_id = uid and status not in ('done', 'cancelled')) then raise exception 'account: open orders'; end if;
   if exists (select 1 from public.invoices where client_id = uid and status = 'sent' and client_paid_at is null and total > 0) then raise exception 'account: unpaid bills'; end if;
 
+  -- the visits that are changed below, before anything else is held: whoever takes a technician off a team holds a visit first and a quote after it
+  perform 1 from public.bookings where client_id = uid and (photos <> '{}' or public.phone_line(notes) is not null) order by id for update;
+
   -- what only this person needs: removed
   delete from public.pro_saves where user_id = uid;
   delete from public.pro_lists where user_id = uid;
@@ -2396,8 +2440,8 @@ returns table (client_id uuid, name text, jobs int, done int, last_day date, tot
 language sql stable security definer set search_path = public as $$
   with had as (
     select b.client_id as cl, count(*)::int as n, (count(*) filter (where b.status = 'done'))::int as fin,
-      (max(coalesce(b.starts_at, b.created_at)) filter (where b.status <> 'confirmed' or coalesce(b.starts_at, b.created_at) <= now()) at time zone 'America/Los_Angeles')::date as day,
-      min(b.starts_at) filter (where b.status = 'confirmed' and b.starts_at > now()) as nxt,
+      (max(coalesce(b.starts_at, b.created_at)) filter (where b.status not in ('confirmed', 'on_the_way') or coalesce(b.starts_at, b.created_at) <= now()) at time zone 'America/Los_Angeles')::date as day,
+      min(b.starts_at) filter (where b.status in ('confirmed', 'on_the_way') and b.starts_at > now()) as nxt,
       coalesce(sum(coalesce((select sum(i.total) from public.invoices i where i.booking_id = b.id and i.status in ('sent', 'paid')),
         case when b.quote_id is not null then b.price_estimate end)) filter (where b.status = 'done'), 0) as sum
     from public.bookings b
@@ -2534,6 +2578,10 @@ begin
     perform pg_advisory_xact_lock(hashtextextended('nf_said:j:' || new.client_id, 0));
     select exists (select 1 from public.client_projects r where r.client_id = new.client_id and r.pro_id = new.pro_id and r.created_at > day_ago and r.status <> 'declined' and r.hidden_at is null
       and r.body = new.body and r.photos = new.photos) into there;
+  elsif tg_table_name = 'home_reminders' then -- (one that was ticked off may be set again)
+    perform pg_advisory_xact_lock(hashtextextended('nf_said:r:' || new.user_id, 0));
+    select exists (select 1 from public.home_reminders r where r.user_id = new.user_id and r.created_at > day_ago and r.done_at is null and r.title = new.title and r.due = new.due
+      and r.booking_id is not distinct from new.booking_id) into there;
   else
     perform pg_advisory_xact_lock(hashtextextended('nf_said:n:' || new.user_id, 0));
     select exists (select 1 from public.neighbor_asks r where r.user_id = new.user_id and r.created_at > day_ago and r.hidden_at is null and r.found_at is null
@@ -2560,6 +2608,11 @@ drop trigger if exists post_comments_twice on public.post_comments;
 create trigger post_comments_twice before insert on public.post_comments for each row execute function public.said_twice();
 drop trigger if exists b_twice on public.client_projects; -- (before the daily limit is counted: client_projects_before)
 create trigger b_twice before insert on public.client_projects for each row execute function public.said_twice();
+drop trigger if exists b_twice on public.home_reminders; -- (before the thirty open ones are counted: home_reminders_before)
+create trigger b_twice before insert on public.home_reminders for each row execute function public.said_twice();
+-- An installed part: two equal ones may be meant (two valves), so the form gives every part a key, as a post has one.
+alter table public.job_parts add column if not exists submit_key uuid;
+create unique index if not exists job_parts_submit_key on public.job_parts (pro_id, submit_key);
 
 create or replace function public.ask_again(r uuid, words text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -2716,6 +2769,7 @@ begin
     -- the pro answered: from now on it is a normal chat
     quiet = case when c.quiet and new.sender_id = c.pro_id then false else quiet end
   where id = c.id;
+  if current_setting('nf.no_chat_note', true) = 'on' and new.sender_id = c.client_id then return new; end if; -- (0109: a job passed on, answer_handoff says it)
   -- Several photos are sent as several messages: one note is enough (0103).
   more := btrim(coalesce(new.body, '')) = '' and exists (select 1 from public.messages m where m.conversation_id = c.id and m.sender_id = new.sender_id
     and m.id < new.id and m.created_at > new.created_at - interval '1 minute' and not coalesce(m.auto, false));
@@ -3178,10 +3232,31 @@ revoke all on function public.job_lately(public.bookings) from public, anon, aut
 
 create or replace function public.open_job_chat(b_id uuid) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings; cid uuid; boss uuid;
+declare b public.bookings; cid uuid; boss uuid; office boolean;
 begin
   select * into b from public.bookings where id = b_id;
-  if auth.uid() is null or b.id is null or b.client_id = auth.uid() or b.client_id is not distinct from b.pro_id then raise exception 'not your job'; end if;
+  if auth.uid() is null or b.id is null or b.client_id is not distinct from b.pro_id then raise exception 'not your job'; end if;
+
+  -- (0109) The client of a job that was agreed or done. Every way to write to somebody starts on their page, and a page that NovaFides has stopped is
+  -- not shown any more, while the visit, its bill and its warranty stand. The chat that is there already, else a new one: with the office of a company's
+  -- visit, with its technician who is on the way or at work, with the pro.
+  if b.client_id = auth.uid() then
+    if b.status not in ('confirmed', 'on_the_way', 'in_progress', 'done') then raise exception 'not your job'; end if;
+    office := b.company_id is not null and b.status not in ('on_the_way', 'in_progress');
+    if not office and b.pro_id is null then raise exception 'not your job'; end if;
+    for i in 1..2 loop
+      select c.id into cid from public.conversations c where c.client_id = auth.uid() and c.peer_id is null
+         and case when office then c.company_id = b.company_id and c.pro_id is null else c.pro_id = b.pro_id and c.company_id is null end;
+      if cid is not null or i = 2 then return cid; end if;
+      if exists (select 1 from public.user_blocks u where u.user_id = auth.uid()
+           and u.blocked_id = case when office then (select k.owner_id from public.companies k where k.id = b.company_id) else b.pro_id end) then
+        raise exception 'you blocked this pro';
+      end if;
+      insert into public.conversations (client_id, pro_id, company_id) values (auth.uid(), case when not office then b.pro_id end, case when office then b.company_id end)
+        on conflict do nothing returning id into cid;
+      if cid is not null then return cid; end if; -- (none: a second tap made it first)
+    end loop;
+  end if;
 
   -- The owner or a manager of the company the client asked: the chat of the office with this client. One who also does this
   -- visit themselves writes as its technician once it is confirmed, because a quote goes out in that chat (0103).
@@ -3516,6 +3591,10 @@ begin
   if accept and exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.status <> 'verified') then
     raise exception 'technician unavailable: the proposed technician cannot take jobs now';
   end if;
+  -- (0109) nor one who has blocked the client since, or whom the client has blocked (office_assign looks at the same; block_after ends the question)
+  if accept and exists (select 1 from public.user_blocks u where (u.user_id = b.client_id and u.blocked_id = b.swap_proposed_pro) or (u.user_id = b.swap_proposed_pro and u.blocked_id = b.client_id)) then
+    raise exception 'technician unavailable: the proposed technician cannot take this job';
+  end if;
   if accept and public.pro_busy_at(b.swap_proposed_pro, b.starts_at, b.hours) then
     raise exception 'technician busy: the proposed technician has that time blocked in their calendar';
   end if;
@@ -3633,8 +3712,9 @@ grant execute on function public.license_now(public.bookings) to authenticated, 
 update public.bookings b set work_license = x.no
   from (select k.id, case when k.quote_id is not null then (select q.pro_license from public.quotes q where q.id = k.quote_id)
                           when public.job_licensed(k.pro_id, k) then public.job_license_no(k.pro_id, k) end as no
-          from public.bookings k where k.work_license is null and k.pro_id is not null and k.status in ('in_progress', 'done')) x
+          from public.bookings k where current_setting('nf.work_license_new', true) = 'yes' and k.work_license is null and k.pro_id is not null and k.status in ('in_progress', 'done')) x
  where x.id = b.id and x.no is not null;
+do $$ begin perform set_config('nf.work_license_new', '', false); end $$;
 
 -- (last text: 0031) The last day of a license is a day of California: from the late afternoon on it counted as ended there.
 
@@ -3675,8 +3755,11 @@ begin
   if nc is null then
     insert into public.conversations (client_id, pro_id) values (auth.uid(), r.to_pro) returning id into nc;
   end if;
+  -- (0109: the colleague reads "… passed you a job. The client agreed …" below, and not a second note about the message that says so)
+  perform set_config('nf.no_chat_note', 'on', true);
   insert into public.messages (conversation_id, sender_id, body)
   values (nc, auth.uid(), 'Passed on by ' || public.public_name(r.from_pro) || case when r.note <> '' then ': ' || r.note else '.' end);
+  perform set_config('nf.no_chat_note', '', true);
   update public.handoffs set status = 'agreed', answered_at = now(), new_conversation_id = nc where id = h;
   insert into public.notifications (user_id, body, link) values
     (r.from_pro, me || ' agreed: the job goes to ' || public.public_name(r.to_pro) || '.', '/messages/' || r.conversation_id),
@@ -3805,5 +3888,426 @@ begin
     perform public.notify(m.profile_id, format('New public review of %s: %s of 5 stars.', who, st), '/business#reviews')
       from public.company_members m where m.company_id = r.company_id and m.role in ('owner', 'manager') and m.profile_id <> r.pro_id;
   end if;
+end;
+$$;
+
+-- 11. What eight testers and a repeater met in the fifth round ----------------------------------------------------------------------
+
+-- A finished job put its kind of work on the pro's own list: somebody who changes faucets and did a toilet once as a favour "offered" toilets from then on, without a
+-- price and without a word to them. The number of finished jobs is kept for what the pro offers (set_booking_status, confirm_done), and a job they put on the list later
+-- starts with those of its kind that they have done already. (last text: 0001)
+create or replace function public.protect_jobs_count() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(current_setting('nf.trusted', true), '') <> '1' then
+    if tg_op = 'UPDATE' and new.pro_id = old.pro_id and new.service_id = old.service_id then new.jobs_count := old.jobs_count;
+    else -- (a visit of this kind that is being finished at this moment waits, or this one waits for it: counted once either way)
+      -- (a row that is being changed is held already: while it waited for that visit, the visit would wait for the row)
+      if tg_op = 'UPDATE' and not pg_try_advisory_xact_lock(hashtextextended('nf_jobs:' || new.pro_id, 0)) then
+        raise exception 'busy: a visit of yours is being finished at this moment, please try again' using errcode = '55P03';
+      end if;
+      perform pg_advisory_xact_lock(hashtextextended('nf_jobs:' || new.pro_id, 0));
+      new.jobs_count := (select count(*)::int from public.bookings b where b.pro_id = new.pro_id and b.service_id = new.service_id and b.status = 'done');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.protect_jobs_count() from public, anon, authenticated;
+
+-- The busy times of a pro were told for 15 days. A job of several days that starts at the end of the calendar, and a visit the office moves to the week after, met a time
+-- that was taken, and the page learned it only from the refusal. The pages about one pro or one team ask further ahead; the lists stay with 15 days. (last text: 0104)
+drop function if exists public.pros_busy_ranges(uuid[]);
+
+create or replace function public.pros_busy_ranges(p_ids uuid[], days int default 15) returns table (pro_id uuid, ranges jsonb)
+language sql stable security definer set search_path = public as $$
+  select r.pro_id, jsonb_agg(jsonb_build_array(r.s, r.e) order by r.s) from (
+    select b.pro_id, b.starts_at as s, upper(public.visit_range(b.starts_at, b.hours)) as e from public.bookings b
+      where b.pro_id = any (p_ids[1:500]) and b.starts_at is not null and upper(public.visit_range(b.starts_at, b.hours)) > now()
+        and b.starts_at < now() + make_interval(days => least(greatest(coalesce(days, 15), 1), 60)) and b.status not in ('cancelled', 'done')
+    union all
+    select x.pro_id, x.starts_at, x.ends_at from public.pro_busy x
+      where x.pro_id = any (p_ids[1:500]) and x.ends_at > now() and x.starts_at < now() + make_interval(days => least(greatest(coalesce(days, 15), 1), 60))
+  ) r group by r.pro_id;
+$$;
+
+revoke all on function public.pros_busy_ranges(uuid[], int) from public;
+grant execute on function public.pros_busy_ranges(uuid[], int) to anon, authenticated, service_role;
+
+-- Whom the office cannot send to which of its visits (office_assign refuses them): the lists of technicians leave them out, and say that somebody is left out.
+create or replace function public.office_cannot_send(b_ids uuid[]) returns table (booking_id uuid, pro_id uuid)
+language sql stable security definer set search_path = public as $$
+  select b.id, p.id from public.bookings b join public.pros p on p.company_id = b.company_id and p.id is distinct from b.pro_id
+   where b.id = any (b_ids[1:500]) and public.is_company_staff(b.company_id)
+     and (p.id = b.client_id or exists (select 1 from public.user_blocks u where (u.user_id = b.client_id and u.blocked_id = p.id) or (u.user_id = p.id and u.blocked_id = b.client_id)));
+$$;
+revoke all on function public.office_cannot_send(uuid[]) from public, anon;
+grant execute on function public.office_cannot_send(uuid[]) to authenticated, service_role;
+
+-- How many open offers for new jobs each member of a team has out in the name of the company: they close when the member goes (firm_changed), and the office, which does not
+-- read a technician's own chats, is told the number before it presses "Remove from team".
+create or replace function public.company_open_offers(cid uuid) returns table (pro_id uuid, n int)
+language sql stable security definer set search_path = public as $$
+  select x.pro_id, count(*)::int from public.quotes x
+   where x.company_id = cid and x.booking_id is null and x.status = 'sent' and (x.valid_until is null or x.valid_until >= (now() at time zone 'America/Los_Angeles')::date)
+     and public.is_company_staff(cid)
+   group by x.pro_id;
+$$;
+revoke all on function public.company_open_offers(uuid) from public, anon;
+grant execute on function public.company_open_offers(uuid) to authenticated, service_role;
+
+-- A client who joined the team of the company afterwards reviewed the work of a colleague, and nobody saw that it came from inside. (last text: 0077)
+
+create or replace function public.review_check_insert() returns trigger
+language plpgsql set search_path = public as $$
+declare b record;
+begin
+  if current_user not in ('authenticated', 'anon') then return new; end if;
+  select id, client_id, pro_id, company_id, service_id, tier, status, client_confirmed_at into b
+    from public.bookings where id = new.booking_id;
+  if b.id is null or b.pro_id is null or b.client_id is distinct from auth.uid() or new.client_id is distinct from auth.uid() then
+    raise exception 'not your job' using errcode = '42501';
+  end if;
+  if b.status <> 'done' then raise exception 'the job is not finished yet'; end if;
+  if b.client_confirmed_at is null then raise exception 'confirm the job first'; end if;
+  if new.overall is null then raise exception 'choose a star rating'; end if;
+  if b.company_id is not null and (exists (select 1 from public.company_members m where m.company_id = b.company_id and m.profile_id = auth.uid())
+       or exists (select 1 from public.pros p where p.id = auth.uid() and p.company_id = b.company_id)) then
+    raise exception 'own review: you work at this company now';
+  end if;
+  new.pro_id := b.pro_id; new.company_id := b.company_id; new.service_id := b.service_id; new.tier := coalesce(b.tier, 'standard');
+  if b.company_id is null then new.office_score := null; end if;
+  -- First name and the initial of the last name, as the form says (also for a pro who reviews as a client: a pro's
+  -- public name is their full display name).
+  new.author_name := coalesce((select nullif(regexp_replace(btrim(pf.full_name), '^(\S+)\s.*?(\S)\S*$', '\1 \2.'), '')
+                                 from public.profiles pf where pf.id = auth.uid()), public.public_name(auth.uid()), 'Client');
+  new.created_at := now(); new.publish_at := now() + interval '14 days';
+  new.updated_once := false; new.public_noted := false;
+  return new;
+end;
+$$;
+
+-- "Rate this client" pressed on a page that was open while the client closed the account: a mark about nobody stayed. The rating waits for the closing, or the closing
+-- for the rating and takes it away with the rest (delete_my_account).
+create or replace function public.client_rating_before() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  -- (somebody else's client: the rule of the table refuses it, and says nothing about the account)
+  if not exists (select 1 from public.bookings b where b.id = new.booking_id and b.pro_id = new.pro_id and b.client_id = new.client_id) then return new; end if;
+  perform public.hold_accounts(array[new.client_id]);
+  if public.account_closed(new.client_id) then raise exception 'account closed: this client closed the account'; end if;
+  return new;
+end;
+$$;
+revoke all on function public.client_rating_before() from public, anon, authenticated;
+drop trigger if exists client_ratings_before on public.client_ratings;
+create trigger client_ratings_before before insert on public.client_ratings for each row execute function public.client_rating_before();
+
+-- "… asks to change your technician to …. Your approval is needed." stayed unread, and went out by email in the morning, after the proposal was over: another one stood
+-- there, the visit was cancelled, the office chose another way. The question goes with the proposal, whoever ended it.
+create or replace function public.swap_question_over() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.notifications where id in (select n.id from public.notifications n where n.user_id = new.client_id and n.link = '/orders/' || new.id and n.read_at is null
+    and n.body like '% asks to change your technician to %. Your approval is needed.' for update skip locked); -- (one that is being read at this moment stays: nobody waits here)
+  return null;
+end;
+$$;
+revoke all on function public.swap_question_over() from public, anon, authenticated;
+drop trigger if exists bookings_swap_over on public.bookings;
+create trigger bookings_swap_over after update of swap_proposed_pro on public.bookings for each row
+  when (old.swap_proposed_pro is not null and new.swap_proposed_pro is distinct from old.swap_proposed_pro) execute function public.swap_question_over();
+
+-- The technician whom the office has proposed cannot come (they left the team, NovaFides stopped their page, the owner takes no visits any more): the proposal was
+-- gone without a word. The client had read a question that stood nowhere any more, and the office waited for an answer. `who`: who did it (nobody: the site); `c`: only the
+-- visits of this client.
+create or replace function public.swap_over(p uuid, co uuid default null, who uuid default null, c uuid default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; stays text;
+begin
+  for b in select * from public.bookings x where x.swap_proposed_pro = p and (co is null or x.company_id = co) and (c is null or x.client_id = c) and x.status not in ('done', 'cancelled') order by x.id for update loop
+    stays := public.public_name(b.pro_id);
+    update public.bookings set swap_proposed_pro = null where id = b.id;
+    insert into public.booking_events (booking_id, actor_id, type, payload) values (b.id, who, 'swap_off', jsonb_build_object('from', b.pro_id, 'to', p));
+    perform public.notify(b.client_id, format('%s no longer asks to change your technician. %s stays your technician.', coalesce((select k.name from public.companies k where k.id = b.company_id), 'The office'), stays), '/orders/' || b.id);
+    perform public.notify(m.profile_id, format('Your question to %s about another technician is closed: %s cannot come. %s stays on the visit.', public.public_name(b.client_id), public.public_name(p), stays), '/orders/' || b.id)
+      from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager');
+  end loop;
+end;
+$$;
+revoke all on function public.swap_over(uuid, uuid, uuid, uuid) from public, anon, authenticated;
+
+create or replace function public.join_own_team(c_id uuid, join_it boolean default true) returns void
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); p public.pros;
+begin
+  if me is null or not public.is_company_staff(c_id) then raise exception 'not allowed'; end if;
+  select * into p from public.pros where id = me for no key update;
+  if p.id is null then raise exception 'own team: no pro page'; end if;
+  if join_it then
+    if p.company_id = c_id then return; end if;
+    if p.company_id is not null then raise exception 'own team: on another team'; end if;
+    if p.status <> 'verified' then raise exception 'own team: your page is not checked yet'; end if;
+    if not public.company_license_ok(c_id) then raise exception 'own team: the company is not checked yet'; end if;
+    update public.pros set company_id = c_id where id = me;
+    -- as for a technician who joins: jobs that waited for a license are covered now
+    if public.pro_license_no(me) is not null then
+      update public.pro_services set active = true, needs_approval = false where pro_id = me and needs_approval;
+      update public.pro_custom_services set needs_approval = false where pro_id = me and needs_approval;
+    end if;
+  elsif p.company_id = c_id then
+    if exists (select 1 from public.bookings b where b.company_id = c_id and b.pro_id = me and b.status not in ('done', 'cancelled')) then raise exception 'own team: open visits'; end if;
+    perform public.swap_over(me, c_id, me);
+    update public.pros set company_id = null where id = me;
+  end if;
+end;
+$$;
+
+-- A pro who changed the name went on answering, advising and commenting under the old one: the texts keep a copy of the name. It follows the page now. (What a person wrote
+-- as a client, bills and quotes keep the name of their day.)
+create or replace function public.name_follows() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.answers set author_name = new.display_name where pro_id = new.id and author_name = old.display_name;
+  update public.lounge_posts set author_name = new.display_name where pro_id = new.id and author_name = old.display_name;
+  update public.lounge_replies set author_name = new.display_name where pro_id = new.id and author_name = old.display_name;
+  update public.post_comments set author_name = new.display_name where user_id = new.id and author_name = old.display_name;
+  update public.questions set author_name = new.display_name where user_id = new.id and author_name = old.display_name;
+  return null;
+end;
+$$;
+revoke all on function public.name_follows() from public, anon, authenticated;
+drop trigger if exists pros_name_follows on public.pros;
+create trigger pros_name_follows after update of display_name on public.pros for each row when (old.display_name is distinct from new.display_name) execute function public.name_follows();
+-- (and those that were changed before today)
+update public.answers x set author_name = p.display_name from public.pros p where p.id = x.pro_id and x.author_name is distinct from p.display_name;
+update public.lounge_posts x set author_name = p.display_name from public.pros p where p.id = x.pro_id and x.author_name is distinct from p.display_name;
+update public.lounge_replies x set author_name = p.display_name from public.pros p where p.id = x.pro_id and x.author_name is distinct from p.display_name;
+update public.post_comments x set author_name = p.display_name from public.pros p where p.id = x.user_id and x.author_slug is not null and x.author_name is distinct from p.display_name;
+
+-- "Usually replies within 5 minutes" is the middle of the first answers of the last 90 days, from three chats on. It was counted only when a chat got an answer: a pro
+-- who had stopped answering kept the number of the spring. Fewer than three chats: no number; and every pro who has one is counted once a day (review_upkeep, a
+-- ninety-sixth of them at every run; a page that somebody holds at this moment is left for tomorrow). (last texts: 0093, 0077)
+
+create or replace function public.recalc_response(p uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare med numeric; n int;
+begin
+  select percentile_cont(0.5) within group (order by extract(epoch from (answered - asked)) / 60), count(*) into med, n
+  from (
+    select (select min(m.created_at) from public.messages m where m.conversation_id = c.id and m.sender_id = c.client_id) as asked,
+           (select min(m.created_at) from public.messages m where m.conversation_id = c.id and m.sender_id = p and not m.auto) as answered
+    from public.conversations c where c.pro_id = p and c.peer_id is null and c.created_at > now() - interval '90 days' and not public.is_colleague_chat(c)
+  ) x where asked is not null and answered > asked;
+  med := case when n >= 3 then least(greatest(round(med)::int, 1), 2880) end;
+  update public.pros set response_minutes = med::int where id = p and is_demo is not true and response_minutes is distinct from med::int;
+end;
+$$;
+
+create or replace function public.review_upkeep() returns integer
+language plpgsql security definer set search_path = public as $$
+declare r record; n int := 0; c uuid; was text := current_setting('nf.review_upkeep', true);
+begin
+  -- While the upkeep runs, the review triggers leave the weighing to its end (review_weights_trigger and
+  -- review_went_public above); the mark is put back as it was when the upkeep ends (an error undoes it with the rest).
+  -- It is set here with set_config: a custom setting in the function's own SET clause needs a superuser, and the live
+  -- database's owner is not one ("permission denied to set parameter").
+  perform set_config('nf.review_upkeep', 'on', true);
+  -- Review by review, leaving out one someone holds right now (the next run takes it).
+  for r in select x.id from public.reviews x
+            where x.publish_at > now() and not x.hidden and not x.public_noted
+              and exists (select 1 from public.client_ratings c where c.booking_id = x.booking_id)
+            order by x.id for update of x skip locked loop
+    update public.reviews set publish_at = now() where id = r.id;
+    n := n + 1;
+  end loop;
+  for r in select id from public.reviews where not public_noted and publish_at <= now() and not hidden
+            order by publish_at limit 500 for update skip locked loop
+    perform public.review_went_public(r.id);
+    n := n + 1;
+  end loop;
+  -- The weighing: every client that a change of the last half hour concerns (the same pro or the same client, as after
+  -- each change) is weighed again with every review in view, also for the reviews this run made public. Two changes
+  -- saved at the same moment were each weighed without the other: here they are weighed with both (Codex Part 6 review
+  -- 11). The upkeep waits at most a moment for a review someone else holds: a client with a review held right now is put
+  -- on the list of clients left for later (review_weigh above), so the upkeep and a person changing a review never wait
+  -- for each other in a circle (Codex Part 6 review 12). Every client on that list is weighed too, also after the half
+  -- hour has passed, so a client left out on two runs in a row is never lost (Codex Part 6 review 13).
+  for c in select x.client_id from public.reviews x
+            where x.pro_id in (select y.pro_id from public.reviews y where y.changed_at > now() - interval '30 minutes')
+               or x.client_id in (select y.client_id from public.reviews y where y.changed_at > now() - interval '30 minutes')
+           union
+           select d.client_id from public.review_weigh_due d
+           order by 1 loop
+    perform public.review_weigh(c);
+  end loop;
+  for r in select p.id from public.pros p where p.response_minutes is not null and p.is_demo is not true
+             and ((hashtext(p.id::text) % 96) + 96) % 96 = (extract(epoch from now())::bigint / 900) % 96 order by p.id for no key update skip locked loop
+    perform public.recalc_response(r.id);
+  end loop;
+  perform set_config('nf.review_upkeep', coalesce(was, ''), true);
+  return n;
+end;
+$$;
+
+-- A client who has agreed to a colleague stood on under "waiting for your answer" with the pro who had passed them on. (last text: 0108)
+
+create or replace function public.pro_waiting_chats()
+returns table (conversation_id uuid, client_id uuid, client_name text, since timestamptz, quiet boolean)
+language sql stable security definer set search_path = public as $$
+  select c.id, c.client_id, coalesce(case when public.shares_booking(c.client_id) then nullif(trim(p.full_name), '') end, nullif(public.public_name(c.client_id), 'NovaFides member')), t.at, coalesce(c.quiet, false)
+  from public.conversations c
+  cross join lateral (
+    select max(m.created_at) as at from public.messages m
+     where m.conversation_id = c.id and m.sender_id = c.client_id and not coalesce(m.auto, false)
+  ) t
+  left join public.profiles p on p.id = c.client_id
+  where auth.uid() is not null and c.pro_id = auth.uid() and c.peer_id is null and t.at is not null
+    and not public.is_colleague_chat(c)
+    and not exists (select 1 from public.user_blocks b where b.user_id = auth.uid() and b.blocked_id = c.client_id)
+    and t.at > coalesce((select max(m.created_at) from public.messages m
+                          where m.conversation_id = c.id and m.sender_id is distinct from c.client_id and not coalesce(m.auto, false)), '-infinity')
+    and t.at > coalesce((select max(q.created_at) from public.quotes q where q.conversation_id = c.id), '-infinity')
+    and not public.account_closed(c.client_id)
+    and not exists (select 1 from public.handoffs h where h.conversation_id = c.id and h.status = 'agreed' and h.answered_at >= t.at)
+  order by t.at;
+$$;
+
+-- "Opened" beside an invite on the Team page: a link for a manager works for one address only, and anybody else who opened it was not that person. (last text: 0088)
+
+create or replace function public.invite_opened(invite_code text)
+returns void language sql security definer set search_path = public as $$
+  update public.company_invites set opened_at = now()
+  where code = invite_code and opened_at is null and used_by is null and expires_at > now() and auth.uid() is not null
+    and (role <> 'manager' or lower(coalesce(email, '')) = lower(coalesce((select u.email from auth.users u where u.id = auth.uid()), '')))
+    -- someone of the company itself (the owner checking the link) is not the invited person
+    and not exists (select 1 from public.company_members m where m.company_id = company_invites.company_id and m.profile_id = auth.uid()
+      and not (m.role = 'technician' and company_invites.role = 'manager')); -- (a technician of the team who is asked to be its manager is, 0109)
+$$;
+
+-- A wrong photo of a job is taken away by the pro who took it, with some seconds for "Undo". The page has no button for a photo that the client agreed to show, nor while a problem
+-- of the job is open: both sides and the team look at the photos then. An older page, or the seconds of "Undo" themselves, deleted it all the same. Now the visit is held first, as
+-- the client's answer and a new report hold it, and both are looked at under that lock. With the last photo that waited for the client's answer the question goes too: their note
+-- led to an order without a photo to answer about. (A report about behavior stays between the client and the team: it keeps nothing here, so that a refusal does not give it away.)
+create or replace function public.delete_job_photo(p_id uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare ph public.pro_photos; b public.bookings;
+begin
+  select * into ph from public.pro_photos where id = p_id and pro_id = auth.uid() and booking_id is not null and kind in ('before', 'after');
+  if ph.id is null then return false; end if; -- (gone already, somebody else's, or a photo of the own page)
+  select * into b from public.bookings where id = ph.booking_id for update;
+  if b.pro_id is distinct from auth.uid() or not public.open_to_tech(b.company_id, b.status) then return false; end if;
+  select * into ph from public.pro_photos where id = p_id for update; -- as it stands now
+  if ph.id is null then return false; end if;
+  if ph.agreed then raise exception 'photo stays: the client agreed to show it'; end if;
+  if exists (select 1 from public.problems p where p.booking_id = b.id and p.status = 'open' and (p.kind <> 'behavior' or p.reporter_id = auth.uid())) then
+    raise exception 'photo stays: a problem of the job is open';
+  end if;
+  delete from public.pro_photos where id = p_id;
+  if b.photos_asked_at is not null and (b.photos_answered_at is null or b.photos_answered_at < b.photos_asked_at)
+     and not exists (select 1 from public.pro_photos x where x.booking_id = b.id and x.pro_id = b.pro_id and x.kind in ('before', 'after') and not x.agreed) then
+    update public.bookings set photos_asked_at = null where id = b.id;
+    delete from public.notifications n where n.user_id = b.client_id and n.read_at is null and n.link = '/orders/' || b.id || '#photos'
+      and n.body like '% asks to show the photos of your job on their page. %';
+  end if;
+  return true;
+end;
+$$;
+revoke all on function public.delete_job_photo(uuid) from public, anon, authenticated;
+grant execute on function public.delete_job_photo(uuid) to authenticated;
+
+-- The old addresses of pages (0009): everybody reads them, only the functions write them. The live database still gave signed-in people the right to
+-- write the table; its row security has no rule for that, so nothing went through. Now the two say the same.
+revoke insert, update, delete on public.pro_handles from anon, authenticated;
+
+-- The technician blocks the client while the client still thinks about them, or the client blocks the technician: after a yes they stood at the door all the same. The question goes with
+-- the block, and both sides hear that it is over (that somebody was blocked is not said). (last text: 0094)
+
+create or replace function public.block_after() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.pro_contacts where (pro_id = new.user_id and colleague_id = new.blocked_id) or (pro_id = new.blocked_id and colleague_id = new.user_id);
+  if found then -- after the block is lifted a personal link does not bring the friendship back by itself (0098)
+    insert into public.friend_asks (from_id, to_id, asked_at, ended_at) values (new.blocked_id, new.user_id, now() - interval '1 day', now())
+      on conflict (from_id, to_id) do update set ended_at = now();
+  end if;
+  delete from public.pro_recommendations where (pro_id = new.user_id and colleague_id = new.blocked_id) or (pro_id = new.blocked_id and colleague_id = new.user_id);
+  delete from public.notifications where read_at is null and ((user_id = new.user_id and link = '/friends?tab=friends#r-' || new.blocked_id) or (user_id = new.blocked_id and link = '/friends?tab=friends#r-' || new.user_id));
+  -- An office that asks the client about this very technician at this moment holds the visit: it is waited for, and its question is found below; or it waits, and finds the block.
+  perform 1 from public.bookings b where b.client_id in (new.user_id, new.blocked_id) and b.status not in ('done', 'cancelled')
+     and exists (select 1 from public.pros p where p.id in (new.user_id, new.blocked_id) and p.id <> b.client_id and p.company_id = b.company_id)
+   order by b.id for update;
+  perform public.swap_over(new.blocked_id, null, null, new.user_id);
+  perform public.swap_over(new.user_id, null, null, new.blocked_id);
+  return null;
+end;
+$$;
+
+-- A new account that has opened ten chats in a day opens no more, except with a pro who has a visit of theirs. The office of a company that has one was not meant by that: the client
+-- could not ask how to pay its bill. (last text: 0106)
+
+create or replace function public.conversations_newbie_limit() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.peer_id is null and (new.pro_id = auth.uid()) is not true
+     and not (new.company_id is not null and new.client_id is distinct from auth.uid() and public.is_company_staff(new.company_id))
+     and not exists (select 1 from public.bookings b where b.client_id = new.client_id and (b.pro_id = new.pro_id or (new.pro_id is null and b.company_id = new.company_id)))
+     and (select created_at from public.profiles where id = new.client_id) > now() - interval '3 days'
+     and (select count(*) from public.conversations x where x.client_id = new.client_id and x.peer_id is null and x.created_at > now() - interval '24 hours'
+           and not exists (select 1 from public.bookings b where b.client_id = x.client_id and (b.pro_id = x.pro_id or (x.pro_id is null and b.company_id = x.company_id)) and b.created_at <= x.created_at)) >= 10 then
+    raise exception 'too many new chats today';
+  end if;
+  return new;
+end;
+$$;
+
+-- A technician leaves the company while they are at work on a visit, and finishes it: from then on the visit is closed to them. Their question to the client, whether the photos of the job
+-- may be shown, stood on in the bell and went out by email, and led to an order that does not ask any more. It goes with the end of the visit. A job that is called off ("the work was
+-- not done") has nothing to show: the question goes, whoever asked it.
+create or replace function public.photos_question_over() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'cancelled' or not public.open_to_tech(new.company_id, new.status, new.pro_id) then
+    new.photos_asked_at := null;
+    delete from public.notifications where id in (select n.id from public.notifications n where n.user_id = new.client_id and n.read_at is null and n.link = '/orders/' || new.id || '#photos'
+      and n.body like '% asks to show the photos of your job on their page. %' for update skip locked); -- (one that is being read at this moment stays, as in company_remove_member)
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.photos_question_over() from public, anon, authenticated;
+drop trigger if exists bookings_photos_over on public.bookings;
+create trigger bookings_photos_over before update of status on public.bookings for each row
+  when (new.status in ('done', 'cancelled') and old.status is distinct from new.status and (new.status = 'cancelled' or new.company_id is not null) and new.photos_asked_at is not null
+    and (new.photos_answered_at is null or new.photos_answered_at < new.photos_asked_at)) execute function public.photos_question_over();
+
+-- What only the site finds out about a pro: how fast they answer, and when their license was last looked at (a date far ahead kept a license that had ended out of the
+-- administrator's list). Written past the pages, a pro's own row took any answer. The functions of the site write them as before, and so does the administrator.
+create or replace function public.pros_facts_guard() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user in ('anon', 'authenticated') and not public.is_admin() then
+    new.response_minutes := case when tg_op = 'UPDATE' then old.response_minutes end;
+    new.license_checked_at := case when tg_op = 'UPDATE' then old.license_checked_at end;
+    new.bonded := case when tg_op = 'UPDATE' then old.bonded else false end;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.pros_facts_guard() from public, anon, authenticated;
+drop trigger if exists pros_facts_guard on public.pros;
+create trigger pros_facts_guard before insert or update of response_minutes, license_checked_at, bonded on public.pros for each row execute function public.pros_facts_guard();
+
+-- The guards of a table run before its row rules, and with the eyes of the database. Who wrote a row in the name of somebody else heard from them whether that person had such a reminder
+-- ("these words stand here already"), was blocked by a pro, or had asked for as many searches as one may: the rule of the table refused the row only when they had nothing to say. Now the
+-- name is looked at first, with the words of that rule, as on the tables of the neighbors. (own_name_only: 0101)
+do $$
+declare t text[];
+begin
+  foreach t slice 1 in array array[['bookings', 'client_id'], ['client_ratings', 'pro_id'], ['home_reminders', 'user_id'], ['job_parts', 'pro_id'], ['lounge_posts', 'pro_id'], ['messages', 'sender_id'],
+    ['posts', 'pro_id'], ['pro_contacts', 'pro_id'], ['pro_custom_services', 'pro_id'], ['pro_helpers', 'pro_id'], ['pro_photos', 'pro_id'], ['pro_snippets', 'pro_id'], ['pro_tips', 'pro_id'],
+    ['problems', 'reporter_id'], ['questions', 'user_id'], ['review_reports', 'reporter_id'], ['saved_searches', 'user_id'], ['trade_requests', 'user_id']] loop
+    execute format('create or replace trigger a_own_name before insert on public.%I for each row execute function public.own_name_only(%L)', t[1], t[2]);
+  end loop;
 end;
 $$;

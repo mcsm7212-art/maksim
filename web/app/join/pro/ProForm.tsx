@@ -21,7 +21,7 @@ import PhotoPicker from '@/components/PhotoPicker';
 import FigureField from '@/components/FigureField';
 import ProPreview, { type PreviewData } from '@/components/ProPreview';
 import { checkLicense, registerPro, updatePro } from '../actions';
-import { leastCost } from '@/lib/pro-price';
+import { handyRule, leastCost } from '@/lib/pro-price';
 import { ownNeedsLicense, priceWrong } from '../own-jobs';
 import { typedPrice } from '@/lib/money';
 import CslbMark, { type CslbAuto } from '@/components/CslbMark';
@@ -77,7 +77,7 @@ export interface ProInitial {
 }
 
 
-export default function ProForm({ uid, invite, companyName, initial, prefill, oneBusiness, friend }: { /** whose page this is */ uid?: string; /** the colleague whose link brought the pro here */ friend?: { code: string; name: string }; invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean }; oneBusiness?: boolean }) {
+export default function ProForm({ uid, invite, companyName, initial, prefill, oneBusiness, friend }: { /** whose page this is */ uid?: string; /** the colleague whose link brought the pro here */ friend?: { code: string; name: string }; invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean; /** the office filled it in */ office?: boolean }; oneBusiness?: boolean }) {
   const edit = Boolean(initial); const tt = useT(); const lang = useLang();
   const [state, action, pending] = useActionState(careful(edit ? updatePro : registerPro), undefined);
   // What this page last knew as saved (the hidden field `was`): what it opened with, then what a save sent, once it went
@@ -137,8 +137,9 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   // while the look-up still runs, after it failed or without scripts, a number always goes to the check.
   const skip = licValid && !autoOk && !nameBad && !review;
   // licensed: confirmed (company technician, or a checked license when editing). pending: a number waits for the admin;
-  // then license jobs may be chosen, but they stay hidden from clients until the admin approves the license.
-  const licensed = Boolean(invite) || (edit && Boolean(I?.licensed));
+  // then license jobs may be chosen, but they stay hidden from clients until the admin approves the license. No license covers
+  // the bigger jobs of a handyman, not the one of their company either (job_licensed): those are red for them.
+  const licensed = trade !== 'handyman' && (Boolean(invite) || (edit && Boolean(I?.licensed)));
   // A person's name never says "licensed" (a checked license is its own badge); a business name may, with a checked license.
   // Only a changed name is checked, like on the server and in the database.
   const canClaim = edit && Boolean(I?.licensed);
@@ -162,6 +163,8 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   const skillItems = (v: string) => (edit && I?.skillList && v.trim() === (I.skills ?? '').trim() ? I.skillList : v.split(',').map((x) => x.trim()).filter(Boolean));
   // Languages: changed text is cut at 120 letters before it is split, as the server does.
   const langItems = (v: string) => (edit && I?.languageList && v.trim() === (I.languages ?? '').trim() ? I.languageList : v.trim().slice(0, 120).split(',').map((x) => x.trim()).filter(Boolean));
+  // after "Mirror" the window shows the picture as it is by then (not the one of the press), unless it was closed meanwhile
+  const showAgain = useRef(() => {}); showAgain.current = () => { if (preview) openPreview(); };
   function openPreview() {
     const f = new FormData(formRef.current ?? undefined); const v = (k: string) => String(f.get(k) ?? '');
     // The three jobs at the top of the page, chosen as in app/pro/[slug]: those with the pro's own price first, others with no
@@ -249,15 +252,16 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
       {invite && <input type="hidden" name="invite" value={invite} />}
       {friend && !edit && <div className="note"><b>{tt('{name} invited you.', { name: friend.name })}</b><label className="chk" style={{ marginTop: 6 }}><input type="checkbox" name="by" value={friend.code} defaultChecked /> {tt('Be friends with {name} when my profile is checked', { name: friend.name.split(' ')[0] })}</label></div>}
       {oneBusiness && !invite && !edit && <div className="note">{tt('One-person business without a CSLB license: fill in your name as clients see it, then your business name. You do every job yourself: under $1,000 in total and without a permit.')}</div>}
-      {companyName && <div className="note">{tt("You are joining")} <b>{companyName}</b> {tt("as a technician.")}{prefill?.name ? ` ${tt("The office filled in the basics: check them, add your real photo and your services.")}` : ""}</div>}
+      {companyName && <div className="note">{tt("You are joining")} <b>{companyName}</b> {tt("as a technician.")}{prefill?.office ? ` ${tt("The office filled in the basics: check them, add your real photo and your services.")}` : ""}</div>}
       <div className="card formcard" data-step={tt('About you')} data-filled={trade ? undefined : 'no'} style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt("About you")}</h2>
         <span className="mu xs">✎ {tt("Write your profile in English: most clients in the Bay Area read English.")}</span>
         {!edit && <div className="note xs">⏱ {tt('To create the profile you only need your name and trade. Photo, services, prices, map and work photos can be added now or later in your account.')}</div>}
         <div className="row2">
           <label className="f">{tt("Name clients see")}<span className="fieldwrap"><input className="inp" name="name" required maxLength={60} defaultValue={name} onInput={(e) => setName(e.currentTarget.value)} placeholder="Mike Reyes" autoComplete="name" /></span>{claimName && <span className="err xs" role="alert">{tt(NAME_CLAIM_ERROR)}</span>}{I?.idChecked && <span className="mu xs">{tt(ID_FITS)}</span>}</label>
-          {!invite && !I?.inCompany && <label className="f"><span>{tt('Business name')} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="business_name" maxLength={60} defaultValue={biz} onInput={(e) => setBiz(e.currentTarget.value)} placeholder="Bay Handy Services" autoComplete="organization" /><ClearBtn /></span>
-            {claimBiz ? <span className="err xs" role="alert">{tt(CLAIM_ERROR)}</span> : bizHidden ? <span className="err xs" role="status">{tt('Clients do not see this business name now: it says “licensed” or “contractor”, and NovaFides has no checked license for you at the moment. Change the name, or have your license checked again.')}</span> : <span className="mu xs">{tt('If you work under a business name, clients see it on your page instead of “Independent”.')}</span>}</label>}
+          {!invite && !I?.inCompany && <label className="f" id="business-name" style={{ scrollMarginTop: 150 }}><span>{tt('Business name')} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="business_name" maxLength={60} defaultValue={biz} onInput={(e) => setBiz(e.currentTarget.value)} placeholder="Bay Handy Services" autoComplete="organization" /><ClearBtn /></span>
+            {claimBiz ? <span className="err xs" role="alert">{tt(CLAIM_ERROR)}</span> : bizHidden ? <span className="err xs" role="status">{tt('Clients do not see this business name now: it says “licensed” or “contractor”, and NovaFides has no checked license for you at the moment. Change the name, or have your license checked again.')}</span> : edit && oneBusiness ? <span className="note">{tt(known?.text.business_name ? 'You already have a pro page with a business name, so there is nothing to register. To change the name, write the new one here and save.' : 'You already have a pro page, so there is nothing to register: write your business name here and save. Clients will see it on your page instead of “Independent”.')}</span>
+              : <span className="mu xs">{tt('If you work under a business name, clients see it on your page instead of “Independent”.')}</span>}</label>}
           <div className="f" id="trade" style={{ gridColumn: '1/-1', scrollMarginTop: 150 }} role="radiogroup" aria-label={tt("Trade")}><span className={trade ? 'mu' : undefined} style={{ display: 'block', fontSize: 13, fontWeight: trade ? undefined : 600, marginBottom: 6 }}>{tt(trade ? 'Trade' : 'Choose your trade')}</span>
             <div className="trade-pick">{TRADE_KEYS.map((t) => (
               <label key={t}><input type="radio" name="trade" value={t} required={!edit} checked={trade === t} disabled={edit && trade !== t} onChange={() => setTrade(t)} />
@@ -296,8 +300,8 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
         <h2 className="h3" style={{ margin: 0 }}>{tt('Service area on the map')}</h2>
         <span className="mu sm">{tt('Draw where you work: clients in this area find you.')}</span>
         <label className="f">{tt("Area you serve")} <span className="mu xs">({tt('fills in from the map, you can edit it')})</span><span className="fieldwrap"><input className="inp" name="area" ref={areaRef} onInput={() => { areaAuto.current = false; }} maxLength={60} placeholder="Redwood City" defaultValue={I?.area ?? prefill?.area} /><ClearBtn /></span><FieldNote err={textErr.area} hidden={textNote.includes('area')} /></label>
-        <ServiceAreaMap polygon={I?.polygon} lat={I?.baseLat} lng={I?.baseLng} radius={I?.radius ?? 15} onTown={onTown} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_map`} />
-        {trade === 'handyman' && <span className="mu xs">{tt('Handyman work: jobs under $1,000 total (labor and materials), with no permit, working alone. Bigger jobs need a CSLB license.')}</span>}
+        <ServiceAreaMap polygon={I?.polygon} lat={I?.baseLat} lng={I?.baseLng} radius={I?.radius ?? 15} onTown={onTown} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_map`} saved={state?.saved ? state : undefined} />
+        {trade === 'handyman' && <span className="mu xs">{tt(handyRule(Boolean(invite || I?.inCompany)))}</span>}
       </div>
 
       <div id="photo" className="card formcard" data-step={tt('Photo and page color')} data-filled={photo || figure ? 'yes' : 'no'} style={{ scrollMarginTop: 150 }}>
@@ -381,7 +385,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
       {preview && <ProPreview d={preview} busy={flipBusy} onClose={() => setPreview(null)} onMirror={async () => {
         setFlipBusy(true);
         if (mirrorFig.current) await mirrorFig.current();
-        setFlipBusy(false); setTimeout(openPreview, 50);
+        setFlipBusy(false); setTimeout(() => showAgain.current(), 50);
       }} />}
       {!edit && <span className="mu xs">{tt(licWait ? 'Clients see your page right away, marked “New · not checked yet”, until we check your ID and your license with CSLB. We write to you and say how to show your ID. One person, one profile.' : 'Clients see your page right away, marked “New · not checked yet”, until we check your ID. We write to you and say how to show it. One person, one profile.')}</span>}
     </form>

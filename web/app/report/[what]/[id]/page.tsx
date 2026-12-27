@@ -19,6 +19,7 @@ import { isThing, REASONS, REASON_SAY, thingSay } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
 import { reportThing } from '../../actions';
 import ToTop from '../../ToTop';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('Report', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
@@ -61,10 +62,10 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
     </Page>);
   // (`before`: the reports were decided in another window, and this press changed nothing: the page as it is now, with that line)
   if (sp.done && sp.done !== 'before') return (
-    <Page h={tr(sp.done === 'kept' ? 'It stays on the site' : 'It is removed')}>
+    <Page h={tr(sp.done.startsWith('kept') ? 'It stays on the site' : 'It is removed')}>
       <div className="card formcard" role="status">
-        <p style={{ margin: 0 }}>{tr(sp.done === 'kept' ? 'The reports are closed, and the people who sent them got a note.' : sp.done === 'removed-gone' ? 'Nobody sees it now. The writer’s account is closed, so nobody gets a note.' : 'Nobody sees it now. The writer got a note with your reason and may ask once to look again.')}</p>
-        <div className="chips"><Link className="btn" href={sp.done === 'kept' ? back : say.home}>{tr('Go back')}</Link><Link className="btn ghost" href="/admin#removed">{tr('Removed posts and comments')}</Link></div>
+        <p style={{ margin: 0 }}>{tr(sp.done === 'kept' ? 'The reports are closed, and the people who sent them got a note.' : sp.done === 'kept-none' ? 'The reports are closed. There was nobody to send a note to.' : sp.done === 'removed-gone' ? 'Nobody sees it now. The writer’s account is closed, so nobody gets a note.' : 'Nobody sees it now. The writer got a note with your reason and may ask once to look again.')}</p>
+        <div className="chips"><Link className="btn" href={sp.done.startsWith('kept') ? back : say.home}>{tr('Go back')}</Link><Link className="btn ghost" href="/admin#removed">{tr('Removed posts and comments')}</Link></div>
       </div>
     </Page>);
   if (!t) return (
@@ -75,8 +76,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const Record = () => (
     <blockquote className="card rep-what">
       <span className="mu xs">{writer} · {dateLabel(t.createdAt, lang)}</span>
-      {t.title && <b>{t.title}</b>}
-      {t.body && <span className="rep-text">{t.body}</span>}
+      {t.title && <b lang={textLang(t.title)}>{t.title}</b>}
+      {t.body && <span className="rep-text" lang={textLang(t.body)}>{t.body}</span>}
       <PhotoGrid photos={t.photos} tr={tr} />
     </blockquote>);
   if (t.authorId === me.id) return <Page h={tr(say.link)}><Record /><p>{tr(say.own)}</p><Back /></Page>;

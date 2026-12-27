@@ -1,6 +1,6 @@
 // Amounts as people type them in quotes and invoices: a typo is a question ("type it like 12.50"), never a bigger sum.
 // Run from web/:  node --experimental-strip-types tests/unit/money.test.mts
-import { parseMoney, parseQty, typedPrice } from '../../lib/money.ts';
+import { hideSums, parseMoney, parseQty, typedPrice, usd, usdShort } from '../../lib/money.ts';
 
 let bad = 0;
 const cases: [string, number][] = [
@@ -37,5 +37,16 @@ for (const [s, want] of list) {
   const got = typedPrice(s);
   if (!Object.is(got, want)) { bad++; console.log(`FAIL price ${JSON.stringify(s)}: got ${got}, want ${want}`); }
 }
-console.log(bad ? `${bad} FAILED` : `all ${cases.length + qty.length + list.length} passed`);
+// "Hide amounts" on a note: every sum the site writes into one, in any language; the limit for work without a license is nobody's money.
+const said: [string, string][] = [
+  ['Cora W. says they paid invoice NF-2093 ($1,255.50) by Zelle.', 'Cora W. says they paid invoice NF-2093 ($ •••) by Zelle.'], ['Счёт NF-12 ($255.00) оплачен.', 'Счёт NF-12 ($ •••) оплачен.'],
+  ['El cliente aceptó $3,300.00.', 'El cliente aceptó $ •••.'], ['$1,240,300.5 and $0.99', '$ ••• and $ •••'], ['From $185. Call $90, today', 'From $ •••. Call $ •••, today'],
+  ['Only jobs under $1,000.', 'Only jobs under $1,000.'], ['Solo trabajos de menos de $1,000, sin permiso', 'Solo trabajos de menos de $1,000, sin permiso'], ['Your bill is $1,000.00.', 'Your bill is $ •••.'],
+  ['Dec 28, 2:00 PM, NF-2093', 'Dec 28, 2:00 PM, NF-2093'], ['', ''],
+];
+for (const [s, want] of said) if (hideSums(s) !== want) { bad++; console.log(`FAIL hidden ${JSON.stringify(s)}: got ${hideSums(s)}, want ${want}`); }
+// A price beside others has cents only when there are some; a bill always has them.
+const shown: [string, string][] = [[usdShort(49.5), '$49.50'], [usdShort(125), '$125'], [usdShort(1240.05), '$1,240.05'], [usd(49.5), '$49.50'], [usd(125), '$125.00']];
+for (const [got, want] of shown) if (got !== want) { bad++; console.log(`FAIL shown: got ${got}, want ${want}`); }
+console.log(bad ? `${bad} FAILED` : `all ${cases.length + qty.length + list.length + said.length + shown.length} passed`);
 process.exit(bad ? 1 : 0);

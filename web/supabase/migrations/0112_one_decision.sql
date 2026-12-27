@@ -405,7 +405,7 @@ drop function if exists public.refuse_check(text, uuid, text, text);
 drop function if exists public.refuse_check(text, uuid, text, text, timestamptz, text);
 create or replace function public.refuse_check(p_kind text, who uuid, why text, seen text default null, refused timestamptz default null, asked text default null, card text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; r jsonb; tail text; shut boolean; went boolean; x public.refusals; moved text; now_card text; u record; h int; helpers int := 0;
+declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; r jsonb; tail text; shut boolean; went boolean; x public.refusals; moved text; now_card text; u record; h int; helpers int := 0; good boolean := false;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if char_length(t) < 3 then raise exception 'refusal: say why'; end if;
@@ -435,16 +435,23 @@ begin
     r := public.stop_visits(null, who);
   end if;
   shut := (r ->> 'closed')::int > 0; went := (r ->> 'back')::int > 0;
+  -- (the license of the company may be in order: then it is the page that was stopped, and nobody reads that a license is missing)
+  if p_kind = 'company' then
+    good := coalesce((select k.no ~ '^[0-9]{5,8}$' and not public.license_ended(k.no) from (select regexp_replace(coalesce(c.license_no, ''), '\s', '', 'g') as no from public.companies c where c.id = who) k), false);
+  end if;
   tail := case when shut and went then ' Your open visits are closed or went back to your office, and their clients know.' when went then ' Your open visits went back to your office.'
     when shut then ' Your open visits are closed and their clients know.' else '' end;
   for u in select who as id where p_kind = 'pro' union all select o.id from public.office_people(who) o where p_kind = 'company' loop
     -- the owner and the managers had invited colleagues under the license of the company
-    h := 0; if p_kind = 'company' then h := public.invites_need_license(u.id); helpers := helpers + h; end if;
+    h := 0; if p_kind = 'company' then h := public.invites_need_license(u.id, case when good then 'company' else 'license' end); helpers := helpers + h; end if;
     perform public.notify(u.id,
       case when p_kind = 'pro' and was = 'verified' then format('NovaFides stopped your page: %s.', t)
+           -- (it was refused or stopped before, `x`: "was not approved" is the word for a new page; a company that asks for another check waits as "pending")
+           when p_kind = 'pro' and x.id is not null then format('NovaFides looked again, and your page stays closed: %s.', t)
            when p_kind = 'pro' then format('Your profile was not approved: %s.', t)
            when was = 'verified' then format('NovaFides stopped the page of your company: %s.', t)
-           else format('Your company was not approved: %s.', t) end || tail || public.license_tail(0, h),
+           when x.id is not null then format('NovaFides looked again, and the page of your company stays closed: %s.', t)
+           else format('Your company was not approved: %s.', t) end || tail || case when good and h > 0 then format(' Invites to colleagues closed: %s.', h) else public.license_tail(0, h) end,
       case when p_kind = 'pro' then '/pro' else '/business' end);
   end loop;
   if helpers > 0 then r := r || jsonb_build_object('helpers', helpers); end if;
@@ -867,11 +874,13 @@ $$;
 revoke all on function public.closed_people(uuid[]) from public, anon;
 grant execute on function public.closed_people(uuid[]) to authenticated;
 
--- (last text: 0094) `seen`: only these are closed (null: all of them).
+-- (last text: 0094) `seen`: only these are closed (null: all of them). Returns how many people read about it: whoever has closed the account since does not, and the
+-- administrator was told that "the people who sent them got a note".
 drop function if exists public.close_reports(text, text, boolean, text);
-create or replace function public.close_reports(w text, i text, removed boolean, note text, seen bigint[] default null) returns void
+drop function if exists public.close_reports(text, text, boolean, text, bigint[]);
+create or replace function public.close_reports(w text, i text, removed boolean, note text, seen bigint[] default null) returns int
 language plpgsql security definer set search_path = public as $$
-declare gone boolean := not removed and not exists (select 1 from public.thing(w, i)); -- its writer deleted it meanwhile
+declare n int; gone boolean := not removed and not exists (select 1 from public.thing(w, i)); -- its writer deleted it meanwhile
   under boolean := public.thing_under_removed(w, i); -- it breaks no rule, but nobody sees it: what it stood under is removed
 begin
   -- (the writer, or somebody who reported it, closes the account at this very moment, 0109: then what was kept goes with this decision)
@@ -890,6 +899,8 @@ begin
       else 'We looked at your report. It does not break the rules, so it stays on the site. You can block this person.' end,
       case when removed or gone or under then '/rules#community' else link end
       from done where reporter_id is distinct from auth.uid() and not public.account_closed(reporter_id);
+  get diagnostics n = row_count;
+  return n;
 end;
 $$;
 revoke all on function public.close_reports(text, text, boolean, text, bigint[]) from public, anon, authenticated;
@@ -925,18 +936,20 @@ grant execute on function public.remove_thing(text, text, text, text, bigint[]) 
 
 -- (last text: 0094)
 drop function if exists public.keep_thing(text, text, text);
-create or replace function public.keep_thing(w text, i text, note text default '', seen bigint[] default null) returns void
+drop function if exists public.keep_thing(text, text, text, bigint[]);
+create or replace function public.keep_thing(w text, i text, note text default '', seen bigint[] default null) returns int
 language plpgsql security definer set search_path = public as $$
-declare who uuid;
+declare who uuid; n int;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   perform pg_advisory_xact_lock(hashtextextended('nf_thing:' || w || ':' || i, 0)); -- "remove" in another window waits, and finds no open report
   perform public.reports_still(w, i, seen);
   select target_id into who from public.user_reports where what = w and thing_id = i and status = 'open' limit 1;
-  if who is null then return; end if;
-  perform public.close_reports(w, i, false, note, seen);
+  if who is null then return 0; end if;
+  n := public.close_reports(w, i, false, note, seen);
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when exists (select 1 from public.thing(w, i)) then 'Report closed: it stays' else 'Report closed: the writer deleted it' end,
     left(public.public_name(who), 200), nullif(left(btrim(coalesce(note, '')), 500), ''));
+  return n;
 end;
 $$;
 revoke all on function public.keep_thing(text, text, text, bigint[]) from public, anon;

@@ -14,6 +14,7 @@ import { jobWords } from '@/lib/job-name';
 import { JOBS_COUNTER_MIN, showStars } from '@/lib/levels';
 import { takesVisits } from '@/lib/pro-price';
 import { read } from '@/lib/read';
+import { proRobots } from '@/lib/seo';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -21,7 +22,7 @@ import { dateLabel } from '@/lib/time';
 export const dynamic = 'force-dynamic';
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const pro = await getPro((await params).slug); const tr = await getT();
-  return { title: pro ? tr('{name}: pro passport', { name: pro.name }) : tr('Pro passport') };
+  return pro ? { title: tr('{name}: pro passport', { name: pro.name }), robots: proRobots(pro) } : { title: tr('Pro passport') };
 }
 
 type Passport = {

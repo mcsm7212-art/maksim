@@ -61,7 +61,7 @@ export async function rateClient(_p: unknown, f: FormData): Promise<{ error?: st
   const booking = s(f, 'booking');
   const { error } = await sb.from('client_ratings').insert({ booking_id: booking, pro_id: me.id, client_id: s(f, 'client'), agreements, access, payment });
   const no = error?.code === '23505' ? await standing(sb.from('client_ratings').select('agreements, access, payment, at:created_at').eq('booking_id', booking).maybeSingle(), (r) => r.agreements === agreements && r.access === access && r.payment === payment, f, 'You already rated this client for this job.')
-    : error ? failed(error, 'Could not save the rating. Check the connection and try again.') : undefined;
+    : error ? error.message.startsWith('account closed') ? 'This client closed the account, so nobody rates them any more.' : failed(error, 'Could not save the rating. Check the connection and try again.') : undefined;
   if (no && no !== WENT_FIRST) return { error: no };
   revalidatePath('/account'); revalidatePath('/account/reviews');
   if (/^[0-9a-f-]{36}$/i.test(booking)) revalidatePath(`/orders/${booking}`);

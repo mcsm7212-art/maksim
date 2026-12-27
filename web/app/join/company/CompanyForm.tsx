@@ -13,7 +13,7 @@ import FormDraft, { SavedMeanwhile } from '@/components/FormDraft';
 import PageOf from '@/components/PageOf';
 import { useT } from '@/components/I18n';
 import { sendKeeping } from '@/lib/keep-form';
-import { careful } from '@/lib/careful';
+import { careful, LOST } from '@/lib/careful';
 import { pacificParts } from '@/lib/time';
 import Phrase from '@/components/Phrase';
 import { unsent } from '@/lib/drafts';
@@ -42,6 +42,8 @@ const keep = (k: string, v: string | null) => { try { if (v) unsent.setItem(k, v
 export default function CompanyForm({ uid, initial: I, named }: { /** whose page this is */ uid?: string; initial?: CompanyInitial; /** the trade the address names */ named?: Trade }) {
   const edit = Boolean(I); const tt = useT();
   const [state, action, pending] = useActionState(careful(edit ? updateCompany : registerCompany), undefined);
+  // No answer came to a press of this form: the next ones tell the server so (lib/lost pressedAgain), and it goes on with the company that the first one has made, maybe.
+  const lost = useRef(false); lost.current ||= state?.error === LOST;
   // What this page last knew as saved (the hidden field `was`): what it opened with, then what a save sent, once it went through.
   const [known, setKnown] = useState(I?.known); const sent = useRef<CompanyKnown | null>(null);
   useEffect(() => { const k = sent.current; if (state?.saved && k) { sent.current = null; setKnown((c) => (c ? { ...c, ...k } : c)); } }, [state]);
@@ -57,7 +59,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
   const formRef = useRef<HTMLFormElement>(null);
   const draft = edit ? 'company-edit' : 'company-new', KEY = `nf_draft_${draft}`;
   useEffect(() => {
-    if (edit) for (const p of ['', '_photo', '_trade', '_went']) keep(`nf_draft_company-new${p}`, null); // registered: that draft is no longer needed
+    if (edit) for (const p of ['', '_photo', '_trade', '_at', '_went']) keep(`nf_draft_company-new${p}`, null); // registered: that draft is no longer needed
     else { const x = TRADE_KEYS.find((k) => k === kept(`${KEY}_trade`)); if (x) setTrade(x); }
     const l = kept(`${KEY}_photo`); if (l) setLogo(l === 'none' ? '' : l);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,8 +81,9 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
       <PageOf uid={uid} />
       <SavedMeanwhile form={formRef} id={draft} photo={I?.logo} />
       {known && <input type="hidden" name="was" value={JSON.stringify(known)} />}
+      {!edit && lost.current && <input type="hidden" name="nf_again" value="1" />}
       <div className="card formcard">
-        <h3 style={{ margin: 0 }}>{tt("Company")}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt("Company")}</h2>
         <div className="row2">
           <label className="f">{tt("Company name")}<input className="inp" name="name" required minLength={3} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="f">{tt("Main trade")}<select className="inp" name="trade" required={!edit} value={trade} onChange={(e) => { setTrade(e.target.value); keep(`${KEY}_trade`, e.target.value); }} disabled={edit}>{!edit && <option value="" disabled>{tt('Choose the main trade')}</option>}{TRADE_KEYS.map((t) => <option key={t} value={t}>{tt(TRADES[t].name)}</option>)}</select></label>
@@ -96,7 +99,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
         <label className="f">{tt("About the company")}<textarea className="inp" name="about" defaultValue={I?.about} maxLength={800} /></label>
       </div>
       <div className="card formcard">
-        <h3 style={{ margin: 0 }}>{tt("Brand")}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt("Brand")}</h2>
         <label className="f">{tt('Logo (we pick your brand color from it)')}
           <input className="inp" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => pickLogo(e.currentTarget)} /></label>
         <input type="hidden" name="logo_url" value={logo ?? ''} />

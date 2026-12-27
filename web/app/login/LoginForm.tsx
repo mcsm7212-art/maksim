@@ -5,7 +5,7 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { useLang, useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { dropSent, keepCut, keepSent, keptSent, sentJustNow, tooManyCodes } from '@/lib/code-kept';
-import { CODE_WAIT as WAIT, noAnswer, sendError, verifyError } from '@/lib/code-msg';
+import { CODE_WAIT as WAIT, linkUsed, noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { keepFirstLang } from '@/lib/first-lang';
 import { pageUid } from '@/lib/drafts';
 import Phrase from '@/components/Phrase';
@@ -74,8 +74,8 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     if (lock.current || token.length !== 6) return;
     lock.current = true; tried.current = token; setBusy(true); setMsg(null);
     const sb = supabaseBrowser(), out = keepCut('login', token), before = out.again || cut.current === token;
-    const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
-    if (error) {
+    const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' }), user = error ? await linkUsed(sb, email) : data.user;
+    if (error && !user) {
       lock.current = false; setBusy(false);
       setMsg(verifyError(error, sentAt, sends, t, before)); if (noAnswer(error)) cut.current = token; else out.undo();
       return;
@@ -84,9 +84,9 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     try { localStorage.setItem(LAST, email); } catch { /* private mode */ }
     dropSent();
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
-    await keepFirstLang(sb, data.user, lang);
+    await keepFirstLang(sb, user, lang);
     // This tab was another account's until now (its sign-in had ended): a new load, and nothing of its pages is left here.
-    if (pageUid() && pageUid() !== data.user?.id) { location.replace(place(next)); return; }
+    if (pageUid() && pageUid() !== user?.id) { location.replace(place(next)); return; }
     router.replace(place(next)); router.refresh();
   }
   const left = Math.max(0, WAIT - Math.floor((now - sentAt) / 1000));

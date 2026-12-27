@@ -154,19 +154,25 @@ export async function switchToCopies(id: string, from: string, to: string) {
   if (!me.pro || !ownPhotoUrl(from, me.id) || !ownPhotoUrl(to, me.id) || !a || !b || a[1] !== b[1] || a[2] !== b[2] || dir(from) !== dir(to)) return { error: 'Not this photo.' };
   const there = await fetch(to, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false);
   if (!there) return { error: 'The new file is not there yet.' };
-  const { data, error } = await sb.from('pro_photos').update({ url: to }).eq('id', id).eq('pro_id', me.id).eq('url', from).eq('agreed', false).select('id'); // (an agreed photo of a client's home keeps its file)
+  const { data, error } = await sb.from('pro_photos').update({ url: to }).eq('id', id).eq('pro_id', me.id).eq('url', from).is('booking_id', null).select('id'); // (a photo of a job keeps its file, 0109)
   if (error) return { error: AGAIN };
   if (!data?.length) return { error: 'Not this photo.' };
   revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); revalidatePath('/');
   return { ok: true };
 }
-/** Deletes one work photo (sent by DeleteLater after its few seconds for "Undo"). */
-export async function deletePhotoNow(id: string): Promise<{ error?: string }> {
-  const { me, sb } = await need();
+/** Deletes one photo of the pro (sent by DeleteLater after its few seconds for "Undo"): of their page, or of a job of theirs. A photo of a job goes by a way of its own, which looks at that very
+ *  moment (0109), whatever the page said when it was drawn: one that the client agreed to show stays, and so does each while a problem of the job is open (`stays`: it is no use to press again). */
+export async function deletePhotoNow(id: string): Promise<{ error?: string; stays?: boolean }> {
+  const { me, sb } = await need(), again = 'Could not delete the photo. Try again.';
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: 'Not this photo.' };
   const { data, error } = await sb.from('pro_photos').delete().eq('id', id).eq('pro_id', me.id).select('id');
-  if (error) return { error: failed(error, 'Could not delete the photo. Try again.', false) };
-  if (!data?.length) return { error: 'Not this photo.' };
+  if (error) return { error: failed(error, again, false) };
+  if (!data?.length) {
+    const { data: gone, error: no } = await sb.rpc('delete_job_photo', { p_id: id });
+    if (no) return no.message.startsWith('photo stays: the client') ? { error: 'The client has agreed to show this photo, so it stays with the job. “Take them off my page” hides it from your page.', stays: true }
+      : no.message.startsWith('photo stays') ? { error: 'A problem of this job is open, so its photos stay until the NovaFides team has answered.', stays: true } : { error: failed(no, again, false) };
+    if (!gone) return { error: 'Not this photo.' };
+  }
   revalidatePath('/account'); if (me.pro) { revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); }
   return {};
 }
@@ -185,10 +191,19 @@ export async function addJobPart(_p: S, f: FormData): Promise<S> {
   if (unread) return { error: NOT_SAVED };
   const seen = Number(s(was ?? f, 'seen')) || 0, near = (data ?? []).filter((x) => photo(x) || (again && Number(x.id) > seen && Date.parse(x.created_at) >= firstAt(f)));
   const done = near.some((x) => same(x, now)), first = !done && near.some((x) => photo(x) || (was && same(x, part(was))));
-  const { error } = done || first ? { error: null } : await sb.from('job_parts').insert({ booking_id: booking, pro_id: me.id, ...now });
+  const sent = (was && s(was, 'submit_key')) || s(f, 'submit_key'), key = /^[0-9a-f-]{36}$/i.test(sent) ? sent : null;
+  const put = async (k: string | null) => (await sb.from('job_parts').insert({ booking_id: booking, pro_id: me.id, ...now, ...(k ? { submit_key: k } : {}) })).error;
+  let error = done || first ? null : await put(key), went = first;
+  if (error?.code === '23505') {
+    // This very press came twice (a double tap; the first one was still on its way when the parts were read above): its part stands there. With other words it is another
+    // part, from a page that was not drawn anew after the one before: it gets no key.
+    const { data: made, error: silent } = await sb.from('job_parts').select('brand, part_no, name, photo_url').eq('pro_id', me.id).eq('submit_key', key).maybeSingle();
+    if (silent) return { error: failed(silent, NOT_SAVED) };
+    if (made && same(made as Part, now)) error = null; else if (made && again) { error = null; went = true; } else error = await put(null);
+  }
   if (error) return { error: notYours(error) ?? failed(error, NOT_SAVED) };
   revalidatePath(`/orders/${booking}`);
-  return first ? { error: WENT_FIRST } : { ok: 'ok' };
+  return went ? { error: WENT_FIRST } : { ok: 'ok' };
 }
 export async function deleteJobPart(_p: S, f: FormData): Promise<S> {
   const { sb } = await need();
@@ -199,11 +214,11 @@ export async function deleteJobPart(_p: S, f: FormData): Promise<S> {
 }
 
 // A pro sends or corrects their CSLB license number: it waits for the NovaFides check (see the admin page).
-type LicenseState = { error?: string; errorVars?: Record<string, string>; ok?: boolean } | undefined;
+type LicenseState = { error?: string; errorVars?: Record<string, string>; /** it is the number itself that is refused */ wrong?: boolean; ok?: boolean } | undefined;
 export async function sendLicense(_p: LicenseState, f: FormData): Promise<LicenseState> {
   const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer(); if (!me.pro) return { error: 'Only pros can add a license.' };
   const n = String(f.get('license') ?? '').replace(/\D/g, '');
-  if (!/^\d{5,8}$/.test(n)) return { error: 'A CSLB license number has 5 to 8 digits.' };
+  if (!/^\d{5,8}$/.test(n)) return { error: 'A CSLB license number has 5 to 8 digits.', wrong: true };
   // An independent pro may only use a license in their own name.
   const { data: pro, error: silent } = await sb.from('pros').select('display_name, trade, company_id').eq('id', me.id).single();
   if (silent) return { error: 'Could not send. Try again.' };
@@ -211,7 +226,7 @@ export async function sendLicense(_p: LicenseState, f: FormData): Promise<Licens
     const { data: chk, error: none } = await sb.rpc('cslb_check', { num: n, trd: pro.trade }); if (none) return { error: 'Could not send. Try again.' };
     const c = chk as { result?: string; name?: string; name2?: string } | null;
     if (c?.result && !['not_found', 'no_list'].includes(c.result) && !namesMatch(pro.display_name, c.name, c.name2))
-      return { error: 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', errorVars: { lic: [c.name, c.name2].filter(Boolean).join(' / '), name: pro.display_name } };
+      return { error: 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', errorVars: { lic: [c.name, c.name2].filter(Boolean).join(' / '), name: pro.display_name }, wrong: true };
   }
   const { error } = await sb.rpc('submit_license', { n });
   if (error) return { error: failed(error, 'Could not send. Try again.') };

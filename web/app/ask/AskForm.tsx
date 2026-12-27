@@ -111,9 +111,9 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', chose
     const text = field(f, 'text')!.value; const mine = same || (text !== '' && text === d.text); // the picks and photos belong to these words
     kept.current = mine && d.pros && typeof d.pros === 'object' ? d.pros : {};
     // Who was picked comes back by name. The browser's own ticks after Back go by their place in the list, and the list may have
-    // changed meanwhile (autoComplete="off" below keeps them away); without a draft, ticks made before this script ran count.
+    // changed meanwhile (autoComplete="off" below keeps them away); ticks made by hand before this script ran win, as the words typed then do.
     // (Those ticked by the link win over an older draft; under the same link the draft wins.)
-    const all = boxes(f); const old = !chosen.length || d._pros === chosen.join() ? kept.current[trade] : null;
+    const all = boxes(f), hand = all.some((x) => x.checked !== chosen.includes(x.value)); const old = !hand && (!chosen.length || d._pros === chosen.join()) ? kept.current[trade] : null;
     const now = (Array.isArray(old) ? old : all.filter((x) => x.checked).map((x) => x.value)).filter((s) => people.some((x) => x.slug === s)).slice(0, 3);
     for (const x of all) x.checked = now.includes(x.value);
     list.current = now; setPicked(now); setStay([...new Set([...chosen, ...now])]); setFold(full(now)); setWords(text);

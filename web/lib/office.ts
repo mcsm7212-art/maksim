@@ -7,7 +7,7 @@ import { miles, placeOf } from './geo';
 import { LICENSE_COLS, licenseOf } from './license-of';
 import { dayOfVisit, freeAt, underWay, visitsOn, type FreeState, type Taken } from './office-free';
 import { minBars } from './pro-price';
-import { read } from './read';
+import { extra, read } from './read';
 import type { supabaseServer } from './supabase/server';
 import { lengthChoices, lengthWords, visitDays, visitEndMs } from './visit-length';
 import { phoneOfNotes } from '@/lib/today-offline';
@@ -17,8 +17,8 @@ type SB = Awaited<ReturnType<typeof supabaseServer>>;
 const MIN = 6e4, DAY = 864e5;
 /** The longest visit is 14 days (322 hours, 0104): a visit that starts so long before a day can still stand on it. */
 const LONGEST_MS = 14 * DAY;
-/** How far ahead the busy times every page shows go (pros_busy_ranges): what a technician does outside the company is not known later. */
-const BUSY_MS = 15 * DAY;
+/** How far ahead the busy times of the team are read (pros_busy_ranges): what a technician does outside the company is not known later. */
+const BUSY_DAYS = 30, BUSY_MS = BUSY_DAYS * DAY;
 
 /** A technician as the office plans with them: hours, booked visits, calendar blocks and where they work from. */
 export type PlanTech = {
@@ -77,7 +77,7 @@ export async function allRows<R>(page: (a: number, b: number) => PromiseLike<{ d
 
 /** The company's technicians (and anyone else on the given visits, such as a technician who left during a visit) with
  *  what the office needs to plan from `from` to `to`. Read with the office's own rights, plus the busy times every
- *  page of the site already shows for a pro (pros_busy_ranges: times only, for the next 15 days): a technician's own
+ *  page of the site already shows for a pro (pros_busy_ranges: times only, here for the next 30 days): a technician's own
  *  visits from outside the company count as busy too. `until` says how far all of it goes. */
 export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extraIds: string[] = []): Promise<PlanTech[]> {
   const extra = [...new Set(extraIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
@@ -93,7 +93,7 @@ export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extra
       .gte('starts_at', span0).lt('starts_at', span1).order('starts_at').order('id').range(a, b)).then((all) => all.filter((b) => visitEndMs(b.starts_at, b.hours) > from.getTime())),
     allRows<any>((a, b) => sb.from('pro_busy').select('pro_id, starts_at, ends_at').in('pro_id', ids).lt('starts_at', span1).gt('ends_at', from.toISOString())
       .order('starts_at').order('pro_id').range(a, b)),
-    sb.rpc('pros_busy_ranges', { p_ids: ids }).then(read),
+    sb.rpc('pros_busy_ranges', { p_ids: ids, days: BUSY_DAYS }).then(read),
   ]);
   // busy times the office cannot read itself (the technician's own visits outside the company): any range that is not
   // one of the visits or calendar times read above
@@ -182,16 +182,24 @@ export function lateness(b: { status: string; starts_at: string | null; hours: n
   return null;
 }
 
+/** Whom of the team the office cannot send to which visit: the client and they have blocked one another, or it is their own order (office_cannot_send, 0109).
+ *  The office reads only that it cannot. The page stands without the answer: the database refuses such a choice in any case. */
+export async function cannotSend(sb: SB, visits: string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>(), ids = [...new Set(visits)]; if (!ids.length) return out;
+  for (const r of (extra(await sb.rpc('office_cannot_send', { b_ids: ids.slice(0, 500) })) ?? []) as { booking_id: string; pro_id: string }[]) out.set(r.booking_id, (out.get(r.booking_id) ?? new Set()).add(r.pro_id));
+  return out;
+}
+
 /** The technicians the office can give a visit to, each as one line ("Theo · free then · 1 visit that day · does this
  *  job · 4 mi · online"): the form puts it together, because "free then" and the visits of that day change with the time and the
  *  length the office picks (lib/office-free.ts); for a time later than the plan was read the line says that "Save" checks it. Free
  *  and suitable ones first, those who stopped taking new jobs after them (the office may still choose them). The technician on the
  *  visit stays on the list only when a new time can be set (`keep`), also one whom NovaFides has not checked: the client chose
- *  them, so the database lets the office move that visit. */
+ *  them, so the database lets the office move that visit. `barred`: those who cannot be sent to this client (cannotSend). */
 export function assignOptions(techs: PlanTech[], b: { id: string; starts_at: string | null; hours?: number | null; service_id: string | null; address: string | null; pro_id: string | null },
-  tr: T, keep: boolean) {
+  tr: T, keep: boolean, barred?: Set<string>) {
   const at = b.starts_at ? new Date(b.starts_at).getTime() : null;
-  const rows = techs.filter((t) => t.onTeam && (t.id === b.pro_id ? keep && t.status !== 'suspended' : t.status === 'verified')).map((t) => {
+  const rows = techs.filter((t) => t.onTeam && (t.id === b.pro_id ? keep && t.status !== 'suspended' : t.status === 'verified' && !barred?.has(t.id))).map((t) => {
     const st = at != null ? freeAt(t, at, b.hours, b.id) : null;
     const n = at != null ? visitsOn(t, at, b.id) : null;
     const fits = Boolean(b.service_id) && t.services.includes(b.service_id as string);
@@ -211,13 +219,14 @@ export function assignOptions(techs: PlanTech[], b: { id: string; starts_at: str
 
 /** Beside that list: who of the team is not in it and why, and what an empty list means. A person missing from the list without
  *  a word looks like a mistake of the site. */
-export function assignNotes(techs: PlanTech[], b: { pro_id: string | null }, tr: T): { out: string[]; none: string } {
-  const names = (status: string) => techs.filter((t) => t.onTeam && t.id !== b.pro_id && t.status === status).map((t) => t.name).join(', ');
-  const wait = names('pending'), no = names('suspended');
+export function assignNotes(techs: PlanTech[], b: { pro_id: string | null }, tr: T, barred?: Set<string>): { out: string[]; none: string } {
+  const others = techs.filter((t) => t.onTeam && t.id !== b.pro_id), names = (status: string, only = (_: PlanTech) => true) => others.filter((t) => t.status === status && only(t)).map((t) => t.name).join(', ');
+  const wait = names('pending'), no = names('suspended'), not = names('verified', (t) => Boolean(barred?.has(t.id)));
   return {
     out: [wait && tr('Not in the list: {names}. The office can give them visits after NovaFides has checked their ID.', { names: wait }),
-      no && tr('Not in the list: {names}. NovaFides closed their page, so they take no visits.', { names: no })].filter(Boolean),
-    none: tr(techs.some((t) => t.onTeam && t.status === 'verified') ? 'Your team has no other checked technician.' : 'Your team has no checked technician yet.'),
+      no && tr('Not in the list: {names}. NovaFides closed their page, so they take no visits.', { names: no }),
+      not && tr('Not in the list: {names}. They cannot be sent to this client.', { names: not })].filter(Boolean),
+    none: tr(not ? 'Your team has no other technician for this client.' : techs.some((t) => t.onTeam && t.status === 'verified') ? 'Your team has no other checked technician.' : 'Your team has no checked technician yet.'),
   };
 }
 
@@ -226,7 +235,7 @@ export function assignNotes(techs: PlanTech[], b: { pro_id: string | null }, tr:
 export const assignWords = (tr: T) => ({
   is: { free: tr('free then'), later: tr('time checked when you save'), visit: tr('has a visit then'), calendar: tr('busy in their calendar then'), off: tr('day off'), offin: tr('a day off on one of those days'), hours: tr('outside their hours') } satisfies Record<FreeState, string>,
   day: [tr('no other visits that day'), tr('1 other visit that day'), tr('{n} other visits that day')],
-  warn: { later: tr('Busy times show here for the next 15 days. A later time is checked when you save: if {name} is busy then, nothing changes and you read why.'), visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'),
+  warn: { later: tr('Busy times show here for the next 30 days. A later time is checked when you save: if {name} is busy then, nothing changes and you read why.'), visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'),
     offin: tr('{name} does not work on one of those days.'), hours: tr('That time is outside the hours of {name}.') } satisfies Record<Exclude<FreeState, 'free'>, string>,
   paused: tr('{name} is not taking new jobs now. You can still give them this visit: ask them first.'), pick: tr('Ready times'), team: tr('Open Team'),
   long: tr('How long will it take?'), keeps: tr('The calendar keeps this time. Count the road too.') });

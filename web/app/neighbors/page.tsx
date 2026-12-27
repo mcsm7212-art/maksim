@@ -26,6 +26,7 @@ import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('Neighbors');
 export const dynamic = 'force-dynamic';
@@ -114,7 +115,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
             <Link key={k.id} href={`/neighbors/${k.id}`} className="card qrow">
               <span className="qcount" aria-label={nForm(k.recs, lang, FORMS.answers)}><b className="num">{k.recs}</b><small>{nWord(k.recs, lang, FORMS.answers)}</small></span>
               <span style={{ minWidth: 0 }}>
-                <b className="ask-t">{k.body}</b>
+                <b className="ask-t" lang={textLang(k.body)}>{k.body}</b>
                 {k.found && <span className="badge ok">✓ {tr('Found')}</span>}{k.did && <span className="badge n">{tr('You answered')}</span>}
                 <span className="mu xs">{k.mine ? tr('Your question') : shownName(k.name, tr)} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}<Ago at={k.createdAt} lang={lang} /></span>
               </span>
@@ -148,7 +149,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
             <Link href={`/${r.pro.slug}`} className="post-ava"><Figure name={r.pro.name} accent={r.pro.accent} photo={r.pro.photoUrl} /></Link>
             <div style={{ minWidth: 0 }}>
               <span className="ans-who"><Link className="tap" href={`/${r.pro.slug}`}><b>{r.pro.name}</b></Link><ProFacts p={r.pro} tr={tr} lang={lang} after={<Ago at={r.at} lang={lang} />} /></span>
-              {r.notes.map((x, i) => <p key={i} className="sm user-text">“{x}”</p>)}
+              {r.notes.map((x, i) => <p key={i} className="sm user-text" lang={textLang(x)}>{tr('“{q}”', { q: x })}</p>)}
               {r.answers > 0 ? <ConfirmStep act={takeBack} fields={{ pro: r.pro.id, back: '/neighbors' }} label={tr('Take back')} who={r.pro.name} ask={tr('Take back your recommendation of {name}?', { name: r.pro.name })} note={tr('Your answers to neighbors about this pro go with it, the words too.')} yes={tr('Yes, take it back')} className="btn ghost sm" />
                 : <ActionForm action={takeBack}><input type="hidden" name="pro" value={r.pro.id} /><input type="hidden" name="back" value="/neighbors" /><button className="btn ghost sm" aria-label={`${tr('Take back')}: ${r.pro.name}`}>{tr('Take back')}</button></ActionForm>}
             </div>

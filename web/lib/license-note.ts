@@ -2,7 +2,7 @@
 // toilet (under $1,000, no permit), then "and change the water heater too". It never blocks anything: the words are only
 // a guess ("Looks like …"), and the hard stop is the booking rule (migration 0078).
 import { canTakeJob, SERVICES, type Service, type Trade } from './catalog';
-import { asksNew, rankExact } from './search';
+import { asksFix, asksNew, rankExact } from './search';
 
 /** `prices`: the pro's own prices by job id (the smallest job counted), as the license rule reads them. `talk`: the words
  *  are a chat, where most sentences ask for no work ("the roof is fine"), so there the note waits for words that ask. */
@@ -35,9 +35,12 @@ const PANEL_DOOR = /\b(doors?|locks?|puertas?|puertit[ao]s?|cerraduras?|chapas?)
 const BARE_PANEL = /^(panels?|panell?|the|and|for|from|with|this|that|its|our|your|new|old|older|bad|main|sub|service|existing|current|whole|entire|house|home|garage|basement|outside|outdoors?|exterior|inside|interior|hallway|laundry|utility|building|apartment|condo|please|help|can|could|would|should|you|need\p{L}*|want\p{L}*|have|has|had|got|get|are|was|were|been|very|too|small|full|outdated|obsolete|rust\p{L}*|years?|replac\p{L}*|chang\p{L}*|install\p{L}*|upgrad\p{L}*|swap\p{L}*|put|move|moving|relocat\p{L}*|someone|somebody|who|how|much|cost|price|quote|permit|city|insurance|inspect\p{L}*|also|just|asap|now|tablero|los|las|una?|del?|mis?|nuestro|nuev[oa]s?|viej[oa]s?|casa|garaje|afuera|exterior|departamento|principal|necesit\p{L}*|quier\p{L}*|cambi\p{L}*|instal\p{L}*|reemplaz\p{L}*|actualiz\p{L}*|poner|por|favor|para|con|панел\p{L}*|нов\p{L}*|стар\p{L}*|главн\p{L}*|основн\p{L}*|дом\p{L}{0,2}|гараж\p{L}*|подвал\p{L}*|квартир\p{L}*|улиц\p{L}*|снаружи|нуж[ен]\p{L}*|надо|хочу|хотим|мне|нам|наш\p{L}*|мо[йяюе]\p{L}*|замен\p{L}*|поменя\p{L}*|постав\p{L}*|установ\p{L}*|пожалуйста|можете|сделать|это)$/iu;
 /** "Upgrade my panel for a new oven", "panel upgrade for a hot tub": the oven is why the electrical panel grows. */
 const BIGGER_PANEL = /\bupgrad\p{L}*\s+((my|our|the|a|an|main|old|existing|service|home|house)\s+)*panels?\s.*\b(for|because|to|so)\b|(^|\b(main|service|my|our|the|a|need|want|new|do)\s+)panel upgrades?\b|\b(bigger|larger)\s+(main\s+)?panel\b|\b(ampli|actualiz|aument)\p{L}*\s+((el|mi|un|nuestro)\s+)?(panel|tablero)\b|\b(panel|tablero)\s+m[aá]s\s+(grande|potente)\b/iu;
+/** "I need a larger panel for my fence", "un panel más grande para la cerca": that one has no wires. ("A bigger panel for the hot tub", "… for the window AC" has.) */
+const OTHER_PANEL = /\b(for|on|of|in|to)\s+((my|our|the|a|an|this|that|new|old)\s+)*(shower(?!\s+(heater|pump))|fence|gate|bath ?tub|tub)|\bfor\s+((my|our|the|a|an|this|that|new|old)\s+)*(walls?|ceilings?|doors?|decks?|roofs?|windows?(?!\s+(ac|a\/c|air|unit))|closets?|cabinets?|beds?|headboards?|stairs?|counters?|trampolines?)\b|\b(para|de)\s+((el|la|las|los|mi|una?|nuestr[oa]|nuev[oa])\s+)*(cerca|valla|barda|reja|port[oó]n|regadera|ducha|tina|ba[nñ]era)(?!\p{L})|\bpara\s+((el|la|las|los|mi|una?|nuestr[oa]|nuev[oa])\s+)*(puertas?|pared(es)?|techos?|ventanas?|cama|cabecera|escaleras?|cl[oó]set|gabinetes?)(?!\p{L})/iu;
 const ELECTRIC = /el[eé]ctr|\bamp(ere|erio|eraje)s?\b|\b(main|service|load|sub)[\s-]*(service\s+)?panels?\b|\bzinsco|\bfederal pacific|\bfpe\b|\bstab[\s-]?lok|\bpushmatic|\bsquare d\b|\btrip(s|ped|ping)?\b|breakers?\b|\bfuses?\b|\bamps?\b|\d ?a(mp)?\b|circuit|electric|fusible|pastilla|эл[еи]ктр|щит|автомат|ампер|\d ?а(?!\p{L})/iu;
 // Jobs whose name says more than their thing: the note waits for words that mean it. One pipe is no repipe of the whole house.
 const HEATER = /heat|boiler|hot water|gallon|\bgal\b|calent|caliente|termotanque|нагр|бойлер|х[ие]т[еэ]р|горяч|колонк|галлон/iu, TANK = /\btanks?\b|\btanques?\b|\btanquecito|dep[oó]sito|cisterna|(^|[^\p{L}])бач?о?к/iu;
+const ALL = /\b(all|whole|entire|every|tod[ao]s?|enter[ao]|complet[ao])\b|(^|[^\p{L}])(весь|всю|вс[её]|всего|целиком|полностью)(?!\p{L})/iu;
 /** `all`: every word written, not only this part of it. */
 const MEANS: Record<string, (s: string, all: string) => boolean> = {
   // "The toilet tank is cracked, I need a new tank", "My toilet is old. Please replace the tank": a tank alone is no water heater
@@ -47,7 +50,10 @@ const MEANS: Record<string, (s: string, all: string) => boolean> = {
   'new-fence-installation': (s) => /\bnew\b|\binstall|\bbuild|нов(ый|ого|ую|ая|ой)(?!\p{L})|постав|постро|установ|nuev|instal|construir/iu.test(s) || !/\b(panel(es|s)?|pickets?|boards?|posts?|sections?|slats?|tablas?|postes?|seccion(es)?)\b|(^|[^\p{L}])(панел|секци|доск|досок|столб|штакет)/iu.test(s),
   // the side panel of a tub, a shower panel: a piece, not a new tub
   'bathtub-or-shower-installation': (s) => !/\bpanel(es|s)?\b|(^|[^\p{L}])панел/iu.test(s),
-  'panel-upgrade-100a-to-200a': (s) => !PANEL_DOOR.test(s) && (ELECTRIC.test(s) || BIGGER_PANEL.test(s) || s.split(/[^\p{L}]+/u).every((w) => w.length < 3 || BARE_PANEL.test(w))),
+  // one board of the siding, not all of them; tiles or a shelf taken off a wall, or something in it, not the wall itself (or a part of it)
+  'siding-repair': (s) => ALL.test(s) || !/\b(pieces?|boards?|cracks?|holes?|pedazos?|tablas?|grietas?)\b|(^|[^\p{L}])(кус|доск|досок|трещин)/iu.test(s),
+  'interior-wall-removal': (s) => !/\b(from|off|on|in|behind)\s+((the|a|an|my|our|this|that|one)\s+)?(\p{L}+\s+)?walls?\b|(^|\s)(?!(parte|mitad|pedazo|secci[oó]n|eliminaci[oó]n|demolici[oó]n|remoci[oó]n|derribo|retiro)\s)\p{L}+\s+(de|en)\s+(la|una|mi)\s+pared(?!\p{L})|(^|\s)(со?|на|в)\s+(\p{L}+\s+)?стен/iu.test(s),
+  'panel-upgrade-100a-to-200a': (s) => !PANEL_DOOR.test(s) && (ELECTRIC.test(s) || (BIGGER_PANEL.test(s) && !OTHER_PANEL.test(s)) || s.split(/[^\p{L}]+/u).every((w) => w.length < 3 || BARE_PANEL.test(w))),
 };
 // Beside the thing of a big job stands the name of a small part of it, or of something else there: "new pipe under the bathroom sink" is no new vanity, "replace the pool pump" no hot water pump,
 // «поменять пульт от гаражных ворот» no fence. Such a job is small, and "nobody here may take it" would turn its client away. ("A new vanity with a faucet" is a vanity: WITH.)
@@ -71,16 +77,29 @@ const SMALL: Record<string, RegExp> = {
   'gas-line-installation-extension': words('remotes?|hoses?|connectors?|knobs?|flex|mangueras?|perillas?', 'шланг|пульт|ручк'),
   'water-filtration-or-softener-installation': words('cartridges?|refills?|salt|fridges?|refrigerators?|cartuchos?|sal|refrigerador(es)?', 'картридж|соль|соли|холодильник'),
   'siding-repair': words('paint\\p{L}*|wash\\p{L}*|clean\\p{L}*|pint\\p{L}*|lav\\p{L}*|limpi\\p{L}*', 'покрас|помы|мойк'),
+  // (a few boards, not two rooms of them)
+  'flooring-installation-per-room': /\b(one|two|three|few|some|couple|loose|una|dos|tres|unas|algunas)\s+((?!((bed|bath|living)?rooms?|halls?|hallways?|kitchens?|cuartos?|rec[aá]maras?|habitaci\p{L}*|ba[nñ]os?|salas?|cocinas?)\s)\p{L}+\s+){0,3}(boards?|planks?|tiles?|tablas?|duelas?|lozas?)(?!\p{L})|(^|[^\p{L}])(одн|две|три|несколько|пар[ау])\p{L}*\s+((?!комнат|спальн|ванн|кух|зал|гостин|квартир|этаж)\p{L}+\s+){0,3}(доск|досок|планк|плит)|\b(transition|threshold) strips?\b/iu,
+  'recessed-lighting': words('trims?|bulbs?|aros?|focos? de (la|las|una|mi|mis) (luz|luces|l[aá]mparas?)', 'лампочк|рамк'),
+  'home-battery-backup-preparation': words('doorbells?|sump|smoke|detectors?|alarms?|cameras?|computers?|timbre|alarmas?|c[aá]maras?', 'звонк|датчик|насос|камер|сигнализац'),
 };
 // …and jobs whose thing has the same name in small jobs: the words must say more of it.
 const MUST: Record<string, RegExp> = {
+  'water-filtration-or-softener-installation': /whole|entire|soften|system|filtration|central|\b(for|of) (the|my|our) (house|home)\b|\b(house|home) water filter|\bmain (water )?(line|pipe)|sistema|suaviz|ablanda|(toda|para|de) la casa|entrada|умягч|смягч|софт|систем|магистрал|(^|\s)ввод|(вс[её]го|весь|всём|целый|в|на|для) дома?(?!\p{L})/iu, // (a new filter alone is a cartridge, or a small one under the sink)
+  'expansion-tank-installation': /tank|vessel|tanque|vaso|dep[oó]sito|танк|(^|[^\p{L}])ба(к|ч[оеё]?к)/iu, // (an expansion valve is another thing)
+  'bathroom-remodel': /model|модел|makeover|renov|redo|updat|upgrad|\bgut|full|complet|whole|entire|\bnew (\p{L}+ )?bath|\b(add|build|make|install|put( in)?) (an?|one|another|a second|the second|second) (\p{L}+ )?bath(room)?s?(?=\s*$|\s+(in|on|to|at|for|off|by|under|next|near|upstairs|downstairs)\b)|\binto\b|conver|reform|rehac|actualiz|agreg|construi|baño nuevo|nuevo baño|tod[oa] el baño|\b(instalar|poner|hacer) (un|otro) ((segundo|medio) )?baño(?=\s*$|\s+(en|para|abajo|arriba|junto)\b)|ремонт|ключ|переде|обнов|полност|целиком|сделать|добав|постро|обустро|нов(ая|ую|ой)(?!\p{L})/iu, // ("install bars in the bathroom" is none)
   'hot-water-recirculation-pump': /recirc|circulat|\bhot\b|instant|calient|р[её]?циркул|циркул|горяч/iu,
   'seismic-gas-shut-off-valve': /seismic|quake|automatic|tiembl|shak(e|es|ing)|s[ií]smic|sismo|terremoto|temblor|autom[aá]tic|сейсм|землетряс|автомат/iu,
   'garage-conversion': /conver|transform|\bturn|\binto\b|\badu\b|apartment|studio|room|living|office|\bgym\b|finish|insulat|dormitorio|cuarto|habitaci|oficina|estudio|vivienda|recámara|переде|перестро|комнат|жил|студи|офис|кабинет|квартир|превра/iu,
 };
 /** A shower head in Mexican Spanish, unless the words speak of the whole shower. */
 const REGADERA = /\bregadera\b/iu, WHOLE_SHOWER = /tina|bañera|ducha|plato|base|pared|cabina|completa|azulejo|baño nuevo/iu;
+/** Words about a repair or a trouble name no job that makes the thing new: "fix a stuck window", "the hot tub does not heat", "la ventana no cierra" (but "update the kitchen" and «ремонт кухни» do). */
+const REPAIR_JOB = /repair|leak|remediation|service-line|expansion-tank/, RENEW = /\bupdat|actualiz|\btod[ao] (el baño|la cocina)|\b(romper|demoler|tumbar|demolish|((break|tear|rip|bust|jackhammer)(ing)?|torn|broken) (\p{L}+\s+){0,3}(up|out|down))(?!\p{L})|снест|разбить|демонтаж|обнов|ремонт\p{L}*\s+(\p{L}+\s+)?(кухн|ванн|сануз)/iu;
+const TROUBLE = /\b(do(es)?|did|will)(n['’]?t| not)\b|\bwon['’]?t\b|\b(cracked|chipped|jammed|noisy|error|flicker(s|ed|ing)?\b|buzz(es|ing)?\b|(goes|went|is) out|(lights?|lamps?|bulbs?|fans?|power|pilot|it) out$|(parpadea|zumba)\p{L}*|no (funcion|enciend|calient|prend|abr|cierr|arranc)\p{L}*)|(^|[^\p{L}])(не (работа|гре|включа|запуска|открыва|закрыва|завод)|ошибк|треснул|мига|мерца|гуд)/iu;
+const mends = (id: string, s: string) => !REPAIR_JOB.test(id) && !RENEW.test(s) && (asksFix(s) || (!asksNew(s) && TROUBLE.test(s)));
 const small = (id: string, s: string) => { const x = s.replace(/\b(single|double|dual|triple)[\s-]pane[ds]?\b|\b(doble|triple) (vidrio|cristal)(es)?/giu, ' ').replace(/^.*\b(need|want|get|install)\s+(a\s+)?new windows?\b/iu, 'new window'); return (Boolean(SMALL[id]?.test(x)) && !WITH.test(x)) || (id in MUST && !MUST[id].test(s)) || (id === 'bathtub-or-shower-installation' && REGADERA.test(s) && !WHOLE_SHOWER.test(s)); };
+/** The reason of a wish names a small part of the thing ("Replace my window because the glass is cracked"): the wish is read by itself first. */
+const WHY_WORD = '(because|[\'’]cause|cuz|porque|ya que|потому (что|как)|так как|поскольку', WHY = new RegExp(`\\s+${WHY_WORD}|since|due to|pues|debido a|т\\.\\s?к\\.|из-за)(?!\\p{L}).*$`, 'iu'), WHY_FIRST = new RegExp(`^\\s*${WHY_WORD})(?!\\p{L})`, 'iu');
 const without = (s: string, no: RegExp) => s.split(/\s+/).filter((w) => !no.test(w.replace(/[^\p{L}]/gu, ''))).join(' ');
 /** The words ask for a new thing or a change; "we have a new heater" only says so. */
 const asks = (s: string) => asksNew(s) && !(HAVE.test(s) && !asksNew(without(s, NEW)));
@@ -92,9 +111,11 @@ export function askedBeyond(said: string, pro: Asked): Service | null {
   for (const sentence of said.slice(0, 2000).split(ENDS)) {
     let wish = false; // whether it asked for something new: "replace the toilet and the water heater"
     const parts = sentence.split(PARTS).filter((x) => x.trim().length > 2);
-    for (const part of parts) {
-      const n = part.trim().split(/\s+/).length, wants = asks(part), also: boolean = !wants && wish && n < 5;
-      const s = read(also ? `${part} replace` : wants && last && (n < 3 || IT.test(part)) ? `${last} ${part}` : part, pro, Boolean(pro.talk) || (n < 2 && parts.length > 1), said);
+    for (const [k, part] of parts.entries()) {
+      const n = part.trim().split(/\s+/).length, wants = asks(part), plain = part.replace(WHY, ''), also: boolean = !wants && wish && n < 5;
+      if (!wants && k > 0 && WHY_FIRST.test(part)) { last = part; continue; } // "…, because the water heater is old" asks for nothing
+      const whole = also ? `${part} replace` : wants && last && (plain.trim().split(/\s+/).length < 3 || IT.test(plain)) ? `${last} ${part}` : part, alone = whole.replace(WHY, ''), ask = Boolean(pro.talk) || (n < 2 && parts.length > 1);
+      const s = (alone !== whole && read(alone, pro, ask, said)) || read(whole, pro, ask, said);
       if (s) return s;
       last = part; wish = wants || also;
     }
@@ -110,7 +131,7 @@ function read(part: string, pro: Asked, ask: boolean, all: string): Service | nu
   const hits = own.size ? rankExact(SERVICES, part).filter((h) => own.has(h.s.id)).slice(0, 6) : []; const top = hits[0];
   if (!top || top.score < 6 || proMayTake(pro, top.s) || PAST.test(part)) return null;
   const wants = asks(part), whole = part.trim().toLowerCase(), named = [top.s.name, top.s.ru, top.s.es].some((x) => x.toLowerCase() === whole);
-  if (!named && ((ask && !wants && !WORK.test(part)) || PIECE.test(part) || small(top.s.id, part) || MEANS[top.s.id]?.(part, all) === false)) return null;
+  if (!named && ((ask && !wants && !WORK.test(part)) || PIECE.test(part) || small(top.s.id, part) || MEANS[top.s.id]?.(part, all) === false || mends(top.s.id, part))) return null;
   // Another job just as likely, which this pro may take ("water heater": repair or replace?): no note unless the words
   // ask for a new one.
   if (hits.some((h) => h !== top && h.score >= (wants ? 1 : 0.7) * top.score && proMayTake(pro, h.s))) return null;

@@ -22,5 +22,9 @@ export const minOwn = (pro: { license?: string | null }): string => (pro.license
 export const minSet = (pro: { license?: string | null }): string => (pro.license
   ? 'A handyman on NovaFides takes only jobs under $1,000, even with a CSLB license, so your smallest job must be under $1,000 too.'
   : 'Without a checked CSLB license, every job must stay under $1,000, so your smallest job must be under $1,000 too.');
+/** What a handyman may take, as they read it on their own pages: alone, or in a team, where the license of the company covers no job of theirs either (job_licensed). */
+export const handyRule = (team: boolean): string => (team
+  ? 'As a handyman you take only jobs under $1,000 total (labor and materials) that need no permit, also in the team of a licensed company.'
+  : 'Handyman work: jobs under $1,000 total (labor and materials), with no permit, working alone. Bigger jobs need a CSLB license.');
 /** Whether a client can ask this pro for a visit now: they take new jobs, and there is a job they may take. */
 export const takesVisits = (pro: { accepting: boolean; minJob?: number | null; trade: string; license?: string | null }): boolean => pro.accepting && !minBars(pro);

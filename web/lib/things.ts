@@ -3,6 +3,10 @@
 export const THINGS = ['post', 'comment', 'question', 'answer', 'lounge', 'reply', 'project', 'ask', 'rec'] as const;
 export type Thing = (typeof THINGS)[number];
 export const isThing = (x: string): x is Thing => (THINGS as readonly string[]).includes(x);
+export const THING_TABLE: Record<Thing, string> = { post: 'posts', comment: 'post_comments', question: 'questions', answer: 'answers', lounge: 'lounge_posts', reply: 'lounge_replies', project: 'client_projects', ask: 'neighbor_asks', rec: 'neighbor_recs' };
+/** Kinds that may be gone without a press of their writer: the pro deletes a comment under their post, and what a record stands under (a post, a
+ *  question, the page of a pro) takes it along. */
+export const goesWith = (what: string) => ['comment', 'answer', 'reply', 'project', 'rec'].includes(what);
 
 type Say = { /** the link beside the record */ link: string; /** the heading for the owner of the site */ remove: string; own: string; name: string; /** where such records live */ home: string; homeName: string };
 export const THING_SAY: Record<Thing, Say> = {

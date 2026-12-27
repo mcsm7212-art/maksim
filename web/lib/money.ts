@@ -49,3 +49,6 @@ export const usd = (n: number) => (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleS
 export const usdShort = (n: number) => { const c = cents(n); return (c < 0 ? '−$' : '$') + Math.abs(c).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(c) ? 0 : 2, maximumFractionDigits: 2 }); };
 /** In place of an amount when the pro hid the amounts on their pages (someone next to them sees the phone). */
 export const HIDDEN_AMOUNT = '$ •••';
+/** A finished sentence (a notification) with its sums hidden the same way. "$1,000" is the limit of the law for work without a license, nobody's
+ *  money: the database writes a sum with its cents. */
+export const hideSums = (text: string): string => text.replace(/\$\d+(?:,\d{3})*(?:\.\d\d?)?/g, (x) => (x === '$1,000' ? x : HIDDEN_AMOUNT));

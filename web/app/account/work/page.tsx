@@ -15,6 +15,7 @@ import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
 import { weekFromRows } from '@/lib/week-hours';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('Work & chat settings');
 export const dynamic = 'force-dynamic';
@@ -77,7 +78,7 @@ export default async function Work() {
       <h2 className="h3" id="replies" style={{ scrollMarginTop: 90 }}>{tr('Ready replies for the chat')} <span className="mu sm">({(snips ?? []).length}/10)</span></h2>
       <div className="card formcard" style={{ marginBottom: 18 }}>
         <span className="mu sm">{tr('Phrases you write often. In a chat with a client they are one tap away above the message box.')}</span>
-        {(snips ?? []).map((x: any) => <Press key={x.id} action={deleteSnippet} className="chips"><input type="hidden" name="id" value={x.id} /><span className="sm" style={{ flex: 1, minWidth: 0, alignSelf: 'center' }}>{x.body}</span><button className="btn ghost sm" aria-label={`${tr('Remove')}: ${x.body}`}>✕</button></Press>)}
+        {(snips ?? []).map((x: any) => <Press key={x.id} action={deleteSnippet} className="chips"><input type="hidden" name="id" value={x.id} /><span className="sm" lang={textLang(x.body)} style={{ flex: 1, minWidth: 0, alignSelf: 'center' }}>{x.body}</span><button className="btn ghost sm" aria-label={`${tr('Remove')}: ${x.body}`}>✕</button></Press>)}
         {(snips ?? []).length < 10 && <ActionForm action={addSnippet} className="chips" okText><input className="inp" name="body" required minLength={2} maxLength={300} aria-label={tr('New ready reply')} placeholder={tr('e.g. I can come tomorrow between 8 and 10 am.')} style={{ flex: '1 1 260px' }} /><button className="btn sm">+ {tr('Add')}</button></ActionForm>}
       </div>
 

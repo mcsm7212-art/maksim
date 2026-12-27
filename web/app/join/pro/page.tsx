@@ -27,7 +27,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
   let invite: string | undefined;
   let problem: { text: string; company: string; manager?: boolean } | undefined;
   let companyName: string | undefined;
-  let prefill: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean } | undefined = trade && { trade };
+  let prefill: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean; /** the office filled it in */ office?: boolean } | undefined = trade && { trade };
   if (!isLive()) invite = asked;
   else {
     const me = await getMe();
@@ -50,7 +50,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
         </div></section>
       );
     }
-    if (me.pro) redirect(by ? `/join/by/${encodeURIComponent(by)}` : '/account');
+    if (me.pro) redirect(by ? `/join/by/${encodeURIComponent(by)}` : biz === '1' ? '/account/profile?biz=1#business-name' : '/account'); // (a business name is a field of the page they have)
     uid = me.id;
     const from = by ? await proOfLink(by) : null; if (from) friend = { code: by!, name: from.name };
     if (me.name && !me.name.includes('@')) prefill = { ...prefill, name: me.name }; // the name given when signing in
@@ -69,7 +69,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
       // A trade is taken only from the list (an own trade is not set by the office).
       const got = { name: txt(office.name), trade: TRADE_KEYS.find((t) => t === office.trade), area: txt(office.area),
         years: typeof office.years === 'number' && Number.isFinite(office.years) ? Math.max(0, Math.min(60, Math.round(office.years))) : undefined };
-      prefill = { ...prefill, ...Object.fromEntries(Object.entries(got).filter(([, v]) => v !== undefined)) };
+      prefill = { ...prefill, ...Object.fromEntries(Object.entries(got).filter(([, v]) => v !== undefined)), office: Object.values(got).some(Boolean) }; // (a bare link holds nothing: the name is the person's own)
     }
   }
   // the name the form starts with, as the server checks it (the form's first screen must match on an old iPhone too)

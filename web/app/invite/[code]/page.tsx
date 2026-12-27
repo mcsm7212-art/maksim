@@ -1,4 +1,4 @@
-import { getT, titled } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -11,6 +11,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { INVITE_PROBLEM, type InviteStatus } from '@/lib/invites';
 import { openOffers } from '@/lib/quote-views';
+import { dateLabel } from '@/lib/time';
 
 export const generateMetadata = titled('Team invite');
 
@@ -49,7 +50,7 @@ const ERRORS: Record<string, string> = {
 };
 
 export default async function Invite({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ error?: string }> }) {
-  const tr = await getT();
+  const tr = await getT(); const lang = await getLang();
   const { code } = await params; const { error } = await searchParams;
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Team invite')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe();
@@ -100,15 +101,19 @@ export default async function Invite({ params, searchParams }: { params: Promise
 
   if (st.state === 'member') {
     const office = st.my_role === 'owner' || st.my_role === 'manager';
-    return box(office ? tr('This is your own team’s invite link') : tr('You are already on the {company} team', { company }), <>
-      <p className="mu">{office
-        ? tr('Send it to the person you are inviting: they open it and sign in with their own email. You do not need to open it yourself.')
+    // a link of the office that is over: nothing to send any more. A new one for a manager is the owner's.
+    const over = office && (st.used ? 'used' : st.expires && Date.parse(st.expires) < Date.now() ? 'expired' : null), mine = st.role !== 'manager' || st.my_role === 'owner';
+    return box(over ? tr(over === 'used' ? 'This invite link was already used' : 'This invite link has expired') : office ? tr('This is your own team’s invite link') : tr('You are already on the {company} team', { company }), <>
+      <p className="mu">{over ? tr(!mine ? 'This is a link of your own team. Only the owner can make a new one for a manager.' : over === 'used' ? 'This is a link of your own team. Each link works once: for the next person make a new one on the Team page.'
+        : 'This is a link of your own team. It worked until {date}: make a new one on the Team page and send that one.', { date: st.expires ? dateLabel(st.expires, lang) : '' })
+        : office ? tr('Send it to the person you are inviting: they open it and sign in with their own email. You do not need to open it yourself.')
         : me.pro?.status === 'verified' ? tr('Nothing else to do: the office of {company} can already assign you jobs.', { company })
         : tr('The office can give you visits after NovaFides has checked your ID.')}</p>
+      {over && mine && <p><Link className="btn" href={`/business/team#${st.role === 'manager' ? 'add-manager' : 'add-tech'}`}>{tr('Make a new link')}</Link></p>}
       {/* the owner of a small company who wanted to join it as a technician */}
       {office && st.role === 'technician' && !me.companies.some((c) => c.role !== 'technician' && c.id === me.pro?.company_id)
         && <p>{tr('Do you take visits yourself too? No link is needed for that.')} <Link href="/business/team?me=1#me-too">{tr('I also take visits')}&nbsp;→</Link></p>}
-      {office ? <p><Link className="btn ghost sm" href="/business/team">{tr('Back to the office')}</Link></p> : back}
+      {!office ? back : !(over && mine) && <p><Link className="btn ghost sm" href="/business/team">{tr('Back to the office')}</Link></p>}
     </>);
   }
   if (st.state === 'waiting') return box(tr('Waiting for the owner of {company}', { company }), <>

@@ -6,8 +6,8 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { atPacific, inlineSlot, pacificParts, slotLabel } from '@/lib/time';
-import { clientPhone, dayNo, dayWindows, lateness, milesTo, pausedOn, pauseWords, soonFirst, standsFrom, teamPlan, timing, wishedDay, type PlanTech } from '@/lib/office';
+import { atPacific, inlineSlot, pacificParts, shortDay, slotLabel } from '@/lib/time';
+import { cannotSend, clientPhone, dayNo, dayWindows, lateness, milesTo, pausedOn, pauseWords, soonFirst, standsFrom, teamPlan, timing, wishedDay, type PlanTech } from '@/lib/office';
 import { visitDays } from '@/lib/office-free';
 import { lengthWords } from '@/lib/visit-length';
 import { tooEarly, visitUnclosed } from '@/lib/orders';
@@ -22,6 +22,7 @@ import AssignBox from '../AssignBox';
 import CardSaid from '../CardSaid';
 import { savedAway, savedSay } from '../Saved';
 import TechWays from '../TechWays';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('Schedule');
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -59,7 +60,6 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const here = `/business/board?${dayQ ? `day=${dayQ}&` : ''}${week ? 'view=week' : ''}`.replace(/[?&]$/, '');
   const sb = await supabaseServer();
   const now = Date.now();
-  const L = lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US';
   // (read strictly, lib/read.ts: a database that does not answer never looks like a free day)
   const [day, queue, waiting, reqRows, staff] = await Promise.all([
     sb.from('bookings').select(`*, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id)
@@ -77,8 +77,9 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   // because the first six show (in the week the first three: its days come after them)
   const noTech = ((queue ?? []) as any[]).filter((b) => !b.starts_at || days.some((d) => dayNo(b, d.y, d.m, d.d) > 0)).sort(soonFirst(now)), most = week ? 3 : 6;
   // Everyone with a visit on the board has a column, also a technician who left the team during a visit (it stays theirs).
-  const plan = await teamPlan(sb, co.id, new Date(Math.min(r.start.getTime(), now) - 864e5), new Date(Math.max(r.end.getTime(), now) + 15 * 864e5),
-    jobs.map((b) => b.pro_id).filter(Boolean));
+  // (visits up to two weeks behind the days shown: the longest takes 14 days)
+  const [plan, barred] = await Promise.all([teamPlan(sb, co.id, new Date(Math.min(r.start.getTime(), now) - 864e5), new Date(Math.max(r.end.getTime() + 15 * 864e5, now + 30 * 864e5)),
+    jobs.map((b) => b.pro_id).filter(Boolean)), cannotSend(sb, [...jobs, ...noTech].map((b) => b.id))]);
   const techOf = new Map<string, PlanTech>(plan.map((t) => [t.id, t]));
   const people = plan.filter((t) => (t.onTeam && t.status !== 'suspended') || jobs.some((b) => b.pro_id === t.id));
   // whom of the team the office can write to: not somebody who keeps the office too
@@ -142,7 +143,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         {/* the steps of the day are marked on the order: there the arrival time is asked and a step can be taken back */}
         {['confirmed', 'on_the_way', 'in_progress'].includes(b.status) && !early && !ended && <Link className="xs" href={`/orders/${b.id}#step`}>{tr('Mark a step')}&nbsp;→</Link>}
         {ended && <><span className="xs late-t">⚠ {tr('The day has passed: say how it went')}</span><Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/orders/${b.id}#how`}>{tr('Say how it went')}</Link></>}
-        {['assigning', 'requested', 'confirmed'].includes(b.status) && !(tm.closed && tm.byClient) && <AssignBox b={b} plan={plan} asks={ask} tr={tr} lang={lang} back={here} summary="linkbtn xs" now={now} />}
+        {['assigning', 'requested', 'confirmed'].includes(b.status) && !(tm.closed && tm.byClient) && <AssignBox b={b} plan={plan} barred={barred.get(b.id)} asks={ask} tr={tr} lang={lang} back={here} summary="linkbtn xs" now={now} />}
       </div>
     );
   };
@@ -154,8 +155,8 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
       <Link className="sm" href={`/orders/${b.id}`}>{name(b)}</Link>
       <span className="xs">{timing(b, now).clientPicks ? tr('The client picks the time and address') : b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}</span>
       <span className="mu xs">{b.address ? `${b.address} · ` : ''}{client(b)}{ph.tel ? <> · <a href={`tel:${ph.tel}`}>📞 {ph.text}</a></> : null}</span>
-      {words && <span className="mu xs wait-words">“{words}”</span>}
-      <AssignBox b={b} plan={plan} asks={asks.filter((q) => q.booking_id === b.id)} tr={tr} lang={lang} back={here} summary="btn sm" now={now} />
+      {words && <span className="mu xs wait-words" lang={textLang(words)}>{tr('“{q}”', { q: words })}</span>}
+      <AssignBox b={b} plan={plan} barred={barred.get(b.id)} asks={asks.filter((q) => q.booking_id === b.id)} tr={tr} lang={lang} back={here} summary="btn sm" now={now} />
     </div>); };
 
   /** A technician's day in words: day off, the free windows within their hours, or no hours set; and that they take no new jobs
@@ -169,7 +170,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     return `${free ? tr('Free {t}', { t: free }) : tr('No free time left')}${w.blocked ? ` · ${tr('busy in their own calendar part of the day')}` : ''}${off}`;
   };
   const late = jobs.filter((b) => lateness(b, now));
-  const title = r.isToday && !week ? tr('Today') : r.start.toLocaleDateString(L, { timeZone: 'America/Los_Angeles', weekday: 'long', month: 'short', day: 'numeric' });
+  const title = r.isToday && !week ? tr('Today') : shortDay(r.key, lang, 'long');
 
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 1200 }}>
@@ -192,8 +193,8 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
       </form>
       <CardSaid {...away} at={now} />
       <p className="mu sm" style={{ marginTop: 0 }}>{tr(jobs.length === 1 ? '{n} job' : '{n} jobs', { n: jobs.length })} · {tr('{a} of {b} technicians online', { a: people.filter((t) => t.onTeam && online(t)).length, b: people.filter((t) => t.onTeam).length })}{late.length ? <> · <b className="late-t">{tr('Late now: {n}', { n: late.length })}</b></> : null} · {tr('updates every 30 seconds')}</p>
-      {/* the busy times of the team are read for the next 15 days (lib/office teamPlan): "Free 9:00 AM–5:00 PM" of a later day may not be all */}
-      {plan.length > 0 && r.end.getTime() > plan[0].until && <p className="mu xs" style={{ marginTop: -6 }}>{tr('More than two weeks ahead: the technicians’ own visits and calendars may not all be here yet. The time is checked when you save a visit.')}</p>}
+      {/* the busy times of the team are read for the next 30 days (lib/office teamPlan): "Free 9:00 AM–5:00 PM" of a later day may not be all */}
+      {plan.length > 0 && r.end.getTime() > plan[0].until && <p className="mu xs" style={{ marginTop: -6 }}>{tr('More than 30 days ahead: the technicians’ own visits and calendars may not all be here yet. The time is checked when you save a visit.')}</p>}
 
       {/* the requests nobody has yet: each a short card with its form folded, so that the day begins on the first screen */}
       {noTech.length > 0 && <section className="card formcard wait-box" aria-labelledby="wait-h">
@@ -238,7 +239,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
           const off = team.filter((t) => dayWindows(t, d.y, d.m, d.d, now).state === 'off' && !list.some((b) => b.pro_id === t.id));
           return (
             <div key={d.key} className="card wday">
-              <h2 className="h3" style={{ margin: 0 }}><Link href={`/business/board?day=${d.key}`}>{d.start.toLocaleDateString(L, { timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: 'numeric' })}</Link></h2>
+              <h2 className="h3" style={{ margin: 0 }}><Link href={`/business/board?day=${d.key}`}>{shortDay(d.key, lang)}</Link></h2>
               <span className="mu xs">{tr(list.length === 1 ? '{n} job' : '{n} jobs', { n: list.length })}</span>
               <ul className="wday-list">
                 {list.map((b) => { const lt = lateness(b, now); const [lb, color] = STATUS[b.status] ?? [b.status, '#7A7068']; return (

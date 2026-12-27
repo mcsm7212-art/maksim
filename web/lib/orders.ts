@@ -109,7 +109,7 @@ export function jobStepError(m: string): string {
   if (/time changed: reload/i.test(m)) return 'This page is out of date. Reload it, check the visit time and confirm again.';
   if (/time changed/i.test(m)) return 'The client moved this visit to another time. Check the new time above and confirm again.';
   if (/too late to confirm/i.test(m)) return 'Less than an hour is left before the visit, so it can no longer be confirmed. The client gets a notification and can pick another time.';
-  if (/technician unavailable/i.test(m)) return 'The visit cannot be confirmed: this profile is not approved now, so it takes no new visits. A company office can propose another technician to the client.';
+  if (/technician unavailable/i.test(m)) return 'The visit cannot be confirmed: NovaFides has closed this profile, so it takes no new visits. A company office can propose another technician to the client.';
   if (/step changed/i.test(m)) return 'This job has changed since the page was opened. Reload the page to see where it stands now.';
   if (/time has passed/i.test(m)) return 'The visit time has already passed, so it cannot be confirmed. The client can pick a new time.';
   if (/too late to cancel/i.test(m)) return 'The work has started, so it can no longer be cancelled here. Write in the chat, or report a problem below.';
@@ -224,6 +224,8 @@ export const problemKinds = (role: OrderRole): ProblemKind[] => (role === 'clien
 export const ANSWER_HOURS = 48;
 /** An answer to a report over one that somebody of the same side has sent since the typing began. */
 export const OTHER_ANSWER = 'Another answer was sent meanwhile: it stands above. Read it, then send yours if it is still needed.';
+/** The team has answered it already, in another window or by somebody else. */
+export const REPORT_ANSWERED = 'This report has already been answered. Reload the page to see the answer.';
 
 /** Why the question about photos of the client's home, or its answer, was refused (0103), in words. */
 export function photoError(m: string): string {
@@ -233,7 +235,7 @@ export function photoError(m: string): string {
   if (/said no/i.test(m)) return 'The client asked to keep these photos private.';
   if (/asked already/i.test(m)) return 'You have already asked. The client has not answered yet.';
   if (/nothing new/i.test(m)) return 'The client has already agreed to these photos.';
-  if (/nobody asked/i.test(m)) return 'The pro has not asked about these photos.';
+  if (/nobody asked/i.test(m)) return 'The pro does not ask about these photos any more.';
   if (/photos changed/i.test(m)) return 'The photos have changed since you opened the page. Look at them again, then answer.';
   return 'Could not save. Check the connection and try again.';
 }

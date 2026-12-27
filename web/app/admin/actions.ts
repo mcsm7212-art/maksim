@@ -7,8 +7,9 @@ import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
 import { formText } from '@/lib/form-words';
 import { INSURANCE } from '@/lib/insurance';
-import { LOST, LOST_PRESS, refused } from '@/lib/lost';
+import { LOST, LOST_PRESS, pressedAgain, refused } from '@/lib/lost';
 import { howMany } from '@/lib/more';
+import { clientGone, REPORT_ANSWERED } from '@/lib/orders';
 import { dropLeftOver } from '@/lib/photo-place';
 import { extra, read } from '@/lib/read';
 import { safePath } from '@/lib/safe-path';
@@ -264,13 +265,15 @@ export async function closeChatReport(_p: S, f: FormData): Promise<S> {
 /** The answer to a problem on an order: sent by the action of the orders, then said on this page. */
 export async function answerProblem(p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
-  const { data: now, error } = await sb.from('problems').select('status, answered_at').eq('id', s(f, 'id')).maybeSingle();
-  if (error) return NOT_SAVED;
-  if (now?.status === 'resolved') return done('before', 'problems');
+  const { data: now, error } = await sb.from('problems').select('status, answered_at, kind, reporter_id, booking:bookings(client_id, client_name)').eq('id', s(f, 'id')).maybeSingle();
+  if (error) return pressedAgain(f) ? { error: LOST } : NOT_SAVED;
+  // (after a press without an answer it may be this very one that closed the report: resolveProblem looks)
+  if (now?.status === 'resolved' && !pressedAgain(f)) return done('before', 'problems');
   // the other side wrote its answer after this page was opened: it is read first (the card is drawn again, what was typed stays)
-  if (now && s(f, 'seen') !== (now.answered_at ?? '')) { revalidatePath('/admin'); return { error: 'The other side has answered since you opened this page, and its answer stands above now. Read it, then press the button again: your words are still here.' }; }
-  const r = await resolveProblem(p, f);
-  return r?.ok ? done('answered', 'problems') : r;
+  if (now?.status === 'open' && s(f, 'seen') !== (now.answered_at ?? '')) { revalidatePath('/admin'); return { error: 'The other side has answered since you opened this page, and its answer stands above now. Read it, then press the button again: your words are still here.' }; }
+  const r = await resolveProblem(p, f), b = [now?.booking ?? []].flat()[0];
+  if (r?.error === REPORT_ANSWERED) return done('before', 'problems');
+  return r?.ok ? done(now?.kind === 'behavior' && b && now.reporter_id === b.client_id && clientGone(b) ? 'chat-gone' : 'answered', 'problems') : r;
 }
 
 const thingError = ({ message: m, code }: { message: string; code?: string }, f: FormData) => m.includes('pick a reason') ? 'Pick a reason.' : m.includes('say why') ? 'Write in a few words why.' : m.includes('removed already') ? 'It is removed already.'
@@ -310,10 +313,11 @@ export async function removeThing(_p: S, f: FormData): Promise<S> {
 /** It breaks no rule: the reports on it are closed, the people who sent them get a note, the record stays. */
 export async function keepThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
-  const { error } = await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f), seen: reportsOf(f) });
+  const { data: told, error } = await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f), seen: reportsOf(f) });
   if (error) return (await reportsMoved(f, error.message)) ?? notSaved(error, f);
-  if (back) { await dropLeftOver(); revalidatePath('/admin'); redirect(`${back}?done=kept`); }
-  return done(s(f, 'gone') ? 'gone' : 'stays', 'reports');
+  // (`told`: how many people got a note. None when whoever reported it has closed the account since, or is the administrator)
+  if (back) { await dropLeftOver(); revalidatePath('/admin'); redirect(`${back}?done=${told === 0 ? 'kept-none' : 'kept'}`); }
+  return done(s(f, 'gone') ? told === 0 ? 'gone-none' : 'gone' : told === 0 ? 'stays-none' : 'stays', 'reports');
 }
 /** The second look at a removed record: back on the site, or it stays removed; the writer reads the answer. */
 async function decideRemoved(f: FormData, back: boolean): Promise<S> {

@@ -23,7 +23,7 @@ const center = (p: Pt[]): Pt => [p.reduce((s, x) => s + x[0], 0) / p.length, p.r
  * Service area as a shape on the map. Drag the corner points; drag a small point in the middle of a side to add a corner;
  * double-click a corner to remove it; "+"/"−" grow or shrink the whole area. Read-only on the pro's page.
  */
-export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnly, onTown, draftKey }: { polygon?: Pt[] | null; lat?: number | null; lng?: number | null; radius?: number | null; readOnly?: boolean; onTown?: (name: string) => void; draftKey?: string }) {
+export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnly, onTown, draftKey, saved }: { polygon?: Pt[] | null; lat?: number | null; lng?: number | null; radius?: number | null; readOnly?: boolean; onTown?: (name: string) => void; draftKey?: string; /** the form's answer after a save went through (a new object each time) */ saved?: object }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<LMap | null>(null); const layer = useRef<LayerGroup | null>(null); const Lref = useRef<typeof import('leaflet') | null>(null);
@@ -44,6 +44,10 @@ export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnl
     changed.current = true;
     try { if (now === page.current) unsent.removeItem(draftKey); else unsent.setItem(draftKey, JSON.stringify({ pts })); } catch { /* storage off */ }
   }, [pts, draftKey, readOnly]);
+  // After a save the area that went out is the saved one: "Clear" after it is a change again.
+  const sent = useRef<string | null>(null);
+  useEffect(() => { const f = box.current?.closest('form'); if (!f || readOnly) return; const on = () => { sent.current = JSON.stringify(ptsRef.current); }; f.addEventListener('submit', on); return () => f.removeEventListener('submit', on); }, [readOnly]);
+  useEffect(() => { if (saved && sent.current !== null) { page.current = sent.current; sent.current = null; } }, [saved]);
 
   useEffect(() => {
     let alive = true;

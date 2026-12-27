@@ -15,8 +15,9 @@ const SAID: [RegExp, string][] = [
   [/^(hvac|heating|cooling|furnace\w*|condition\w*|кондиц\p{L}*|климат\p{L}*|climatiz\w*|calefac\w*)$/u, 'hvac'], [/^(chimneys?|fireplaces?|дымоход\p{L}*|трубочист\p{L}*|chimeneas?|deshollin\w*)$/u, 'chimney'],
   [/^(landscap\w*|garden\w*|lawns?|yard|садов\p{L}*|газон\p{L}*|ландшафт\p{L}*|jardin\w*|cesped)$/u, 'garden'], [/^(floors?|flooring|паркет\p{L}*|ламинат\p{L}*|pisos?)$/u, 'floor'], [/^(windows?|окн\p{L}*|окон\p{L}*|ventanas?)$/u, 'window'],
   [/^(locksmith\p{L}*|cerrajer\p{L}*|замочник\p{L}*)$/u, 'locksmith'], [/^(carpent\p{L}*|carpinter\p{L}*|плотни\p{L}*|столяр\p{L}*)$/u, 'carpenter'], [/^(drywall\w*|sheetrock|гипсокартон\p{L}*|tablaroca)$/u, 'drywall'],
-  [/^(plaster\w*|stucco|штукатур\p{L}*|estuco)$/u, 'plaster'], [/^(weld\w*|сварщик\p{L}*|сварк\p{L}*|сварочн\p{L}*|soldador\w*|soldadura)$/u, 'weld'], [/^(concrete|cement\w*|бетон\p{L}*|concreto|hormigon)$/u, 'concrete'],
+  [/^(plaster\w*|lath|stucco|штукатур\p{L}*|estuco|yes(o|eros?|eria))$/u, 'plaster'], [/^(weld\w*|сварщик\p{L}*|сварк\p{L}*|сварочн\p{L}*|soldador\w*|soldadura)$/u, 'weld'], [/^(concrete|cement\w*|бетон\p{L}*|concreto|hormigon)$/u, 'concrete'],
   [/^(insulat\w*|утепл\p{L}*|aislamiento|aislante)$/u, 'insulation'], [/^(pools?|бассеин\p{L}*|piscinas?|albercas?)$/u, 'pool'], [/^(solar\w*|солнечн\p{L}*)$/u, 'solar'], [/^(fenc\w*|забор\p{L}*)$/u, 'fence'],
+  [/^(carpet\w*|rugs?|ковр\p{L}*|ковер|ковролин\p{L}*|alfombra\w*)$/u, 'rug'], // (or a carpet is taken for a carpenter)
 ];
 /** «Techo» is the roof and the ceiling: beside a lamp, a fan, paint or a hole it is the ceiling, no work for a roofer. */
 const CEILING = /(^|[^a-z])(lampar|luz|luces|foco|ventilad|abanico|pint|hoyo|hueco|agujer|griet|manch|moho|drywall|tablaroca|yeso|textur|plafon)/;
@@ -42,11 +43,21 @@ export function ownFit(typed: string, own: OwnWords): string | null | undefined 
   return jobs[0]?.name ?? (tell.some((x) => among(x, trade.filter((t) => !ANY.test(t)))) ? null : undefined);
 }
 /** Where the work is: "repair plaster wall" asks for the plaster. */
-const PLACE = /^(walls?|ceilings?|rooms?|kitchens?|bath\w*|garages?|basements?|стен\p{L}*|потол\p{L}*|комнат\p{L}*|кухн\p{L}*|ванн\p{L}*|гараж\p{L}*|pared(es)?|cuartos?|cocinas?|banos?|garajes?)$/u;
+const PLACE = new RegExp(`^(${[
+  'walls?|ceilings?|(bed)?rooms?|kitchens?|bath\\w*|garages?|basements?|living|dining|hall(way)?s?|closets?|stairs?|corners?',
+  'стен\\p{L}*|потол\\p{L}*|комнат\\p{L}*|кухн\\p{L}*|ванн\\p{L}*|гараж\\p{L}*|спальн\\p{L}*|гостин\\p{L}*|коридор\\p{L}*|прихож\\p{L}*|угол|угл\\p{L}*',
+  'pared(es)?|cuartos?|cocinas?|banos?|garajes?|recamaras?|dormitorios?|salas?|comedor|pasillos?|esquinas?',
+].join('|')})$`, 'u');
+/** What is wrong with it, and the small words between: "hole in the plaster", "the plaster is cracked and falls off" name no other thing. */
+const HURT = new RegExp(`^(${[
+  'crack\\w*|holes?|patch\\w*|damag\\w*|chip\\w*|peel\\w*|crumbl\\w*|bubbl\\w*|bulg\\w*|fall\\w*|fell|coming|loose|stain(s|ed)?|pieces?|off|down|out|has|are|was|got|there|after',
+  'трещин\\p{L}*|(по)?треск\\p{L}*|треснул\\p{L}*|дыр\\p{L}*|задел\\p{L}*|залат\\p{L}*|замаз\\p{L}*|отва\\p{L}*|отпа\\p{L}*|осып\\p{L}*|сып\\p{L}*|облуп\\p{L}*|вздул\\p{L}*|повреж\\p{L}*|пят(е)?н\\p{L}*|кус(ок|к\\p{L}*)|есть|после',
+  'grietas?|agriet\\w*|rajad\\w*|cuartead\\w*|hoyos?|huecos?|agujeros?|parch\\w*|resan\\w*|tapar|danad\\w*|manchas?|caen?|caid\\w*|cayendo|despeg\\w*|descarapel\\w*|descascar\\w*|suelt[oa]s?|rot[oa]s?|pedazos?|esta|estan|hay',
+].join('|')})$`, 'u');
 /** The words name this trade and nothing else ("plaster repair" for a plasterer): none of them can have meant another thing ("floor lamp" does, for a
  *  flooring pro). */
 export function justTrade(typed: string, trade: string | null): boolean {
-  const own = words(trade ?? '').filter((w) => !ANY.test(w)), tell = words(typed).filter((w) => !ANY.test(w) && !PLACE.test(w));
+  const own = words(trade ?? '').filter((w) => !ANY.test(w)), tell = words(typed.replace(/\bwater(?=[\s-]+(damag|stain))/gi, '')).filter((w) => !ANY.test(w) && !PLACE.test(w) && (!HURT.test(w) || among(w, own))); // (unless the damage is the trade: "Crack repair")
   return tell.length > 0 && tell.every((w) => among(w, own));
 }
 /** Whether a job of the site's list is one the pro does by their own words: an own job of the same name ("Gutter cleaning"), or

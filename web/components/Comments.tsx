@@ -7,6 +7,7 @@ import Ago from './Ago';
 import CommentForm from './CommentForm';
 import ConfirmStep from './ConfirmStep';
 import ReportLink from './ReportLink';
+import { textLang } from '@/lib/text-lang';
 
 /** All the comments of a post, on its own page. */
 export default function Comments({ postId, items, meId, admin, isPostOwner, tr, lang, path }: {
@@ -17,7 +18,7 @@ export default function Comments({ postId, items, meId, admin, isPostOwner, tr, 
       <h2 className="h3">{items.length ? nForm(items.length, lang, FORMS.comments) : tr('No comments yet')}</h2>
       {items.map((c) => (
         <div key={c.id} id={`c-${c.id}`} className="cmt">
-          <span>{c.slug ? <Link href={`/${c.slug}`}><b>{c.name}</b></Link> : <b>{shownName(c.name, tr)}</b>} {c.slug && <span className="badge cu" style={{ fontSize: 10, padding: '0 6px' }}>{tr('Pro')}</span>} <span style={{ whiteSpace: 'pre-wrap' }}>{c.body}</span></span>
+          <span>{c.slug ? <Link href={`/${c.slug}`}><b>{c.name}</b></Link> : <b>{shownName(c.name, tr)}</b>} {c.slug && <span className="badge cu" style={{ fontSize: 10, padding: '0 6px' }}>{tr('Pro')}</span>} <span lang={textLang(c.body)} style={{ whiteSpace: 'pre-wrap' }}>{c.body}</span></span>
           <span className="mu2 xs"><Ago at={c.createdAt} lang={lang} />
             {(c.userId === meId || isPostOwner) && <> · <ConfirmStep act={deleteComment} fields={{ id: String(c.id), path }} label={tr('Delete')} ask={tr('Delete this comment?')} yes={tr('Yes, delete')} className="linkbtn" /></>}
             {c.userId !== meId && <> · <ReportLink what="comment" id={c.id} tr={tr} admin={admin} /></>}

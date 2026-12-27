@@ -1,6 +1,6 @@
 // Pacific times on the days the clocks change, and counts with the right word form.
 // Run from web/:  node --experimental-strip-types tests/unit/time-and-counts.test.mts
-import { amPm, atPacific, clockText, momentClock, momentText, pacificParts, sentAt, stampWords, visitStarts } from '../../lib/time.ts';
+import { amPm, atPacific, clockText, inlineSlot, momentClock, momentText, pacificParts, prefLabel, sentAt, shortDay, slotLabel, stampWords, todayWords, visitStarts } from '../../lib/time.ts';
 import { FORMS, nForm, tFrom } from '../../lib/i18n-base.ts';
 
 let bad = 0;
@@ -56,10 +56,35 @@ const es = tFrom({ 'at {t}': 'a las {t}', 'At {t}': 'Las {t}: llega', 'from {a} 
 eq(es('at {t}', { t: '1:00\u00a0PM' }), 'a la 1:00\u00a0PM', 'one'); eq(es('at {t}', { t: '11:00\u00a0AM' }), 'a las 11:00\u00a0AM', 'eleven');
 eq(es('At {t}', { t: '1:30\u00a0PM' }), 'La 1:30\u00a0PM: llega', 'one, first word'); eq(es('from {a} to {b}', { a: '11:00\u00a0AM', b: '1:00\u00a0PM' }), 'de las 11:00\u00a0AM a la 1:00\u00a0PM', 'from eleven to one');
 // A day after such a time has its own word; a time without an article (a list, a stamp) stays as it is.
-for (const [day, want] of [['hoy', 'de hoy'], ['mañana', 'de mañana'], ['lun 28/12', 'del lun 28/12'], ['sáb 2/1', 'del sáb 2/1'], ['mié 30/12', 'del mié 30/12']] as const) {
+for (const [day, want] of [['hoy', 'de hoy'], ['mañana', 'de mañana'], ['lun 28/12', 'del lun 28/12'], ['sáb 2/1', 'del sáb 2/1'], ['mié 30/12', 'del mié 30/12'], ['mar 30/12/2025', 'del mar 30/12/2025']] as const) {
   eq(es('at {t}', { t: `5:00\u00a0PM ${day}` }), `a las 5:00\u00a0PM ${want}`, day); eq(es('at {t}', { t: `1:00\u00a0PM ${day}` }), `a la 1:00\u00a0PM ${want}`, `one o'clock, ${day}`);
 }
 eq(es('visit {t}', { t: '5:00\u00a0PM hoy' }), 'visit 5:00\u00a0PM hoy', 'no article, no word');
+
+// A day without its year is read as the nearest such day, so a day of another year says it (not in the two weeks around New
+// Year), and so does one more than half a year away: "Fri 1/9" read on December 27 would be the coming January.
+const Real = Date;
+const on = (now: string, f: () => void) => {
+  const ms = Real.parse(now);
+  globalThis.Date = class extends Real { constructor(...a: unknown[]) { if (a.length) super(...(a as [number])); else super(ms); } static now() { return ms; } } as DateConstructor;
+  try { f(); } finally { globalThis.Date = Real; }
+};
+const T = (lang: string, d: Record<string, string> = {}) => Object.assign((s: string) => d[s] ?? s, { lang });
+const day = (iso: string, lang = 'en', d = {}) => slotLabel(iso, T(lang, d))[0];
+on('2026-12-27T18:00:00Z', () => {
+  eq(day('2025-12-30T14:00:00Z'), 'Tue 12/30/2025', 'a year ago'); eq(day('2025-12-30T14:00:00Z', 'es', { Tue: 'Mar' }), 'Mar 30/12/2025', 'a year ago, es'); eq(day('2025-12-30T14:00:00Z', 'ru', { Tue: 'Вт' }), 'Вт 30.12.2025', 'a year ago, ru');
+  eq(day('2026-01-09T14:00:00Z'), 'Fri 1/9/2026', 'last January beside the coming one'); eq(day('2027-01-08T16:00:00Z'), 'Fri 1/8', 'the coming January'); eq(day('2027-01-10T20:00:00Z'), 'Sun 1/10', 'two weeks ahead'); eq(day('2027-01-11T20:00:00Z'), 'Mon 1/11/2027', 'two weeks and a day');
+  eq(day('2026-12-28T20:00:00Z'), 'Tomorrow', 'tomorrow'); eq(day('2026-10-03T20:00:00Z'), 'Sat 10/3', 'this autumn'); eq(day('2026-06-20T20:00:00Z'), 'Sat 6/20/2026', 'more than half a year ago');
+  eq(inlineSlot('2025-12-30T14:00:00Z', T('es', { Tue: 'Mar' })), '6:00\u00a0AM mar 30/12/2025', 'in a sentence');
+  eq(prefLabel('week', '2025-12-30T14:00:00Z', T('en')), 'Tue 12/30/2025 – Mon 1/5/2026', 'a week asked for a year ago');
+  eq(sentAt('2025-12-30T14:00:00Z'), 'Dec 30, 2025, 6:00\u00a0AM', 'under a message'); eq(sentAt('2026-12-20T14:00:00Z'), 'Dec 20, 6:00\u00a0AM', 'a message of this week'); eq(sentAt('2025-12-30T14:00:00Z', 'ru'), '30 дек. 2025 г., 6:00', 'under a message, ru');
+  eq(stampWords(new Date('2025-12-30T14:00:00Z')), 'Tue, Dec 30, 2025, 6:00\u00a0AM', 'with the weekday'); eq(stampWords(new Date(Date.UTC(2025, 11, 30, 6)), 'en', 'UTC'), 'Tue, Dec 30, 2025, 6:00\u00a0AM', 'a wall clock of the database'); eq(stampWords(new Date('2026-12-31T16:00:00Z')), 'Thu, Dec 31, 8:00\u00a0AM', 'this Thursday');
+  eq(shortDay('2025-12-30'), 'Tue, Dec 30, 2025', 'a day'); eq(shortDay('2025-12-30', 'ru'), 'вт, 30 дек. 2025', 'a day, ru'); eq(shortDay('2026-12-30', 'ru'), 'ср, 30 дек.', 'a near day, ru'); eq(shortDay('2025-12-30', 'en', 'long'), 'Tuesday, Dec 30, 2025', 'a day of the board');
+  eq(todayWords('en', new Date('2026-01-09T18:00:00Z')), 'Friday, January 9, 2026', 'an invite of last January'); eq(todayWords('ru', new Date('2026-01-09T18:00:00Z')), 'пятница, 9 января 2026', 'an invite, ru'); eq(todayWords('en', new Date('2026-12-28T18:00:00Z')), 'Monday, December 28', 'an invite for tomorrow');
+});
+// The first days of January: what was a fortnight ago needs no year. The year is the Bay Area's, not the server's.
+on('2027-01-08T18:00:00Z', () => { eq(day('2026-12-26T20:00:00Z'), 'Sat 12/26', 'two weeks back'); eq(day('2026-12-20T20:00:00Z'), 'Sun 12/20/2026', 'before that'); });
+on('2027-01-01T02:00:00Z', () => { eq(day('2026-12-01T20:00:00Z'), 'Tue 12/1', 'New Year’s Eve, evening: still this year'); eq(day('2027-01-01T20:00:00Z'), 'Tomorrow', 'New Year’s Day'); });
 
 console.log(bad ? `${bad} failed` : 'all right');
 process.exit(bad ? 1 : 0);

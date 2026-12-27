@@ -17,6 +17,7 @@ import { sendMessage } from '../actions';
 import { sentAt } from '@/lib/time';
 import QuoteCard, { type QuoteView } from '@/components/QuoteCard';
 import { unsent } from '@/lib/drafts';
+import Spoken from '@/components/Spoken';
 
 // Links to NovaFides pages (a pro sent by a friend) open here; any other text stays plain.
 const SITE_LINK = /(https:\/\/(?:www\.)?novafides\.pro(?:\/[^\s]*)?)(?=\s|$)/g;
@@ -24,6 +25,7 @@ function Linked({ text }: { text: string }) {
   const parts = text.split(SITE_LINK);
   return <>{parts.map((x, i) => i % 2 ? <a key={i} href={x.replace(/^https:\/\/(www\.)?novafides\.pro/, '') || '/'} className="chat-link">{x.replace(/^https:\/\//, '')}</a> : x)}</>;
 }
+const linked = (text: string) => <Linked text={text} />;
 const CONTACT = /(\d{3}[\s.)-]*\d{3}[\s.-]*\d{4})|([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})|(https?:\/\/|www\.)/i;
 // The database does not count NovaFides links as contact details (0061), so the safety note leaves them out too.
 const OWN_LINK = /https:\/\/(www\.)?novafides\.pro(\/\S*)?(?=\s|$)/gi;
@@ -227,7 +229,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
           <div key={m.id} style={{ alignSelf: m.ours ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
             <div className={m.ours ? 'card bub-mine' : 'card'} style={{ padding: m.photo ? 6 : '10px 14px', borderRadius: 16, whiteSpace: 'pre-wrap' }}>
               {m.photo && <a href={m.photo} target="_blank" rel="noreferrer"><img src={m.photo} alt={t('Photo')} style={{ display: 'block', maxWidth: '100%', width: 260, borderRadius: 12 }} /></a>}
-              {m.body && <div style={{ padding: m.photo ? '8px 8px 4px' : 0 }}><Linked text={m.body} /></div>}
+              {m.body && <div style={{ padding: m.photo ? '8px 8px 4px' : 0 }}><Spoken text={m.body} line={linked} /></div>}
               {m.call && <a className="btn sm wrapbtn" href={`tel:${m.call.tel}`} style={{ marginTop: 8 }}>📞 {t('Call {phone}', { phone: m.call.text })}</a>}
             </div>
             {m.scam && !m.ours && <div className="note scam-tip xs" role="note">⚠️ {t(SCAM_TIP)} <a href="?report=scam#report">{t('Report this message')}</a></div>}

@@ -36,7 +36,7 @@ export default async function Companies() {
           <Link key={c.id} href={`/company/${c.slug}`} className="card trade" style={{ ['--acc' as string]: c.accent }}>
             {c.logoUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={c.logoUrl} alt="" width={52} height={52} loading="lazy" style={{ borderRadius: 14, objectFit: 'cover' }} />
               : <span className="cmono" style={{ width: 52, height: 52, fontSize: 20, borderRadius: 14 }}>{c.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>}
-            <h3>{c.name}</h3>
+            <h2>{c.name}</h2>
             <span className="mu sm">{[tr(TRADES[c.trade].name), c.city, c.since ? tr('since {y}', { y: c.since }) : ''].filter(Boolean).join(' · ')}</span>
             {/* The license line on every card (plain text: the card is one link); the team's rating from 3 reviews. */}
             <LicenseTag license={c.license} state={c.licenseState ?? (c.license ? 'verified' : 'none')} tr={tr} plain className="lic-tag xs" />

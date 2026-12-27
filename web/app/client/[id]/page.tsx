@@ -20,6 +20,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { deleteProject, sendToAnother } from '@/app/projects/actions';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('Client', { robots: { index: false } }); // a person, not a page to be found
 export const dynamic = 'force-dynamic';
@@ -76,7 +77,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         {projects.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} meId={me?.id ?? null} admin={me?.role === 'admin'}>{mine && <Gone id={p.id} />}</ProjectCard>)}
         {!projects.length && <div className="card empty">{tr('No public projects yet.')} {mine ? !c.is_pro && tr('Show finished work in your home and tag the pro.') : <Link href="/feed">{tr('Work & tips')} →</Link>}</div>}
       </div><More k="n" many={n} l={shown} box="records" /></>}
-      {qs && qs.length > 0 && <><h2 className="h3" style={{ marginTop: 24 }}>{tr('Questions')}</h2><div className="list">{qs.map((q) => <Link key={q.id} href={`/questions/${q.id}`} className="card bk" style={{ textDecoration: 'none' }}><span>❓ {q.title}</span><span className="mu xs"><Ago at={q.created_at} lang={lang} /></span></Link>)}</div></>}
+      {qs && qs.length > 0 && <><h2 className="h3" style={{ marginTop: 24 }}>{tr('Questions')}</h2><div className="list">{qs.map((q) => <Link key={q.id} href={`/questions/${q.id}`} className="card bk" style={{ textDecoration: 'none' }}><span lang={textLang(q.title)}>❓ {q.title}</span><span className="mu xs"><Ago at={q.created_at} lang={lang} /></span></Link>)}</div></>}
       <p className="mu xs" style={{ marginTop: 18 }}>{tr('Only the first name, last initial and public activity are shown. Addresses and contacts are never public.')}</p>
       {me && !mine && !block && <div className="pf-block" id="block"><BlockPerson id={id} name={name} blocked={false} back={`/client/${id}`} office={me.companies.some((c) => c.role !== 'technician')} tr={tr} /></div>}
     </div></section>

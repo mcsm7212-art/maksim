@@ -1,11 +1,14 @@
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
+import MoneyToggle from '@/components/MoneyToggle';
 import { redirect } from 'next/navigation';
 import { NoteLine, type Note } from '@/components/NotesBox';
 import { getMe } from '@/lib/auth';
 import { getLang, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { makeT } from '@/lib/i18n-core';
+import { moneyHidden } from '@/lib/money-view';
+import { hiddenText } from '@/lib/notes';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -30,6 +33,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
   if (before) q = q.or(`created_at.lt.${before.at},and(created_at.eq.${before.at},id.lt.${before.id})`);
   const [answer, { count }] = await Promise.all([q, sb.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', me.id).is('read_at', null)]);
   const rows = (read(answer) ?? []) as Note[]; const list = rows.slice(0, PAGE); const unread = count ?? 0;
+  const hide = Boolean(me.pro || me.companies.length) && await moneyHidden(); // (a client has no such button)
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
@@ -38,8 +42,9 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
       <p className="mu sm"><Link className="tap" href="/account/contact#notes">{tr('Choose what we notify you about')}</Link></p>
       {unread > 0 && <div className="chips" style={{ alignItems: 'center', marginBottom: 10 }}><span className="badge cu">{nForm(unread, lang, FORMS.fresh)}</span>
         <ActionForm action={markRead}><button className="btn ghost sm">{tr('Mark all as read')}</button></ActionForm></div>}
+      {hide && list.some((n) => hiddenText(n.body) !== n.body) && <div className="chips" style={{ marginBottom: 10 }}><MoneyToggle hidden tr={tr} /></div>}
       {list.length
-        ? <ul className="note-list card formcard">{list.map((n) => <NoteLine key={n.id} n={n} tr={tr} lang={lang} />)}</ul>
+        ? <ul className="note-list card formcard">{list.map((n) => <NoteLine key={n.id} n={n} hide={hide} tr={tr} lang={lang} />)}</ul>
         : <p className="mu">{tr(before ? 'No older notifications.' : 'No notifications yet.')}</p>}
       <div className="chips" style={{ marginTop: 12 }}>
         {rows.length > PAGE && <Link className="btn ghost sm" href={`/account/notifications?${new URLSearchParams({ before: list[list.length - 1].created_at, bid: String(list[list.length - 1].id) })}`}>{tr('Older notifications')} →</Link>}

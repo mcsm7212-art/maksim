@@ -70,7 +70,7 @@ export default async function Header() {
               { href: '/account/contact', text: t('Who can contact me') },
               { href: '/neighbors', text: t('Neighbors') },
               ...(me.companies.some((c) => c.role !== 'technician') ? [{ href: '/business', text: t('Business') }] : []),
-              ...(me.role === 'admin' ? [{ href: '/admin', text: waits ? `Admin · ${waits}` : 'Admin' }] : []),
+              ...(me.role === 'admin' ? [{ href: '/admin', text: t('Admin') + (waits ? ` · ${waits}` : '') }] : []),
               ...(!me.pro && !me.companies.length ? [{ href: '/join', text: t('For pros & companies') }] : []),
             ]} /> : <SignInLink className="btn sm">{t('Sign in')}</SignInLink>}
             <UiFeel />

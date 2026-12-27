@@ -956,24 +956,22 @@ q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publi
 [ "$(q "select count(*) filter (where publish_at <= now()) || ' ' || count(*) filter (where weight = 1) from public.reviews where client_id = '$CL31'")" = "1 3" ] \
   || fail "could not write the reviews for case 31"
 rm -f "${T:?}"/*.pid
-# The second pro's rating makes one low mark public and holds it open a moment; the third pro's rating goes in meanwhile.
+# The second pro's rating makes one low mark public and holds it open a moment; the third pro's rating waits for it (each takes the client's account first, 0109), so its
+# weighing sees both. (Before 0109 each weighing missed the other mark, and only the upkeep saw the pattern.)
 { me c; as $PB; echo "begin; insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values ('70000000-0000-0000-0000-000000000b42', '$PB', '$CL31', 2, 2, 2); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
 held c
-{ mid c; as $PC; echo "insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values ('70000000-0000-0000-0000-000000000b43', '$PC', '$CL31', 2, 2, 2);"; } | $P >/dev/null 2>"$T/x"
-grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
-grep -q 'ERROR' "$T/x" && fail "the third pro's rating failed: $(cat "$T/x")"
-[ "$(q "select count(*) from pg_stat_activity where pid = $(pid c) and state = 'active' and query like 'select pg_sleep(%'")" = 1 ] \
-  || fail "the third pro's rating went in only after the second's was saved, so this case tested nothing"
+{ me d; mid c; as $PC; echo "insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values ('70000000-0000-0000-0000-000000000b43', '$PC', '$CL31', 2, 2, 2);"; } | $P >/dev/null 2>"$T/x" &
+waited c d "the third pro's rating did not wait for the second's:" "$T/x"
 wait || true
-grep -q 'ERROR' "$T/v" && fail "the second pro's rating failed: $(cat "$T/v")"
-# both low marks are public now, and each weighing missed the other: the pattern is not seen yet (the race happened)
-[ "$(q "select count(*) filter (where publish_at <= now() and public_noted) || ' ' || count(*) filter (where weight = 1) from public.reviews where client_id = '$CL31'")" = "3 3" ] \
-  || fail "the two ratings did not leave the race this case is about: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL31'")"
-# the review upkeep (every 15 minutes) weighs the client again with both low marks in view
+grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/v" "$T/x" && fail "one of the two ratings failed: $(cat "$T/v" "$T/x")"
+all31() { q "select count(*) filter (where publish_at <= now() and public_noted) || ' ' || count(*) filter (where weight = 0 and weight_reason = 'competitor') from public.reviews where client_id = '$CL31'"; }
+[ "$(all31)" = "3 3" ] || fail "the two low marks were not weighed together: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL31'")"
+# A weighing that missed a mark all the same: the review upkeep (every 15 minutes) weighs the client again with everything in view
+q "set session_replication_role = replica; update public.reviews set weight = 1, weight_reason = null where client_id = '$CL31';" >/dev/null
 q "select public.review_upkeep();" >/dev/null
-[ "$(q "select count(*) from public.reviews where client_id = '$CL31' and weight = 0 and weight_reason = 'competitor'")" = 3 ] \
-  || fail "the review upkeep did not weigh the client again: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL31'")"
-echo "ok  two of a client's low marks that went public at the same moment: the review upkeep weighs the client again (0077)"
+[ "$(all31)" = "3 3" ] || fail "the review upkeep did not weigh the client again: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL31'")"
+echo "ok  two of a client's low marks that go public at the same moment: the second waits and the pattern is seen; a weighing that missed one is made good by the upkeep (0077, 0109)"
 
 # 32) the review upkeep runs while someone holds one of a client's reviews
 # Three pros of these cases only; three other clients rate each of them 5 stars, a fourth one rates the second pro too.
@@ -2020,3 +2018,234 @@ grep -q 'ERROR' "$T/w" && fail "the bill failed: $(cat "$T/w")"
 grep -q 'account: unpaid bills' "$T/x" || fail "an account was closed over a bill that had just been sent: $(cat "$T/x")"
 q "set session_replication_role = replica; delete from public.invoices where booking_id in ('$BX68', '$BY68'); delete from public.notifications where user_id in ('$OWNER', '$Y68'); delete from public.bookings where id in ('$BX68', '$BY68');" >/dev/null
 echo "ok  a bill sent at the moment its client closes the account: the closing waits and is refused, or the bill waits and the office reads that nothing went out (0109)"
+
+# 69) a pro rates a client at the moment the client closes the account in another tab. The closing had taken away the marks that were there, and the new one stood about
+# "Former client" for good (0109). The closing first: the rating waits and is refused; the rating first: the closing waits and takes it away with the others
+X69=00000000-0000-0000-0000-000000000c69; Y69=00000000-0000-0000-0000-000000000d69; BX69=50000000-0000-0000-0000-000000000c69; BY69=50000000-0000-0000-0000-000000000d69
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$X69', 'x69@t.co', '{\"full_name\":\"Xia Rated\"}'), ('$Y69', 'y69@t.co', '{\"full_name\":\"Yul Rated\"}') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; update public.pros set status = 'verified' where id = '$MIKE'; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, started_at, done_at, client_confirmed_at, hours, address) values
+ ('$BX69', '$X69', '$MIKE', 'faucet-replacement', 'done', 'client', now() - interval '2 days', now() - interval '2 days', now() - interval '47 hours', now() - interval '46 hours', 2, '69 Race St, San Mateo, CA 94401'),
+ ('$BY69', '$Y69', '$MIKE', 'faucet-replacement', 'done', 'client', now() - interval '2 days', now() - interval '2 days', now() - interval '47 hours', now() - interval '46 hours', 2, '69 Race St, San Mateo, CA 94401') on conflict do nothing;" >/dev/null
+rate69() { echo "insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values ('$1', auth.uid(), '$2', 2, 2, 2);"; }
+rm -f "${T:?}"/*.pid
+{ me a; as "$X69"; echo "begin; select public.delete_my_account(); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; rate69 "$BX69" "$X69"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the rating did not wait for the account that is being closed:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the closing failed: $(cat "$T/w")"
+grep -q 'account closed: this client closed the account' "$T/x" || fail "an account that is closed was rated: $(cat "$T/x")"
+rm -f "${T:?}"/*.pid
+{ me a; as "$MIKE"; echo "begin; $(rate69 "$BY69" "$Y69") select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$Y69"; echo "select public.delete_my_account();"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the closing did not wait for the rating:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the rating or the closing failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select count(*) from public.client_ratings where client_id in ('$X69', '$Y69')")" = 0 ] || fail "a mark about a closed account stayed"
+q "set session_replication_role = replica; delete from public.bookings where id in ('$BX69', '$BY69');" >/dev/null
+echo "ok  a rating of a client at the moment they close the account: it waits and is refused, or it goes with the account (0109)"
+
+# 70) a pro deletes a photo of a job at the moment its client agrees to show it, or reports a problem of the job. The page had asked about both when it was drawn, and nobody asked
+# again (0109). The client first: the deletion waits and is refused; the deletion first: the client's yes waits and is told that the photos changed
+X70=00000000-0000-0000-0000-000000000c70; BX70=50000000-0000-0000-0000-000000000c70; BY70=50000000-0000-0000-0000-000000000d70; BZ70=50000000-0000-0000-0000-000000000e70
+PX70=60000000-0000-0000-0000-000000000c70; PY70=60000000-0000-0000-0000-000000000d70; PZ70=60000000-0000-0000-0000-000000000e70
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$X70', 'x70@t.co', '{\"full_name\":\"Xara Home\"}') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; update public.pros set status = 'verified' where id = '$MIKE'; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, started_at, done_at, hours, address, photos_asked_at) values
+ ('$BX70', '$X70', '$MIKE', 'faucet-replacement', 'done', 'client', now() - interval '2 days', now() - interval '2 days', now() - interval '47 hours', 2, '70 Race St, San Mateo, CA 94401', now() - interval '1 hour'),
+ ('$BY70', '$X70', '$MIKE', 'faucet-replacement', 'done', 'client', now() - interval '3 days', now() - interval '3 days', now() - interval '71 hours', 2, '70 Race St, San Mateo, CA 94401', now() - interval '1 hour'),
+ ('$BZ70', '$X70', '$MIKE', 'faucet-replacement', 'done', 'client', now() - interval '4 days', now() - interval '4 days', now() - interval '95 hours', 2, '70 Race St, San Mateo, CA 94401', now() - interval '1 hour') on conflict do nothing;
+ insert into public.pro_photos (id, pro_id, booking_id, url, kind, public) values ('$PX70', '$MIKE', '$BX70', '/x70.jpg', 'after', false), ('$PY70', '$MIKE', '$BY70', '/y70.jpg', 'after', false), ('$PZ70', '$MIKE', '$BZ70', '/z70.jpg', 'after', false) on conflict do nothing;" >/dev/null
+pic70() { q "select count(*) || ',' || coalesce(bool_or(agreed)::text, '-') from public.pro_photos where id = '$1'"; }
+rm -f "${T:?}"/*.pid
+{ me a; as "$X70"; echo "begin; select public.answer_job_photos('$BX70', true, array['$PX70'::uuid]); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; echo "select public.delete_job_photo('$PX70');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the deletion did not wait for the client's yes:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the client's yes failed: $(cat "$T/w")"
+grep -q 'photo stays: the client agreed to show it' "$T/x" || fail "a photo the client had just agreed to show was deleted: $(cat "$T/x" "$T/y")"
+[ "$(pic70 "$PX70")" = '1,true' ] || fail "the photo the client agreed to is not there: $(pic70 "$PX70")"
+rm -f "${T:?}"/*.pid
+{ me a; as "$X70"; echo "begin; insert into public.problems (booking_id, reporter_id, kind, body) values ('$BY70', auth.uid(), 'quality', 'The new faucet drips'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; echo "select public.delete_job_photo('$PY70');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the deletion did not wait for the client's report:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the client's report failed: $(cat "$T/w")"
+grep -q 'photo stays: a problem of the job is open' "$T/x" || fail "a photo of a job with a new problem was deleted: $(cat "$T/x" "$T/y")"
+[ "$(pic70 "$PY70")" = '1,false' ] || fail "the photo of the job with a problem is not there: $(pic70 "$PY70")"
+rm -f "${T:?}"/*.pid
+{ me a; as "$MIKE"; echo "begin; select public.delete_job_photo('$PZ70'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$X70"; echo "select public.answer_job_photos('$BZ70', true, array['$PZ70'::uuid]);"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the client's yes did not wait for the deletion:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the deletion failed: $(cat "$T/w")"
+grep -q 'photos: ' "$T/x" || fail "a yes to a photo that was gone was taken: $(cat "$T/x" "$T/y")"
+[ "$(pic70 "$PZ70"),$(q "select (photos_asked_at is null)::text || ',' || coalesce(photos_ok::text, 'none') from public.bookings where id = '$BZ70'")" = '0,-,true,none' ] || fail "the question about a deleted photo stands: $(pic70 "$PZ70")"
+q "set session_replication_role = replica; delete from public.problems where booking_id = '$BY70'; delete from public.pro_photos where id in ('$PX70', '$PY70', '$PZ70'); delete from public.job_photo_files where booking_id in ('$BX70', '$BY70', '$BZ70'); delete from public.bookings where id in ('$BX70', '$BY70', '$BZ70');" >/dev/null
+echo "ok  a job photo deleted at the moment the client agrees to show it or reports a problem: it waits and stays, or the client's yes waits and is told (0109)"
+
+# 71) a pro puts a job on their list at the moment a visit of that very kind is being finished: the visit was counted by neither of the two (0109). Now one waits for the other, and
+# the number on the list is that of the finished visits, whichever came first
+X71=00000000-0000-0000-0000-000000000c71; BX71=50000000-0000-0000-0000-000000000c71; BY71=50000000-0000-0000-0000-000000000d71
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$X71', 'x71@t.co', '{\"full_name\":\"Xena Home\"}') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; update public.pros set status = 'verified' where id = '$MIKE'; delete from public.pro_services where pro_id = '$MIKE' and service_id in ('toilet-reseal-wax-ring', 'running-toilet-repair'); insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, started_at, hours, address) values
+ ('$BX71', '$X71', '$MIKE', 'toilet-reseal-wax-ring', 'in_progress', 'client', now() - interval '2 hours', now() - interval '2 hours', 2, '71 Race St, San Mateo, CA 94401'),
+ ('$BY71', '$X71', '$MIKE', 'running-toilet-repair', 'in_progress', 'client', now() - interval '6 hours', now() - interval '6 hours', 2, '71 Race St, San Mateo, CA 94401') on conflict do nothing;" >/dev/null
+count71() { q "select coalesce((select jobs_count from public.pro_services where pro_id = '$MIKE' and service_id = '$1'), -1) || ',' || (select count(*) from public.bookings where pro_id = '$MIKE' and service_id = '$1' and status = 'done')"; }
+rm -f "${T:?}"/*.pid
+{ me a; as "$MIKE"; echo "begin; select public.set_booking_status('$BX71', 'done'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; echo "insert into public.pro_services (pro_id, service_id) values (auth.uid(), 'toilet-reseal-wax-ring');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the new job on the list did not wait for the visit that was being finished:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the end of the visit or the new job failed: $(cat "$T/w" "$T/x")"
+C71=$(count71 toilet-reseal-wax-ring); [ "${C71%,*}" = "${C71#*,}" ] && [ "${C71%,*}" -ge 1 ] || fail "a visit finished beside the new job on the list is not counted (on the list, finished): $C71"
+rm -f "${T:?}"/*.pid
+{ me a; as "$MIKE"; echo "begin; insert into public.pro_services (pro_id, service_id) values (auth.uid(), 'running-toilet-repair'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; echo "select public.set_booking_status('$BY71', 'done');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the end of the visit did not wait for the new job on the list:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the new job or the end of the visit failed: $(cat "$T/w" "$T/x")"
+C71=$(count71 running-toilet-repair); [ "${C71%,*}" = "${C71#*,}" ] && [ "${C71%,*}" -ge 1 ] || fail "a visit finished right after its job was put on the list is not counted (on the list, finished): $C71"
+q "set session_replication_role = replica; delete from public.pro_services where pro_id = '$MIKE' and service_id in ('toilet-reseal-wax-ring', 'running-toilet-repair'); delete from public.booking_events where booking_id in ('$BX71', '$BY71'); delete from public.bookings where id in ('$BX71', '$BY71');" >/dev/null
+echo "ok  a job put on the list at the moment a visit of its kind is finished: counted once, whichever came first (0109)"
+
+# 72) the office asks a client about another technician at the very moment one of the two blocks the other: the question was seen by neither, and stood beside the block, where a yes is
+# refused (0109). The question first: the block waits, finds it and ends it; the block first: the office waits and is refused
+UQ=00000000-0000-0000-0000-000000000c72; BX72=50000000-0000-0000-0000-000000000c72; BY72=50000000-0000-0000-0000-000000000d72
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UQ', 'x72@t.co', '{\"full_name\":\"Xoe Home\"}') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; delete from public.user_blocks where user_id = '$UQ' or blocked_id = '$UQ'; insert into public.company_members (company_id, profile_id, role) values ('$CO', '$TECH', 'technician'), ('$CO', '$TECH2', 'technician'), ('$CO', '$OWNER', 'owner') on conflict do nothing;
+ update public.pros set company_id = '$CO', status = 'verified' where id in ('$TECH', '$TECH2'); update public.companies set status = 'verified' where id = '$CO';
+ insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, hours, address) values
+ ('$BX72', '$UQ', '$TECH', '$CO', 'faucet-replacement', 'confirmed', 'client', $(at 11 10), 2, '72 Race St, San Mateo, CA 94401'), ('$BY72', '$UQ', '$TECH', '$CO', 'faucet-replacement', 'confirmed', 'client', $(at 12 10), 2, '72 Race St, San Mateo, CA 94401') on conflict do nothing;" >/dev/null
+ask72() { echo "select public.office_assign('$1', '$TECH2', null, (select starts_at from public.bookings where id = '$1'), '$TECH');"; }
+state72() { q "select coalesce(b.swap_proposed_pro::text, 'nobody') || ',' || (select count(*) from public.booking_events e where e.booking_id = b.id and e.type = 'swap_off') || ',' || (select count(*) from public.notifications n where n.user_id = b.client_id and n.link = '/orders/' || b.id and n.body like '%no longer asks to change your technician.%') from public.bookings b where b.id = '$1'"; }
+rm -f "${T:?}"/*.pid
+{ me a; as "$OWNER"; echo "begin; $(ask72 "$BX72") select pg_sleep(3); commit;"; } | $P >"$T/v" 2>"$T/w" &
+held a
+{ me b; mid a; as "$UQ"; echo "insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), '$TECH2');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the block did not wait for the question of the office:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the question or the block failed: $(cat "$T/w" "$T/x")"
+[ "$(state72 "$BX72")" = 'nobody,1,1' ] || fail "a question about a technician stands beside a block of the same moment (asked about, ended, client told): $(state72 "$BX72")"
+q "delete from public.user_blocks where user_id = '$UQ';" >/dev/null
+rm -f "${T:?}"/*.pid
+{ me a; as "$TECH2"; echo "begin; insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), '$UQ'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$OWNER"; ask72 "$BY72"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the question of the office did not wait for the block:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the block failed: $(cat "$T/w")"
+grep -q 'technician barred: ' "$T/x" && [ "$(state72 "$BY72")" = 'nobody,0,0' ] || fail "the office asked about a technician who was blocking the client: $(cat "$T/x") $(state72 "$BY72")"
+q "set session_replication_role = replica; delete from public.user_blocks where user_id in ('$UQ', '$TECH2') and blocked_id in ('$UQ', '$TECH2'); delete from public.booking_events where booking_id in ('$BX72', '$BY72'); delete from public.bookings where id in ('$BX72', '$BY72');" >/dev/null
+echo "ok  the office asks about a technician at the moment of a block between them and the client: the question goes, or is not asked (0109)"
+
+# 73) the office takes a technician off the team at the moment they finish the visit they are on, with a question about its photos open: each of the two saw the other as it was before, and
+# the client's unread note led to an order that asks nothing (0109). Now one waits for the other, and the question goes either way
+UF=00000000-0000-0000-0000-000000000c73; BX73=50000000-0000-0000-0000-000000000c73; BY73=50000000-0000-0000-0000-000000000d73
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UF', 'x73@t.co', '{\"full_name\":\"Xiu Home\"}') on conflict do nothing;" >/dev/null
+job73() { onteam; q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, started_at, hours, address, photos_asked_at) values
+ ('$1', '$UF', '$TECH', '$CO', 'faucet-replacement', 'in_progress', 'client', now() - interval '2 hours', now() - interval '2 hours', 2, '73 Race St, San Mateo, CA 94401', now() - interval '10 minutes') on conflict do nothing;
+ insert into public.notifications (user_id, body, link) values ('$UF', 'Race Tech asks to show the photos of your job on their page. You decide.', '/orders/$1#photos');" >/dev/null; }
+left73() { q "select b.status || ',' || (select count(*) from public.notifications n where n.user_id = b.client_id and n.read_at is null and n.link = '/orders/' || b.id || '#photos') || ',' || (select count(*) from public.company_members m where m.company_id = b.company_id and m.profile_id = b.pro_id) || case when b.photos_asked_at is null then '' else ',asked' end from public.bookings b where b.id = '$1'"; }
+job73 "$BX73"; rm -f "${T:?}"/*.pid
+{ me a; as "$OWNER"; echo "begin; select public.company_remove_member('$CO', '$TECH'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$TECH"; echo "select public.set_booking_status('$BX73', 'done');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the end of the visit did not wait for the removal from the team:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the removal or the end of the visit failed: $(cat "$T/w" "$T/x")"
+[ "$(left73 "$BX73")" = 'done,0,0' ] || fail "the question about photos stands after a removal beside the end of the visit (status, notes, on the team): $(left73 "$BX73")"
+job73 "$BY73"; rm -f "${T:?}"/*.pid
+{ me a; as "$TECH"; echo "begin; select public.set_booking_status('$BY73', 'done'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$OWNER"; echo "select public.company_remove_member('$CO', '$TECH');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the removal from the team did not wait for the end of the visit:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the end of the visit or the removal failed: $(cat "$T/w" "$T/x")"
+[ "$(left73 "$BY73")" = 'done,0,0' ] || fail "the question about photos stands after the end of a visit beside a removal (status, notes, on the team): $(left73 "$BY73")"
+q "set session_replication_role = replica; delete from public.notifications where user_id = '$UF'; delete from public.booking_events where booking_id in ('$BX73', '$BY73'); delete from public.bookings where id in ('$BX73', '$BY73');" >/dev/null; onteam
+echo "ok  a technician taken off the team at the moment they finish their visit: their question about its photos goes, whichever came first (0109)"
+
+# 74) a row of a pro's list is changed into another job (past the pages) at the moment a visit of the old job is being finished: the end of the visit held the count and waited for the row,
+# the change held the row and waited for the count (0109). Now the change is refused at once, and the visit is finished
+q "set session_replication_role = replica; delete from public.pro_services where pro_id = '$MIKE' and service_id in ('toilet-reseal-wax-ring', 'running-toilet-repair'); insert into public.pro_services (pro_id, service_id) values ('$MIKE', 'toilet-reseal-wax-ring');" >/dev/null
+rm -f "${T:?}"/*.pid
+{ me a; echo "begin; select pg_advisory_xact_lock(hashtextextended('nf_jobs:' || '$MIKE', 0)); select pg_sleep(2); update public.pro_services set price = 74 where pro_id = '$MIKE' and service_id = 'toilet-reseal-wax-ring'; commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; echo "update public.pro_services set service_id = 'running-toilet-repair' where pro_id = auth.uid() and service_id = 'toilet-reseal-wax-ring';"; } | $P >"$T/y" 2>"$T/x" &
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'deadlock' "$T/w" "$T/x" && fail "the end of a visit and a change of the list stopped one another: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the end of the visit failed: $(cat "$T/w")"
+grep -q 'busy: ' "$T/x" || fail "the change of the list did not say that it is busy: $(cat "$T/x" "$T/y")"
+[ "$(q "select string_agg(service_id || ' ' || price::int, ',') from public.pro_services where pro_id = '$MIKE' and service_id in ('toilet-reseal-wax-ring', 'running-toilet-repair')")" = 'toilet-reseal-wax-ring 74' ] || fail "the pro's list is not as the finished visit left it"
+q "set session_replication_role = replica; delete from public.pro_services where pro_id = '$MIKE' and service_id in ('toilet-reseal-wax-ring', 'running-toilet-repair');" >/dev/null
+echo "ok  a row of a pro's list changed into another job while a visit of the old one is finished: refused at once, nobody stops the other (0109)"
+
+# 75) a technician asks the client about the photos of a finished job at the moment the office takes them off the team: the removal did not see the new question, and the client had one that
+# no yes could answer (0109). The question first: the removal waits and ends it; the removal first: the technician waits and is refused
+UG=00000000-0000-0000-0000-000000000c75; BX75=50000000-0000-0000-0000-000000000c75; BY75=50000000-0000-0000-0000-000000000d75; PX75=60000000-0000-0000-0000-000000000c75; PY75=60000000-0000-0000-0000-000000000d75
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UG', 'x75@t.co', '{\"full_name\":\"Xio Home\"}') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, started_at, done_at, client_confirmed_at, hours, address) values
+ ('$BX75', '$UG', '$TECH', '$CO', 'faucet-replacement', 'done', 'client', now() - interval '3 days', now() - interval '3 days', now() - interval '70 hours', now() - interval '69 hours', 2, '75 Race St, San Mateo, CA 94401'),
+ ('$BY75', '$UG', '$TECH', '$CO', 'faucet-replacement', 'done', 'client', now() - interval '4 days', now() - interval '4 days', now() - interval '94 hours', now() - interval '93 hours', 2, '75 Race St, San Mateo, CA 94401') on conflict do nothing;
+ insert into public.pro_photos (id, pro_id, booking_id, url, kind, public) values ('$PX75', '$TECH', '$BX75', '/x75.jpg', 'after', false), ('$PY75', '$TECH', '$BY75', '/y75.jpg', 'after', false) on conflict do nothing;" >/dev/null
+asked75() { q "select (b.photos_asked_at is not null)::text || ',' || (select count(*) from public.notifications n where n.user_id = b.client_id and n.read_at is null and n.link = '/orders/' || b.id || '#photos') || ',' || (select count(*) from public.company_members m where m.company_id = b.company_id and m.profile_id = b.pro_id) from public.bookings b where b.id = '$1'"; }
+onteam; rm -f "${T:?}"/*.pid
+{ me a; as "$TECH"; echo "begin; select public.ask_job_photos('$BX75'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$OWNER"; echo "select public.company_remove_member('$CO', '$TECH');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the removal from the team did not wait for the question about the photos:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the question or the removal failed: $(cat "$T/w" "$T/x")"
+[ "$(asked75 "$BX75")" = 'false,0,0' ] || fail "a question that nobody may answer with yes stands after the removal (asked, notes, on the team): $(asked75 "$BX75")"
+onteam; rm -f "${T:?}"/*.pid
+{ me a; as "$OWNER"; echo "begin; select public.company_remove_member('$CO', '$TECH'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$TECH"; echo "select public.ask_job_photos('$BY75');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the question about the photos did not wait for the removal from the team:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the removal failed: $(cat "$T/w")"
+grep -q 'not your job' "$T/x" && [ "$(asked75 "$BY75")" = 'false,0,0' ] || fail "who was being taken off the team could still ask the client: $(cat "$T/x") $(asked75 "$BY75")"
+q "set session_replication_role = replica; delete from public.notifications where user_id = '$UG'; delete from public.pro_photos where id in ('$PX75', '$PY75'); delete from public.job_photo_files where booking_id in ('$BX75', '$BY75'); delete from public.bookings where id in ('$BX75', '$BY75');" >/dev/null; onteam
+echo "ok  a technician asks about photos of a finished job at the moment they are taken off the team: the question goes, or is not asked (0109)"
+
+# 76) a client closes the account at the moment the office takes the technician off the team who has a question about photos and an open quote with this client: the closing held the quote
+# and waited for the visit, the removal held the visit and waited for the quote (0109). A third session holds the quote for a while, so that both are on their way at the same time
+UH=00000000-0000-0000-0000-000000000c76; BX76=50000000-0000-0000-0000-000000000c76; CX76=40000000-0000-0000-0000-000000000c76; QX76=70000000-0000-0000-0000-000000000c76
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UH', 'x76@t.co', '{\"full_name\":\"Xander Home\"}') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, started_at, done_at, client_confirmed_at, hours, address, photos, photos_asked_at) values
+ ('$BX76', '$UH', '$TECH', '$CO', 'faucet-replacement', 'done', 'client', now() - interval '3 days', now() - interval '3 days', now() - interval '70 hours', now() - interval '69 hours', 2, '76 Race St, San Mateo, CA 94401', '{/x76.jpg}', now() - interval '1 hour') on conflict do nothing;
+ insert into public.conversations (id, client_id, pro_id) values ('$CX76', '$UH', '$TECH') on conflict do nothing;
+ insert into public.quotes (id, conversation_id, pro_id, client_id, title, lines, total, status, company_id) values ('$QX76', '$CX76', '$TECH', '$UH', 'New sink', '[{\"text\":\"Sink\",\"qty\":1,\"price\":300}]', 300, 'sent', '$CO') on conflict do nothing;" >/dev/null
+onteam; rm -f "${T:?}"/*.pid
+{ me a; echo "begin; select 1 from public.quotes where id = '$QX76' for update; select pg_sleep(4); commit;"; } | $P >/dev/null 2>"$T/v" &
+held a
+{ me b; mid a; as "$UH"; echo "select public.delete_my_account();"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the closing of the account did not wait for the quote:" "$T/x"
+{ me c; as "$OWNER"; echo "select public.company_remove_member('$CO', '$TECH');"; } | $P >"$T/z" 2>"$T/w" &
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'deadlock' "$T/x" "$T/w" && fail "the closing of an account and a removal from the team stopped one another: $(cat "$T/x" "$T/w")"
+grep -q 'ERROR' "$T/x" "$T/w" && fail "the closing or the removal failed: $(cat "$T/x" "$T/w")"
+[ "$(q "select (select email like 'deleted-%' from auth.users where id = '$UH')::text || ',' || (select status || ' ' || coalesce(closed_why, '-') from public.quotes where id = '$QX76') || ',' || (select photos::text || ' ' || (photos_asked_at is not null)::text from public.bookings where id = '$BX76') || ',' || (select count(*) from public.company_members where company_id = '$CO' and profile_id = '$TECH')")" = 'true,closed account,{} false,0' ] || fail "the closed account or the removal is not whole"
+q "set session_replication_role = replica; delete from public.quotes where id = '$QX76'; delete from public.conversations where id = '$CX76'; delete from public.bookings where id = '$BX76';" >/dev/null; onteam
+echo "ok  a client closes the account at the moment the technician with an open quote for them is taken off the team: both are done, one after the other (0109)"

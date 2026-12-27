@@ -37,6 +37,7 @@ import { cache } from 'react';
 import type { Metadata, Viewport } from 'next';
 import type { T } from '@/lib/i18n-core';
 import { ourFile } from '@/lib/photos';
+import { textLang } from '@/lib/text-lang';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Android phones: the keyboard shrinks the page instead of covering the message box (iPhones ignore it; the chat moves
@@ -228,7 +229,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const reports = ((read(await sb.rpc('my_chat_report', { conv: id })) ?? []) as { status: string; resolution: string | null; created_at: string; decided_at: string | null; body: string | null }[]).map((r, _i, all) => { const day = momentDayWords(r.created_at, lang);
     return { ...r, say: r.status === 'open' ? tr('Report sent ({day}). NovaFides is looking at this chat and answers here within 3 business days.', { day })
       : r.resolution ? tr('Your report ({day}). The answer of NovaFides: “{words}”', { day, words: r.resolution }) : tr('NovaFides looked at your report ({day}) and closed it.', { day }), mine: all.length > 1 && r.body ? (r.body.length > 90 ? `${r.body.slice(0, 88).trimEnd()}…` : r.body) : '' }; });
-  const wrote = (x: string) => x && <span className="mu xs" style={{ display: 'block' }}>{tr('You wrote')}: “{x}”</span>;
+  const wrote = (x: string) => x && <span className="mu xs" style={{ display: 'block' }}>{tr('You wrote')}: <span lang={textLang(x)}>{tr('“{q}”', { q: x })}</span></span>;
   const paused = resting && !visit && !shut; const first = callName(cc.pro?.display_name ?? other);
   // By the message box, where the page opens: what was just sent, and what to know before writing.
   const notes = <>
@@ -277,7 +278,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       {ho && cc.client_id === me.id && ho.status === 'asked' && <div className="card handoff" key={ho.id}>
         <b>🤝 {tr('{name} cannot take this job and suggests a colleague', { name: other })}</b>
         <span><Link href={`/pro/${ho.to?.slug}`} target="_blank"><b>{ho.to?.display_name}</b></Link> · <Link href={`/pro/${ho.to?.slug}`} target="_blank">{tr('See the profile')}</Link></span>
-        {ho.note && <span className="mu sm" style={{ whiteSpace: 'pre-wrap' }}>“{ho.note}”</span>}
+        {ho.note && <span className="mu sm" lang={textLang(ho.note)} style={{ whiteSpace: 'pre-wrap' }}>{tr('“{q}”', { q: ho.note })}</span>}
         <span className="mu xs">{tr('If you agree, a chat with {name} opens and they see this note. Your phone and address are not passed on. If not, nothing changes.', { name: ho.to?.display_name ?? '' })}</span>
         <Stands say={['A yes does not cancel your visit with {name} ({time}). If you do not need it, cancel it on its page.', 'A yes does not close your request to {name}. If you do not need it, cancel it on its page.']} />
         <div className="chips">
@@ -314,7 +315,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
           <summary className="xs mu">🧰 {tr('Need a hand on this job?')}</summary>
           {mayHelp === 'pending' && !helpByOffice ? <p className="sm" style={{ marginTop: 8 }}>{tr('NovaFides is still checking your contractor license. The invite form opens after the check.')}</p>
             : mayHelp === 'license' && !helpByOffice ? <p className="sm" style={{ marginTop: 8 }}>{tr('For contractor work: without a contractor license the job must stay under $1,000, with no building permit and no hired helper (California Business and Professions Code 7048). If it needs more hands, pass it to a colleague: “Cannot take it?” above.')}</p>
-            : mayHelp !== 'yes' ? <div className="list" style={{ gap: 8, marginTop: 8 }}><span className="sm">{tr(mayHelp === 'office' ? 'You work under your company’s license, so its office decides who comes to its jobs. Write to the office what help you need and when.' : 'Your company’s office decides who comes to its jobs. Write to the office.')}</span>
+            : mayHelp !== 'yes' ? <div className="list" style={{ gap: 8, marginTop: 8 }}><span className="sm">{tr(mayHelp === 'office' ? 'You work for a company, so its office decides who comes to its jobs. Write to the office what help you need and when.' : 'Your company’s office decides who comes to its jobs. Write to the office.')}</span>
                 {office && <Press action={openChat} nav><input type="hidden" name="company" value={office} /><button className="btn ghost sm">💬 {tr('Write to the office')}</button></Press>}</div>
             : <div className="list" style={{ gap: 8, marginTop: 8 }}>
                 <span className="sm">{tr('Invite a colleague: day, time, what to do and the pay. They answer “Yes” or “Can’t make it”, and see the address only after a “Yes”.')} {helpVisit && tr('Your client then sees who comes with you.')}</span>

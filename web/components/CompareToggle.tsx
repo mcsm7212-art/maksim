@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from './I18n';
 
 // Up to 3 pros picked for side-by-side comparison, kept in this browser. One copy for the whole page: every card's
@@ -70,17 +71,17 @@ const short = (x: Item, all: Item[]) => {
 /** `svc`: the job being searched, so the comparison opens on that job's prices. */
 export function CompareBar({ label, svc }: { label: string; svc?: string | null }) {
   const t = useT(); const items = useItems();
-  // The space kept at the end of the page follows the bar's real height (long names or the limit line wrap it), so the
-  // fixed bar never covers the last lines; the CSS heights stay as the first guess.
+  // The space kept at the end of the page, under the footer of the site, follows the bar's real height (long names or the limit line wrap it),
+  // so the fixed bar never covers the last lines; the CSS heights stay as the first guess.
   const [h, setH] = useState<number | null>(null); const ro = useRef<ResizeObserver | null>(null);
   const bar = useCallback((el: HTMLDivElement | null) => {
     ro.current?.disconnect(); ro.current = null;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    ro.current = new ResizeObserver(() => setH(el.offsetHeight)); ro.current.observe(el);
+    ro.current = new ResizeObserver(() => { setH(el.offsetHeight); document.documentElement.style.setProperty('--cmp-h', `${el.offsetHeight}px`); }); ro.current.observe(el); // (--cmp-h: for what the Tab key brings to the foot of the screen, app/globals.css)
   }, []);
   if (!items.length) return null;
   return (
-    <><div className={`cmp-space${items.length >= 3 ? ' n3' : ''}`} style={h ? { height: h + 24 } : undefined} aria-hidden />
+    <>{createPortal(<div className={`cmp-space${items.length >= 3 ? ' n3' : ''}`} style={h ? { height: h + 24 } : undefined} aria-hidden />, document.body)}
     <div className="cmp-bar" role="region" aria-label={label} ref={bar}>
       {/* First names; two pros with the same first name also get the first letter of the last name. */}
       <span className="sm cmp-names">{items.map((x) => short(x, items)).join(' · ')}</span>

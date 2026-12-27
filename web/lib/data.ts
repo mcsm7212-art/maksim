@@ -246,9 +246,10 @@ export const getPro = cache(async (slug: string): Promise<Pro | null> => {
   if (!data) { const now = await resolveHandle(slug); return now && now !== slug ? getPro(now) : null; }
   const stats = await statsFor([data.id]);
   const pro = mapPro(data, stats.get(data.id));
-  // One row with all the pro's booked and busy times of the next 15 days in a list (0072; the booking calendar shows 14):
+  // One row with all the pro's booked and busy times of the next 30 days in a list (0072, 0109; the booking calendar shows 14 days, and a job that starts
+  // on the last of them can take 14 more):
   // a row per busy time would be cut without a word at the API's 1,000 rows (Codex Part 7 review 3).
-  const { data: busy, error: busyErr } = await sb.rpc('pros_busy_ranges', { p_ids: [data.id] });
+  const { data: busy, error: busyErr } = await sb.rpc('pros_busy_ranges', { p_ids: [data.id], days: 30 });
   pro.busy = ((busy ?? []) as { ranges: [string, string][] | null }[]).flatMap((r) => (r.ranges ?? []).map(([start, end]) => ({ start, end })));
   // Times that could not be read are not offered (as in the search list): no booking on top of a busy time.
   if (busyErr) pro.busyUnknown = true;
@@ -324,8 +325,8 @@ export async function withBusy(pros: Pro[]): Promise<Pro[]> {
  *  hour before the visit). The database keeps the same rule (0074 visit_time_problem). */
 export const LEAD_MS = 2 * 36e5;
 /** The times of a job the pro already has (`existing`: a time for an accepted quote, or moving a visit; a pause of new
- *  requests does not close them): how long it takes (0104), and the visit's own time while it is moved, which is not in its way. */
-export type SlotOpts = { existing?: boolean; hours?: number | null; own?: string | null };
+ *  requests does not close them): how long it takes (0104), and the visit as the calendar keeps it now while it is moved, which is not in its way. */
+export type SlotOpts = { existing?: boolean; hours?: number | null; own?: { at: string | null; hours: number | null } };
 /** The weekdays the pro works on, by their weekly hours. */
 const workDays = (pro: Pro): number[] => pro.availability.filter((a) => toMin(a.end) > toMin(a.start)).map((a) => a.weekday);
 /** Whether a day off falls into a job of several days, by where it begins (lib/office-free). */
@@ -336,8 +337,8 @@ export function openSlots(pro: Pro, days = 7, opts: SlotOpts = {}): string[] {
   if (!takesVisits(pro) && !opts.existing) return out; // paused, or no job they may take: no open times for new requests
   if (pro.busyUnknown) return out; // booked times unknown: no time is promised
   const now = Date.now();
-  const len = (opts.hours ?? 2) * 36e5; const own = opts.own ? new Date(opts.own).getTime() : 0;
-  const busy = pro.busy.map((b) => [new Date(b.start).getTime(), new Date(b.end).getTime()] as const).filter(([a, z]) => !(a === own && z === own + len));
+  const len = (opts.hours ?? 2) * 36e5; const own = opts.own?.at ? new Date(opts.own.at).getTime() : 0, ownEnd = own + (opts.own?.hours ?? 2) * 36e5;
+  const busy = pro.busy.map((b) => [new Date(b.start).getTime(), new Date(b.end).getTime()] as const).filter(([a, z]) => !(a === own && z === ownEnd));
   const taken = (s: number) => s === own || busy.some(([a, z]) => s < z && s + len > a); // the visit overlaps a busy range
   const seed = pro.slug.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
   const today = pacificParts(new Date()); const on = workDays(pro), skips = jobGaps(pro, opts.hours) === 'some';

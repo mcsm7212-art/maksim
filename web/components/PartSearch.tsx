@@ -53,7 +53,7 @@ export default function PartSearch() {
           {r.affiliate && <span className="mu xs">{t('As an Amazon Associate, NovaFides earns from qualifying purchases.')}</span>}
         </div>}
 
-        <h3 style={{ margin: '6px 0 0' }}>{t('Pros who installed this part')}</h3>
+        <h2 className="h3" style={{ margin: '6px 0 0' }}>{t('Pros who installed this part')}</h2>
         <div className="list">
           {(r.installers ?? []).map((p) => (
             <Link key={p.slug} href={`/${p.slug}`} className="card coll" style={{ ['--acc' as string]: p.accent, textDecoration: 'none' }}>

@@ -143,7 +143,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim());
   const accent = pro?.accent ?? company!.accent;
   const name = pro?.name ?? company!.name;
-  const first = callName(name); // "Tom", but a business name whole ("Bay Test Plumbing", never "Bay")
+  const first = pro ? callName(name) : name; // "Tom", but a business name whole ("Bay Test Plumbing", never "Bay"), and a company always
   // The price of a job here is only the pro's own (the owner's rule, 24 Dec 2026): the one on their photo of this job or in
   // their list, as the request will carry it ($150 with a $500 smallest job is $500). None set: the job is just its name
   // and the summary says the price comes in the quote. A company: never a number, nobody of its team has named one yet.

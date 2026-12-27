@@ -5,7 +5,9 @@ import LoungeCard, { LOUNGE_KINDS } from '@/components/LoungeCard';
 import MoreLink from '@/components/MoreLink';
 import OpenText from '@/components/OpenText';
 import PhotoPicker from '@/components/PhotoPicker';
+import Press from '@/components/Press';
 import RulesLine from '@/components/RulesLine';
+import { openChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, TRADE_KEYS } from '@/lib/catalog';
@@ -23,6 +25,8 @@ export const generateMetadata = titled('Pro Lounge');
 export const dynamic = 'force-dynamic';
 type Kind = keyof typeof LOUNGE_KINDS;
 const KINDS = Object.keys(LOUNGE_KINDS) as Kind[];
+/** A technician neither hires a helper nor passes on a job of the company: what stands at these two choices in place of the law. */
+const BY_OFFICE = [['only-help', 'You work for a company, so its office decides who comes to its jobs. Write to the office what help you need and when.'], ['only-handoff', 'Your company’s office decides who comes to its jobs. Write to the office.']] as const;
 
 /** Checked pros among themselves. The only place to ask for a hand or to pass a job; replies stand on each post's own page. */
 export default async function Lounge({ searchParams }: { searchParams: Promise<{ kind?: string; id?: string; n?: string; new?: string }> }) {
@@ -38,7 +42,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
   const alone = mates === 0;
   const { list, more } = cut(rows, n);
   const { chat: closed } = await closedToMe([...new Set(list.map((p) => p.proId))]); // who takes no messages
-  const today = pacificToday();
+  const today = pacificToday(), office = may === 'office' ? me!.companies.find((c) => c.id === me!.pro!.company_id)?.slug : null;
   return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('For verified pros only')}</div>
@@ -48,13 +52,17 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
       {!ok && <div className="card empty">{me?.pro ? <>{tr('The Lounge opens once your profile is verified.')} <Link href="/account#first-steps">{tr('First steps')}</Link></> : <>{tr('The Lounge is for verified pros.')} <Link href="/join">{tr('Join as a pro')}</Link></>}</div>}
       {ok && <>
         {pro && <Fold label={tr('New post')} id="new" open={sp.new === '1' || (!list.length && !kind)}>
+          {/* the button "Write to the office" stands in the form of the post, and its own form here: what it has to say is not taken for an answer to "Post" */}
+          {office && <Press id="to-office" action={openChat} nav><input type="hidden" name="company" value={office} /></Press>}
           <NewPost topic={kind} topics={Object.fromEntries(KINDS.map((k) => [k, tr(LOUNGE_KINDS[k])]))} at={`/lounge?${kind ? `kind=${kind}&` : ''}new=1`} draft={`lounge_${kind ?? ''}`}>
             <div className="chips" role="group" aria-label={tr('What is it?')}>{KINDS.map((k, i) => (
               <label key={k} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="kind" value={k} defaultChecked={kind ? k === kind : i === 0} style={{ marginRight: 6 }} />{tr(LOUNGE_KINDS[k])}</label>))}</div>
             {/* what California law says about these two, right at the choice (shown with it: .only-help, .only-handoff) */}
+            {may === 'office' ? BY_OFFICE.map(([at, say]) => (
+              <div key={at} className={`note sm ${at}`} style={{ margin: 0 }}>{tr(say)}{office && <div className="chips" style={{ marginTop: 8 }}><button className="btn ghost sm" form="to-office">💬 {tr('Write to the office')}</button></div>}</div>)) : <>
             <p className="note law sm only-help" style={{ margin: 0 }}>⚖️ {may === 'pending' && <>{tr('NovaFides is still checking your contractor license. The invite form opens after the check.')} </>}{tr(may === 'license' ? 'For contractor work: without a contractor license you may do small jobs only, and with no hired helper (California Business and Professions Code 7048). Offer the whole job under “Passing a job”, or ask for advice under “Talk shop”.'
               : 'If the whole job costs $1,000 or more or needs a building permit, a helper without a license may come only as your employee: under your direction and for wages through payroll, not as a subcontractor (California Business and Professions Code 7048, 7053, 7118).')}</p>
-            <p className="note law sm only-handoff" style={{ margin: 0 }}>⚖️ {tr('Ask your client first. A job of $1,000 or more, or one that needs a permit, may go only to a pro with a contractor license.')}</p>
+            <p className="note law sm only-handoff" style={{ margin: 0 }}>⚖️ {tr('Ask your client first. A job of $1,000 or more, or one that needs a permit, may go only to a pro with a contractor license.')}</p></>}
             <textarea className="inp eg" name="body" maxLength={1500} required placeholder={tr('E.g. “Panel upgrade in Belmont next Tuesday, need a second electrician for half a day.”')} aria-label={tr('New post')} />
             <OpenText say="No client names or addresses here. Agree on details in private messages." />
             <label className="f only-help">{tr('Which day? (optional)')}<input className="inp" type="date" name="need_on" min={today} max={pacificDayPlus(180)} style={{ width: 'auto', alignSelf: 'flex-start' }} /></label>

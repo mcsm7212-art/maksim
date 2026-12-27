@@ -177,7 +177,8 @@ begin
     when inv.role = 'technician' and not public.company_license_ok(inv.company_id) then 'unchecked'
     else 'valid' end;
   return jsonb_build_object('state', st, 'company', cname, 'role', inv.role, 'my_role', mine, 'other_company', other, 'other_id', other_id,
-                            'expires', inv.expires_at, 'has_pro', exists (select 1 from public.pros where id = uid));
+                            'expires', inv.expires_at, 'has_pro', exists (select 1 from public.pros where id = uid),
+                            'used', inv.used_by is not null); -- (0111: for the office that looks at its own link)
 end;
 $$;
 revoke all on function public.invite_status(text) from public, anon;
@@ -311,6 +312,7 @@ grant execute on function public.mark_notes_read(text, bigint[], int[]) to authe
 -- 6. The client hears that a promised helper does not come ----------------------------------------------------------------------------------
 -- also while the visit they moved still waits for the pro's "Confirm"
 -- `why` = 'license': the one who invited has no confirmed contractor license any more, and without one nobody may work for them (invites_need_license).
+-- 'company': they had invited under the license of their company, and NovaFides has stopped the page of that company (its license may be as good as before).
 -- 'stopped': NovaFides stopped the page of the one who invited (invites_end below). 'done': the visit is over, before the hour the helper was to come.
 alter table public.job_invites add column if not exists closed_why text;
 -- The visit ended while its helper was there (or on the way): the invite stays a "yes", but nothing is left to call off, and the hours are free again.
@@ -439,6 +441,7 @@ begin
     perform public.notify(v.to_id, case
       when why = 'license' then format('You do not need to come to the job with %s on %s: this pro has no confirmed contractor license now, and without one nobody may work for them.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
       when why = 'stopped' then format('You do not need to come to the job with %s on %s: NovaFides stopped their page.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
+      when why = 'company' then format('You do not need to come to the job with %s on %s: NovaFides stopped the page of their company.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
       when why = 'done' then format('You do not need to come to the job with %s on %s: the work is done already.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
       when who is null then format('You do not need to come to the job with %s on %s: the visit was cancelled or changed.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
       else public.public_name(v.from_id) || ' called off the job on ' || public.pacific_stamp(v.starts_at) || '.' end, '/friends/job/' || v.id);
@@ -496,8 +499,9 @@ $$;
 revoke all on function public.invite_licensed(public.job_invites, uuid) from public, anon, authenticated;
 
 -- The license ended: whoever was invited does not come any more. They kept the job, the street and the time in their calendar, and the client went on
--- reading that a helper comes. Work that is going on now stays as it is. Returns how many invites were closed.
-create or replace function public.invites_need_license(who uuid) returns int
+-- reading that a helper comes. Work that is going on now stays as it is. Returns how many invites were closed. (`why`: 'license', or 'company' as above.)
+drop function if exists public.invites_need_license(uuid);
+create or replace function public.invites_need_license(who uuid, why text default 'license') returns int
 language plpgsql security definer set search_path = public as $$
 declare v public.job_invites; n int := 0;
 begin
@@ -505,13 +509,13 @@ begin
   perform 1 from public.bookings b where b.id in (select i.booking_id from public.job_invites i where i.from_id = who and i.status in ('asked', 'yes') and i.starts_at > now()) order by b.id for share;
   for v in select * from public.job_invites i where i.from_id = who and i.status in ('asked', 'yes') and i.starts_at > now() order by i.id for update loop
     if public.invite_licensed(v) then continue; end if;
-    perform public.close_invite(v, null, '', 'license');
+    perform public.close_invite(v, null, '', why);
     n := n + 1;
   end loop;
   return n;
 end;
 $$;
-revoke all on function public.invites_need_license(uuid) from public, anon, authenticated;
+revoke all on function public.invites_need_license(uuid, text) from public, anon, authenticated;
 
 -- Since when an invite waits for its answer: a visit that moved asks anew, and "waiting 2 days" stood beside a question of a minute ago (null: since it
 -- was sent). And the word "has not answered yet" to the one who invited leaves the colleague half an hour from that moment.

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @next/next/no-img-element */
+import { randomUUID } from 'node:crypto';
 import ActionForm from './ActionForm';
 import DeleteLater, { DeleteLaterButton } from './DeleteLater';
 import PhotoPicker from './PhotoPicker';
@@ -97,6 +98,8 @@ export default function JobWork({ booking, status, photos, earlier, parts, tr, l
         <ActionForm action={addJobPart} draft={`part_${booking}`} className="partform"><input type="hidden" name="booking" value={booking} />
           {/* (the newest part this form knows of: what a press without an answer has made is newer) */}
           <input type="hidden" name="seen" value={Math.max(0, ...parts.map((x) => Number(x.id)))} />
+          {/* (one press, one part, however often it is sent; the page is drawn anew with another key when the part stands there) */}
+          <input type="hidden" name="submit_key" value={randomUUID()} />
           <input className="inp" name="brand" maxLength={40} placeholder={tr('Brand (e.g. Grohe)')} aria-label={tr('Brand')} />
           <input className="inp" name="part_no" maxLength={40} placeholder={tr('Part number')} aria-label={tr('Part number')} />
           <input className="inp" name="name" minLength={2} maxLength={120} required placeholder={tr('What part (e.g. shower cartridge)')} aria-label={tr('Part')} />

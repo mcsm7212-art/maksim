@@ -6,7 +6,7 @@ import { formText } from '@/lib/form-words';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
-import { ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, NOT_YOURS, notYours, officeAskError, orderSay, OTHER_ANSWER, photoError, PROBLEM_KINDS, problemKinds, type ProblemKind, type QuoteLine } from '@/lib/orders';
+import { ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, NOT_YOURS, notYours, officeAskError, orderSay, OTHER_ANSWER, photoError, PROBLEM_KINDS, problemKinds, REPORT_ANSWERED, type ProblemKind, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
 import { pacificToday } from '@/lib/time';
@@ -17,7 +17,7 @@ import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { stampText } from '@/lib/notes';
 import { chatError, quoteError } from '@/lib/quote-say';
 import { getLang, getT } from '@/lib/i18n';
-import { failed, LOST, LOST_PRESS, pressedAgain, refused, silent, standing, WENT_FIRST } from '@/lib/lost';
+import { failed, firstPress, justNow, LOST, LOST_PRESS, pressedAgain, refused, silent, standing, WENT_FIRST } from '@/lib/lost';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { PRO_STOPPED, QUOTE_CLOSED } from '@/lib/stopped';
 
@@ -30,10 +30,11 @@ const nice = (m: string) => (m.includes('pro stopped') ? PRO_STOPPED : orderSay(
 /** The page a quote button came from (the order or the chat), on this site only. */
 const backTo = (f: FormData, conv: string) => safePath(str(f, 'back', 300), `/messages/${conv}`);
 const COLLEAGUE_BLOCKED = 'Somebody in your office blocked this client, so the chat cannot open. That person can unblock them in “Who can contact me”.';
-/** The pro opens the chat with the client of their own open job: a quote goes out in a chat, and a request from the booking form has none. */
+/** The pro opens the chat with the client of their own open job: a quote goes out in a chat, and a request from the booking form has none.
+ *  `client`: its client does, when no page of theirs is left to write from; it says whom they write to ('pro' or 'office'). */
 export async function openJobChat(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
-  const id = str(f, 'id'), office = Boolean(str(f, 'office')); const { me, sb } = await who(`/orders/${id}`);
+  const id = str(f, 'id'), office = Boolean(str(f, 'office')), client = str(f, 'client'); const { me, sb } = await who(`/orders/${id}`);
   const { data: chat, error } = await sb.rpc('open_job_chat', { b_id: id });
   if (error && !refused(error.code)) return { error: LOST_PRESS };
   if (office && error?.message.includes('you blocked this client')) {
@@ -42,9 +43,9 @@ export async function openJobChat(_p: S, f: FormData): Promise<S> {
     const { data: own } = b ? await sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', b.client_id).limit(1) : { data: null };
     if (own && !own.length) return { error: COLLEAGUE_BLOCKED };
   }
-  if (error || !chat) return { error: chatError(error?.message ?? '') };
+  if (error || !chat) return { error: chatError(error?.message ?? '', client ? (client === 'office' ? 'office' : 'pro') : undefined) };
   // the quote form there is for this job; the office's own chat (0106) has none, nor has the client of a job whose pro has no page any more
-  revalidatePath(`/orders/${id}`); redirect(office || f.get('client') ? `/messages/${chat}` : `/messages/${chat}?job=${id}`);
+  revalidatePath(`/orders/${id}`); redirect(office || client ? `/messages/${chat}` : `/messages/${chat}?job=${id}`);
 }
 
 /** Pro sends a quote in a chat (or a new version for an existing job). */
@@ -325,39 +326,47 @@ export async function reportProblem(_p: S, f: FormData): Promise<S> {
 /** The other side answers a report (/rules: 48 hours); until the team has closed it the answer can be written again (0102). */
 export async function answerProblem(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
-  const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
+  const id = str(f, 'id'), report = str(f, 'problem', 40); const { me, sb } = await who(`/orders/${id}`);
   const words = str(f, 'answer', 2000);
   if (words.length < 5) return { error: 'Write your answer in a few words.' };
   // `seen`: when the answer on the page was sent ('' = none yet). The technician and the office answer the same report: nobody writes
   // over the other's words unread (0109).
-  const { error } = await sb.rpc('answer_problem', { p_id: str(f, 'problem', 40), words, seen: f.has('seen') ? str(f, 'seen', 40) : null }); if (silent(error)) return { error: LOST };
+  const { error } = await sb.rpc('answer_problem', { p_id: report, words, seen: f.has('seen') ? str(f, 'seen', 40) : null });
+  const no = !error ? undefined : silent(error) ? LOST : /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Its answer stands here now.'
+    // (it can be one's own: the first press went through, and its answer was lost)
+    : /answer changed/i.test(error.message) ? await standing(sb.from('problems').select('answer, at:answered_at').eq('id', report).eq('answered_by', me.id).maybeSingle(), (r) => r.answer === words, f, OTHER_ANSWER)
+    : notYours(error) ?? 'Could not save. Check the connection and try again.';
+  if (no === LOST) return { error: LOST };
   revalidatePath(`/orders/${id}`);
-  return error ? { error: /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Its answer stands here now.'
-      : /answer changed/i.test(error.message) ? OTHER_ANSWER : notYours(error) ?? 'Could not save. Check the connection and try again.' }
-    : { ok: 'Sent. The other side and the NovaFides team see your answer.' };
+  return no ? { error: no } : { ok: 'Sent. The other side and the NovaFides team see your answer.' };
 }
 
 /** The team's answer goes to both sides, so it always has words (0102). */
 export async function resolveProblem(_p: S, f: FormData): Promise<S> {
   const { me, sb } = await who('/admin');
   if (me.role !== 'admin') return { error: 'Something went wrong. Please try again.' };
-  const words = str(f, 'resolution');
+  const words = str(f, 'resolution'), id = str(f, 'id'), COLS = 'kind, resolution, booking:bookings(client_name, pro_name, company_name)';
   if (words.length < 5) return { error: 'Write your answer in a few words.' };
   // Only a report that is still open: the answer another admin has sent meanwhile stays. `seen`: when the other side had answered, as the
   // page showed it ('' = not yet): an answer that came meanwhile is read before the report is closed.
-  const seen = f.get('seen'); const q = sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', str(f, 'id')).eq('status', 'open');
+  const seen = f.get('seen'); const q = sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', id).eq('status', 'open');
   const { data: p, error } = await (typeof seen !== 'string' ? q : seen ? q.eq('answered_at', seen) : q.is('answered_at', null))
-    .select('kind, booking:bookings(client_name, pro_name, company_name)').maybeSingle();
-  // the journal of the team: which report, between whom, and the answer both sides read (T47)
-  if (!error && p) {
-    const b = (Array.isArray(p.booking) ? p.booking[0] : p.booking) as { client_name?: string | null; pro_name?: string | null; company_name?: string | null } | null;
-    await sb.from('admin_log').insert({ action: 'Problem answered', target: [PROBLEM_KINDS[p.kind as ProblemKind] ?? p.kind, b?.client_name, b?.pro_name ?? b?.company_name].filter(Boolean).join(' · ').slice(0, 200), note: words.slice(0, 500) });
-  }
+    .select(COLS).maybeSingle();
   if (silent(error)) return { error: LOST };
-  // (pressed once more because no answer came: this very answer closed the report)
-  if (!error && !p && pressedAgain(f) && (await sb.from('problems').select('resolution').eq('id', str(f, 'id')).eq('status', 'resolved').maybeSingle()).data?.resolution === words) { revalidatePath('/admin'); return { ok: 'ok' }; }
+  // Pressed once more because no answer came: the first press may have closed the report, with these words or with the ones it sent.
+  const { data: now, error: unread } = !error && !p && pressedAgain(f) ? await sb.from('problems').select(COLS).eq('id', id).eq('status', 'resolved').maybeSingle() : { data: null, error: null };
+  if (unread) return { error: LOST };
+  const first = now && [words, str(firstPress(f) ?? new FormData(), 'resolution')].includes(now.resolution) ? now : null, did = p ?? first;
+  // The journal of the team: which report, between whom, and the answer both sides read (T47). The first press wrote no line when the database's answer was lost.
+  if (did) {
+    const b = (Array.isArray(did.booking) ? did.booking[0] : did.booking) as { client_name?: string | null; pro_name?: string | null; company_name?: string | null } | null;
+    const line = { action: 'Problem answered', target: [PROBLEM_KINDS[did.kind as ProblemKind] ?? did.kind, b?.client_name, b?.pro_name ?? b?.company_name].filter(Boolean).join(' · ').slice(0, 200), note: String(did.resolution).slice(0, 500) };
+    const there = first ? await sb.from('admin_log').select('id').match(line).gte('created_at', justNow(f)).limit(1) : null;
+    if (!there || (!there.error && !there.data.length)) await sb.from('admin_log').insert(line);
+  }
+  if (first && first.resolution !== words) return { error: WENT_FIRST }; // (the card stays with its words: drawn anew it would be gone, and this with it)
   revalidatePath('/admin');
-  return error ? { error: 'Could not save. Check the connection and try again.' } : !p ? { error: 'This report has already been answered. Reload the page to see the answer.' } : { ok: 'ok' };
+  return error ? { error: 'Could not save. Check the connection and try again.' } : did ? { ok: 'ok' } : { error: REPORT_ANSWERED };
 }
 
 /** Pages that show the photos of a pro's jobs: read again after a yes, a no, or when the pro hides them. */
@@ -405,6 +414,7 @@ const sameReview = (r: Record<string, unknown>, f: FormData, stars: number) => r
 function reviewError(e: { code?: string; message: string }) {
   if (e.code === '23505') return 'You already reviewed this job. Refresh the page to see your review.';
   if (e.message.includes('confirm the job first')) return 'Confirm the job is complete first, then rate it.';
+  if (e.message.includes('own review')) return 'You work at this company now, so you cannot rate its work.';
   if (e.message.includes('not finished')) return 'You can rate the job once the pro marks it done.';
   if (e.message.includes('choose a star rating') || e.code === '23514') return 'Choose a star rating: 1 to 5 stars.';
   if (e.code === '42501' || e.message.includes('row-level security') || e.message.includes('not your job')) return 'You cannot review this job.';
@@ -450,7 +460,8 @@ export async function updateReview(_p: S, f: FormData): Promise<S> {
   });
   if (silent(error)) return { error: LOST };
   const no = error?.message.includes('already') ? await standing(sb.from('reviews').select('overall, punctuality, workmanship, cleanliness, communication, pricing, body, at:changed_at').eq('booking_id', id).maybeSingle(),
-    (r) => sameReview(r, f, stars), f, 'The review was already updated once.') : error ? (error.message.includes('solved') ? 'This is possible after the problem is marked as solved.' : error.message.includes('review hidden') ? 'A moderator hid this review, so it cannot be changed now.' : 'Could not save. Try again.') : undefined;
+    (r) => sameReview(r, f, stars), f, 'The review was already updated once.') : error ? (error.message.includes('solved') ? 'This is possible after the problem is marked as solved.' : error.message.includes('review hidden') ? 'A moderator hid this review, so it cannot be changed now.'
+      : error.message.includes('own review') ? 'You work at this company now, so you cannot rate its work.' : 'Could not save. Try again.') : undefined;
   if (no && no !== WENT_FIRST) return { error: no };
   revalidatePath(`/orders/${id}`); revalidatePath('/account/reviews');
   return no ? { error: no } : { ok: 'Your review is updated.' };

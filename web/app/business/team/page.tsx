@@ -13,7 +13,7 @@ import { TRADE_KEYS, TRADES, usd, type Trade } from '@/lib/catalog';
 import { TEAM_WAITS } from '@/lib/invites';
 import { BARS_COLS, dayNo, pauseOf, pauseWords, standsFrom, techBars } from '@/lib/office';
 import { openOffers } from '@/lib/quote-views';
-import { read } from '@/lib/read';
+import { extra, read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -52,7 +52,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
   const now = Date.now(); const np = pacificParts(new Date());
   const dayA = atPacific(np.y, np.m, np.d, 0), dayB = atPacific(np.y, np.m, np.d + 1, 0);
   // (read strictly, lib/read.ts: a team never looks empty because the database did not answer)
-  const [team, invites, staff, waiting, dayRows, priv, came, firm, offers] = await Promise.all([
+  const [team, invites, staff, waiting, dayRows, priv, came, firm, offers, theirs] = await Promise.all([
     sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area, public_phone, ' + BARS_COLS).eq('company_id', co.id).order('display_name').then((r) => read<any[] | null>(r)),
     // unused links, the expired ones of the last 30 days too (marked, with a new link a tap away)
     sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at, created_by').eq('company_id', co.id).is('used_by', null)
@@ -65,8 +65,13 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
     // (a manager may have given no name: the owner knows them by the email the invite was for)
     owner ? sb.from('company_invites').select('used_by, email').eq('company_id', co.id).eq('role', 'manager').not('used_by', 'is', null).then(read) : [],
     sb.from('companies').select('trade').eq('id', co.id).maybeSingle().then((r) => read<{ trade: string } | null>(r)),
-    me.pro && teamOk ? openOffers(sb, me.id) : 0, // (the owner's or manager's own: they close when they begin to take visits for the company, or take none any more)
+    me.pro && co.status === 'verified' ? openOffers(sb, me.id) : 0, // (the owner's or manager's own: they close when they begin to take visits for the company, or take none any more)
+    // how many quotes for the company each of the team has open: they stand in chats of the technicians' own, which the office does not read, so the database counts them (null: not known)
+    co.status === 'verified' ? sb.rpc('company_open_offers', { cid: co.id }).then((r) => extra<{ pro_id: string; n: number }[] | null>(r)) : [],
   ]);
+  // A manager who leaves or is removed loses the chats of the office, not the one of their own with it (from the time as a technician or a client).
+  const bosses = ((staff ?? []) as any[]).filter((m) => m.role === 'manager' && (owner || m.profile_id === me.id)).map((m) => m.profile_id as string);
+  const ownChat = new Set(bosses.length ? (read<{ client_id: string }[] | null>(await sb.from('conversations').select('client_id').eq('company_id', co.id).is('pro_id', null).in('client_id', bosses)) ?? []).map((c) => c.client_id) : []);
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1); // (words of an invite with no name before them)
   const day = ((dayRows ?? []) as any[]).filter((b) => dayNo(b, np.y, np.m, np.d) > 0);
   const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
@@ -74,15 +79,17 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
   const mailOf = new Map<string, string>(((came ?? []) as any[]).filter((x) => x.email).map((x) => [x.used_by, x.email]));
   // Owner removes anyone but themself; a manager removes technicians.
   const canRemove = (id: string) => id !== me.id && roleOf.has(id) && roleOf.get(id) !== 'owner' && (co.role === 'owner' || roleOf.get(id) === 'technician');
+  const quotesOf = (id: string) => { const n = theirs?.find((x) => x.pro_id === id)?.n ?? 0; return !theirs ? tr('If they have open quotes for the company, those close too, and the clients are told.') : n > 0 && tr('Their open quotes for the company will close: {n}. The clients are told.', { n }); };
   // `visits`: they do visits of the company (a manager without a pro page here has none, so nothing is said about them)
   const removeBox = (id: string, visits: boolean) => canRemove(id) && (
     <details className="rm-member">
       <summary className="linkbtn xs">{tr('Remove from team…')}</summary>
       <Press action={removeMember}>
         <input type="hidden" name="company" value={co.id} /><input type="hidden" name="member" value={id} /><input type="hidden" name="role" value={roleOf.get(id) ?? ''} />
-        <p className="xs mu">{tr(visits && (roleOf.get(id) ?? 'technician') === 'technician' ? 'Company jobs close to them right away; their chat with the office stays open. Their visits that are not under way come back to Open jobs to reassign, their open quotes for the company close, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
-          : visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, their open quotes for the company close, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
-          : 'The office closes to them right away: jobs, schedule, office chats. Their own account stays.')}</p>
+        <p className="xs mu">{[tr((roleOf.get(id) ?? 'technician') === 'technician' ? 'Company jobs close to them right away; their chat with the office stays open.' : 'The office closes to them right away: jobs, schedule, office chats. Their own account stays.'),
+          ownChat.has(id) && tr('Their own chat with the office stays open.'),
+          visits && tr('Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'),
+          visits && quotesOf(id)].filter(Boolean).join(' ')}</p>
         <button className="btn ghost sm">{tr('Remove from team')}</button>
       </Press>
     </details>
@@ -199,8 +206,8 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
               <Press action={cancelInvite}><input type="hidden" name="code" value={i.code} /><button className="btn ghost sm">{tr(i.gone ? 'Remove' : 'Cancel the link')}</button></Press>
             </span>
           </div>))}
-        {!teamOk && <div className="note team-waits">{tr(TEAM_WAITS)}</div>}
-        {teamOk && <details className="card formcard">
+        {!teamOk && <div className="note team-waits" id="add-tech" style={{ scrollMarginTop: 90 }}>{tr(TEAM_WAITS)}</div>}
+        {teamOk && <details className="card formcard" id="add-tech" style={{ scrollMarginTop: 90 }}>
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('Add a technician')}</b> <span className="mu xs">{tr('fill in the basics, the technician finishes the profile')}</span></summary>
           <ActionForm action={addTechnician} draft={`tech_${co.id}`} className="list" style={{ marginTop: 10 }} okText={linkFor('technician')}>
             <input type="hidden" name="company" value={co.id} />
@@ -224,11 +231,11 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
           <summary className="linkbtn xs">{tr('Leave {company}…', { company: co.name })}</summary>
           <Press action={leaveOffice}>
             <input type="hidden" name="company" value={co.id} />
-            <p className="xs mu">{tr('Your office access closes right away and the owner is told. Your own account stays.')}{onTeam && ` ${tr('You are a technician of this team too: your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done.')}`}{onTeam && offers > 0 && <> {tr('Your open quotes will close: {n}. The clients are told, and you can send them new ones after that.', { n: offers })}</>}</p>
+            <p className="xs mu">{tr('Your office access closes right away and the owner is told. Your own account stays.')}{ownChat.has(me.id) && ` ${tr('Your own chat with the office stays open.')}`}{onTeam && ` ${tr('You are a technician of this team too: your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done.')}`}{onTeam && offers > 0 && <> {tr('Your open quotes will close: {n}. The clients are told, and you can send them new ones after that.', { n: offers })}</>}</p>
             <button className="btn ghost sm">{tr('Leave the company')}</button>
           </Press>
         </details>}
-        {owner && <details className="card formcard">
+        {owner && <details className="card formcard" id="add-manager" style={{ scrollMarginTop: 90 }}>
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('Invite an office manager')}</b> <span className="mu xs">{tr('only the owner can do this')}</span></summary>
           <ActionForm action={inviteManager} draft={`manager_${co.id}`} className="list" style={{ marginTop: 10 }} okText={linkFor('manager')}>
             <input type="hidden" name="company" value={co.id} />

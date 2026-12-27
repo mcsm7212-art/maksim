@@ -8,11 +8,13 @@ import { jobName } from '@/lib/job-name';
 import { stepsOf } from '@/lib/asked-at';
 import { ownOrders, ownReports } from '@/lib/order-count';
 import { clientBill } from '@/lib/invoices';
-import { usd, usdShort } from '@/lib/money';
+import { HIDDEN_AMOUNT, usd, usdShort } from '@/lib/money';
+import { moneyHidden } from '@/lib/money-view';
 import { namedPrice, noPriceWords, ownPriceWords, ownUnit, priceFrom, priceKind, quoteWaits } from '@/lib/order-price';
 import AutoRefresh from '@/components/AutoRefresh';
+import MoneyToggle from '@/components/MoneyToggle';
 import { ANSWER_HOURS, bookAgainHref, clientGone, orderEnd, orderPhrase, visitUnclosed, type OrderRole } from '@/lib/orders';
-import { lengthWords, visitDays } from '@/lib/visit-length';
+import { agreedLength, lengthWords, visitDays } from '@/lib/visit-length';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot, pacificToday, prefLabel, slotLabel } from '@/lib/time';
@@ -38,7 +40,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
   const from = page * PAST_STEP;
   const own = ownOrders(me);
-  const COLS = 'id, client_id, client_name, pro_name, company_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, day_pref, hours, price_estimate, price_usual, price_whole, price_by, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
+  const COLS = 'id, client_id, client_name, pro_name, company_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, day_pref, hours, price_estimate, price_usual, price_whole, price_by, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title, hours), quotes!quotes_booking_id_fkey(status, valid_until)';
   // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
   // and older ones a tap away (one more row tells whether there are more).
   const openAll = async () => {
@@ -74,6 +76,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const steps = await stepsOf(sb, rows.filter((b) => ['cancelled', 'requested'].includes(b.status)).map((b) => b.id as string), ['status', 'expired', 'created', 'rescheduled', 'time_set']);
   const stepsBy = new Map<string, typeof steps>(); for (const e of [...steps].reverse()) stepsBy.set(e.booking_id, [...(stepsBy.get(e.booking_id) ?? []), e]);
   for (const b of rows) { const ev = stepsBy.get(b.id) ?? []; b.end = orderEnd(b.status, ev); b.asked_at = ev.filter((e) => ['created', 'rescheduled', 'time_set'].includes(e.type)).pop()?.created_at ?? b.created_at; }
+  // How long a job takes for its client, as on the order's own page: only where the accepted quote says more than the calendar keeps.
+  const longer = rows.filter((b) => b.client_id === me.id && b.starts_at && b.status !== 'cancelled' && agreedLength(b.hours, b.quote?.hours) !== (b.hours ?? null));
+  const lengths = await stepsOf(sb, longer.map((b) => b.id as string), ['visit_hours', 'quote_accepted']); for (const b of longer) b.takes = agreedLength(b.hours, b.quote?.hours, lengths.filter((e) => e.booking_id === b.id));
   const failed = openRes.failed || Boolean(pastErr) || got.some(([v, r]) => Boolean(v.error || r.error));
   const today = pacificToday();
   const billsOf = (id: string) => (invs ?? []).filter((v: any) => v.booking_id === id);
@@ -107,6 +112,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     const again = bookAgainHref(b);
     return again ? { href: again, label: 'Book again' } : null;
   };
+  // "Hide amounts" (kept on this device): the prices of my own work, not those of what I ordered myself
+  const hides = await moneyHidden(), dots = hides && rows.some((b) => roleOf(b) !== 'client' && b.status !== 'cancelled' && namedPrice(b) != null);
   const card = (b: any, off = false) => {
     const role = roleOf(b); const ph = orderPhrase(b, role);
     const pro = b.pro?.display_name ?? b.pro_name ?? '', who = pro || (b.company?.name ?? b.company_name ?? ''); // (the name of a page that was stopped stays on its orders)
@@ -117,18 +124,19 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     const again = role === 'client' && ['done', 'cancelled'].includes(b.status) && step?.label !== 'Book again' ? bookAgainHref(b) : null;
     // The number only when somebody named it (a quote, or the pro's own price, said so); else one line on where the price
     // comes from, while the job is open.
+    const long = b.takes ?? b.hours;
     const price = off ? null : namedPrice(b); const noPrice = off ? '' : noPriceWords(b, role, quoteWaits(b.quotes, today), visitUnclosed(b)); const unit = off ? null : ownUnit(b), kind = priceKind(b);
     return (
       <div key={b.id} className={`card bk ocard${role === 'client' ? ' has-ava' : ''}`}>
         {role === 'client' && <span className="ocard-ava" aria-hidden><Figure name={who || '?'} accent={b.pro?.accent ?? '#B57A50'} photo={b.pro?.photo_url ?? null} /></span>}
         <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
           <Link href={`/orders/${b.id}`} className="ocard-link"><b>{jobName(b, lang, tr('Estimate visit'))}</b></Link>
-          <span className="mu sm"> · {role === 'client' ? who || tr('Your pro') : shownName(b.client_name, tr, 'Client')}{role === 'office' && pro ? ` · ${tr('Tech:')} ${pro}` : ''}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : b.status === 'assigning' && b.day_pref ? ` · ${tr('Preferred')}: ${role === 'client' ? prefLabel(b.day_pref, b.created_at, tr) : wishedDay(b, tr, lang)}` : ''}{b.starts_at && !off && visitDays(b.hours) > 1 ? ` · ${tr('about {time}', { time: lengthWords(b.hours, lang) })}` : ''}</span>
+          <span className="mu sm"> · {role === 'client' ? who || tr('Your pro') : shownName(b.client_name, tr, 'Client')}{role === 'office' && pro ? ` · ${tr('Tech:')} ${pro}` : ''}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : b.status === 'assigning' && b.day_pref ? ` · ${tr('Preferred')}: ${role === 'client' ? prefLabel(b.day_pref, b.created_at, tr) : wishedDay(b, tr, lang)}` : ''}{b.starts_at && !off && visitDays(long) > 1 ? ` · ${tr('about {time}', { time: lengthWords(long, lang) })}` : ''}</span>
           {noPrice && <><br /><span className="mu xs">{tr(noPrice)}</span></>}
           {bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return <span key={v.id} className="obill sm">🧾 {tr('Bill')} <span className="num">{usd(Number(v.total))}</span> <span className={`badge ${st.tone}`}>{st.tone === 'e' ? '⚠ ' : ''}{st.text}</span></span>; })}
           {role !== 'client' && b.status === 'requested' && ph.tone === 'act' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.asked_at, tr) })}</span>{role === 'pro' && !b.company_id && !b.quote_id && <span className="mu xs"> · {tr('sent only to you · free')}</span>}</>}</span>
         {(price != null || step || again) && <span className="ocard-end">
-          {price != null && <span className="ocard-sum"><b className="num" style={{ fontSize: 22 }}>{priceFrom(b) && !unit && <small className="mu sm">{tr('from')} </small>}{usdShort(price)}{unit && <small className="mu sm"> {tr(unit)}</small>}</b>{(kind === 'own' || kind === 'shown') && <small className="mu xs">{tr(ownPriceWords(role, Boolean(b.company_id), kind))}</small>}</span>}
+          {price != null && <span className="ocard-sum"><b className="num" style={{ fontSize: 22 }}>{priceFrom(b) && !unit && <small className="mu sm">{tr('from')} </small>}{hides && role !== 'client' ? HIDDEN_AMOUNT : usdShort(price)}{unit && <small className="mu sm"> {tr(unit)}</small>}</b>{(kind === 'own' || kind === 'shown') && <small className="mu xs">{tr(ownPriceWords(role, Boolean(b.company_id), kind))}</small>}</span>}
           {(step || again) && <span className="ocard-btns">
             {step && <Link className={`btn sm${step.label === 'Book again' ? ' ghost' : ''}`} href={step.href}>{tr(step.label)}</Link>}
             {again && <Link className="btn ghost sm" href={again}>{tr('Book again')}</Link>}</span>}
@@ -145,6 +153,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       <div className="eyebrow">{tr('What was agreed, when, and what is next')}</div>
       {/* a working pro reaches this page from the "Requests" tab: the page says the same */}
       <h1 className="pt">{tr(client ? 'Orders' : 'Requests')}</h1>
+      {dots && <div className="chips" style={{ marginBottom: 14 }}><MoneyToggle hidden tr={tr} /></div>}
       {(homeJobs || hasBills) && <p className="sm orders-links">
         {homeJobs && <span><Link href="/my-home">🏠 {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></span>}
         {hasBills && <span><Link href="/account/bills">🧾 {tr('My bills')}</Link> <span className="mu xs">· {tr('what is due and what is paid')}</span></span>}</p>}

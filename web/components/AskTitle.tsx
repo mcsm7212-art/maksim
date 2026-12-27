@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { useLang, useT } from './I18n';
+import { textLang } from '@/lib/text-lang';
 
 type Similar = { id: string; title: string; answers: number; solved: boolean };
 /** The question in one line, and right under it what was asked and answered already, while the person types (/api/similar).
@@ -22,7 +23,7 @@ export default function AskTitle({ start }: { start?: string }) {
     <input className="inp" name="title" maxLength={140} required defaultValue={start} onChange={(e) => look(e.target.value)} placeholder={t('E.g. “Why does my faucet drip?”')} aria-label={t('Your question')} />
     <div role="status" className={list.length ? 'similar' : undefined}>{list.length > 0 && <>
       <b className="sm">{t('Similar questions, already answered')}</b>
-      <ul>{list.map((x) => <li key={x.id}><Link className="tap" href={`/questions/${x.id}`} target="_blank" prefetch={false}>{x.title} ↗</Link> <span className="mu xs">{nForm(x.answers, lang, FORMS.answers)}{x.solved && ` · ✓ ${t('Solved')}`}</span></li>)}</ul>
+      <ul>{list.map((x) => <li key={x.id}><Link className="tap" href={`/questions/${x.id}`} target="_blank" prefetch={false} lang={textLang(x.title)}>{x.title} ↗</Link> <span className="mu xs">{nForm(x.answers, lang, FORMS.answers)}{x.solved && ` · ✓ ${t('Solved')}`}</span></li>)}</ul>
     </>}</div>
   </div>);
 }

@@ -23,6 +23,7 @@ import { nameForms, nameInText, shownName } from '@/lib/shown-name';
 import { knownPros } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('Neighbors');
 export const dynamic = 'force-dynamic';
@@ -51,7 +52,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
   return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>{top}
       <p className="mu sm ask-over">{tr('Whom do you recommend?')}</p>
-      <h1 className="pt rec-h">{k.body}</h1>
+      <h1 className="pt rec-h" lang={textLang(k.body)}>{k.body}</h1>
       <p className="mu xs">{k.mine ? tr('Your question') : shownName(k.name, tr)} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}{k.city} · <Ago at={k.createdAt} lang={lang} />{!k.mine && <> · <ReportLink what="ask" id={k.id} tr={tr} admin={admin} /></>}</p>
       {k.found && <p className="okmsg">✓ {k.mine ? tr('You found someone. We do not remind your neighbors of this question any more.') : nameForms(tr('{name} has found someone already.', { name: nameInText(k.name, tr, lang) }), lang)}</p>}
       {k.mine && !k.found && (!hood.on || hood.city?.toLowerCase() !== k.city.toLowerCase()) && <p className="note">{hood.on ? tr('You live in {city} now, so your former neighbors do not see this question any more. Still looking? Ask again.', { city: hood.city! }) : tr('Neighbors are off, so nobody sees this question now.')} <Link className="tap" href={hood.on ? '/neighbors?ask=1' : '/neighbors'}>{tr(hood.on ? 'Ask your neighbors' : 'Turn neighbors on')} →</Link></p>}
@@ -70,7 +71,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
               {recs.map((r) => (
                 <div key={r.id} id={`r-${r.id}`} className="rec-line">
                   <span className="xs mu">👍 <b>{r.mine ? tr('You') : shownName(r.name, tr, 'A neighbor')}</b>{r.hadJob && <> · ✓ {tr('had a finished job here')}</>} · <Ago at={r.createdAt} lang={lang} />{!r.mine && <> · <ReportLink what="rec" id={r.id} tr={tr} admin={admin} /></>}</span>
-                  {r.note && <p className="user-text">{r.note}</p>}
+                  {r.note && <p className="user-text" lang={textLang(r.note)}>{r.note}</p>}
                   {r.mine && <ActionForm action={takeBack}><input type="hidden" name="rec" value={r.id} /><input type="hidden" name="back" value={page} /><button className="linkbtn xs mu" aria-label={`${tr('Take back')}: ${pro.name}`}>{tr('Take back')}</button></ActionForm>}
                 </div>))}
               {!me.pro && <div className="chips" style={{ marginTop: 10 }}>

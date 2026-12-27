@@ -4,6 +4,7 @@ import { KIND_LABEL, type BillWords } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import { apart, typedWords, type Held } from './kept';
 import { ALSO, JUST, OLD } from './words';
+import Spoken from '@/components/Spoken';
 
 const SAY = { items: 'Lines', tax_rate: 'Sales tax on materials, %', due_days: 'When is it due?', payment_instructions: 'How the client can pay', notes: 'Notes for the client' } as const;
 /** What was typed for a bill, only the parts that `site` says in another way. */
@@ -11,7 +12,7 @@ export function Typed({ typed, site }: { typed: BillWords; site: BillWords }) {
   const t = useT();
   const words = (k: keyof BillWords) => (k === 'items' ? typed.items.map((l) => `${t(KIND_LABEL[l.kind])}: ${l.description || '—'} · ${Number.isNaN(l.qty) ? '—' : l.qty} × ${Number.isNaN(l.price) ? '—' : usd(Math.abs(l.price))}`).join('\n')
     : k === 'due_days' ? (typed.due_days ? t('{n} days after it is sent', { n: typed.due_days }) : t('When the client gets it')) : String(typed[k] ?? '')) || '—';
-  return <dl className="inv-facts">{apart(typed, site).map((k) => <div key={k}><dt>{t(SAY[k])}</dt><dd className="user-text" style={{ whiteSpace: 'pre-wrap' }}>{words(k)}</dd></div>)}</dl>;
+  return <dl className="inv-facts">{apart(typed, site).map((k) => <div key={k}><dt>{t(SAY[k])}</dt><dd className="user-text" style={{ whiteSpace: 'pre-wrap' }}><Spoken text={words(k)} /></dd></div>)}</dl>;
 }
 
 /** Beside the form of a bill: what the pro typed for it before somebody changed the draft, or in another tab, and the two ways to go on.

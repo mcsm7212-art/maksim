@@ -184,6 +184,7 @@ const DID = {
   'chat-gone': 'The report is closed. The one who sent it has closed the account, so nobody reads your answer: it stays in the journal.',
   counted: 'The review counts in full now.', reduced: 'The review stays, and counts less in the rating.', 'hidden-own': 'The review is hidden. The one who wrote it got a note.',
   removed: 'It is removed. The writer got a note with your reason and may ask once to look again.', 'removed-gone': 'It is removed. The writer’s account is closed, so nobody gets a note.', stays: 'It stays on the site. The reports are closed, and the people who sent them got a note.', gone: 'The reports are closed, and the people who sent them got a note.',
+  'stays-none': 'It stays on the site. The reports are closed. There was nobody to send a note to.', 'gone-none': 'The reports are closed. There was nobody to send a note to.',
   back: 'It is back on the site. The writer got a note.', 'back-under': 'It may stand on the site again, but what it stood under is removed, so nobody sees it now. The writer got a note that says so.', 'stays-removed': 'It stays removed. The writer got a note with your answer.', 'stays-removed-gone': 'It stays removed. The writer’s account is closed, so nobody gets a note.',
   chat: 'The report is closed, and your answer is sent.', answered: 'Your answer is sent.',
 } as const;

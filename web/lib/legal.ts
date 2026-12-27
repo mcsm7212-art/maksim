@@ -283,7 +283,7 @@ const PRIVACY_ES: LegalDoc = {
     { h: '5. Sus derechos de privacidad en California', p: [
       'Tiene derecho a saber qué información personal recopilamos, usamos y divulgamos; a obtener una copia; a eliminarla; a corregirla; a excluirse de la venta o el intercambio (no vendemos ni compartimos); a limitar el uso de información sensible (solo la usamos para prestar el servicio y verificar profesionales); y a no ser discriminado por ejercer estos derechos.',
       `Para hacer una solicitud, escriba a ${C} desde el correo de su cuenta. Verificaremos su identidad y responderemos en un plazo de 45 días. Un agente autorizado puede hacer la solicitud por usted con su permiso por escrito.`,
-      'Puede descargar una copia de sus datos y eliminar una cuenta de cliente usted mismo en la página Mis datos (Mi cuenta → Mis datos); la eliminación se confirma con un código enviado a su correo. Las cuentas de profesionales y empresas se cierran a través de soporte, porque tienen una página pública, clientes y a veces un equipo.',
+      'Puede descargar una copia de sus datos y eliminar una cuenta de cliente, sin pasar por soporte, en la página Mis datos (Mi cuenta → Mis datos); la eliminación se confirma con un código enviado a su correo. Las cuentas de profesionales y empresas se cierran a través de soporte, porque tienen una página pública, clientes y a veces un equipo.',
     ] },
     { h: '6. Menores', p: ['NovaFides no es para menores de 18 años y no recopilamos a sabiendas información de menores.'] },
     { h: '7. Seguridad', p: ['Usamos cifrado en tránsito, reglas de acceso en cada tabla de la base de datos y códigos de acceso en lugar de contraseñas. Ningún sistema es perfectamente seguro; mantenga segura su cuenta de correo.'] },

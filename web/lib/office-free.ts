@@ -2,7 +2,7 @@
 // (components/AssignForm), which counts again when the office picks another time or another length: the list and the warning under
 // it never say two different things. Nothing here talks to the database, which checks the visits and the calendar again on "Save".
 import { atPacific, pacificParts } from './time';
-import { visitDays, visitEndMs } from './visit-length';
+import { lengthOk, visitDays, visitEndMs } from './visit-length';
 export { visitDays };
 
 /** What is taken of a technician's time: their visits, each with its length (null: nobody said, two hours) and when it was finished,
@@ -64,9 +64,10 @@ export function restDays(start: string | number, hours: number | null | undefine
   for (let i = 1; i < visitDays(hours); i++) { const noon = atPacific(p.y, p.m, p.d + i, 12); if (!weekdays.includes(pacificParts(noon).weekday)) out.push(noon.toISOString()); }
   return out;
 }
-/** When a visit ends in a calendar: a job of several days at 6 PM Bay Area time of its last day, whenever it begins and whatever the clocks do in between (34 hours from 4 PM ended at 2 AM of a third day). */
+/** When a visit ends in a calendar: a job of several days at 6 PM Bay Area time of its last day, whenever it begins and whatever the clocks do in between (34 hours from 4 PM ended at 2 AM of a third day).
+ *  A length that nobody can plan is that of a finished job (0111 calendar_feed): it ended just then. */
 export function calendarEnd(start: string | number, hours: number | null | undefined): Date {
-  const days = visitDays(hours); if (days < 2) return new Date(visitEndMs(start, hours));
+  const days = visitDays(hours); if (days < 2 || !lengthOk(Number(hours))) return new Date(visitEndMs(start, hours));
   const p = pacificParts(new Date(start)); return atPacific(p.y, p.m, p.d + days - 1, 18);
 }
 

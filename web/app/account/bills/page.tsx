@@ -56,7 +56,7 @@ export default async function MyBills() {
   const toPay = all.filter((v) => v.status === 'sent' && !v.client_paid_at && !nothingToPay(v)).sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));
   const told = all.filter((v) => v.status === 'sent' && v.client_paid_at && !nothingToPay(v));
   const paid = [...all.filter((v) => v.status === 'paid').sort((a, b) => at(b.paid_at) - at(a.paid_at)), ...free];
-  const voided = all.filter((v) => v.status === 'void');
+  const voided = all.filter((v) => v.status === 'void').sort((a, b) => at(b.voided_at) - at(a.voided_at));
   const due = toPay.reduce((n, v) => n + v.total, 0);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>

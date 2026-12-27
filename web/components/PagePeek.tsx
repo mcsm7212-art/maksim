@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, useState } from 'react';
 import { useT } from './I18n';
+import OverPage from './OverPage';
 
 // Inside the preview only the page itself is shown (no site menu, footer or bottom bar).
 // Only the top of the pro page (name, trade, popular jobs, figure): nothing below it and no scrolling.
@@ -21,7 +22,7 @@ export default function PagePeek({ href, img, label, title }: { href: string; im
   const [h, setH] = useState(760); // the page top's height at 1100 px wide
   const [vw, setVw] = useState({ w: 1300, h: 900 });
   useEffect(() => { if (!big) return; const r = () => setVw({ w: innerWidth, h: innerHeight }); r(); addEventListener('resize', r); return () => removeEventListener('resize', r); }, [big]);
-  const sc = Math.min(1, (vw.w * 0.96) / 1100, (vw.h * 0.92 - 52) / h);
+  const sc = Math.min(1, Math.min(vw.w * 0.96, vw.w - 32) / 1100, (vw.h * 0.92 - 52) / h); // (on a phone the room beside it is 16 px on both sides)
   const loaded = (f: HTMLIFrameElement) => { clean(f); setTimeout(() => { const v = topHeight(f); if (v) setH(Math.min(1000, v)); }, 120); };
   // Next to the picture (right side, or left if there is no room), fully inside the window.
   const place = () => {
@@ -35,20 +36,16 @@ export default function PagePeek({ href, img, label, title }: { href: string; im
   const fine = () => typeof window !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches;
   const enter = () => { if (!fine()) return; if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setHover(place()), 250); };
   const leave = () => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setHover(null), 200); };
-  useEffect(() => {
-    if (!big) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setBig(false); };
-    document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k);
-  }, [big]);
   return (
     <span className="peek" ref={me} onMouseEnter={enter} onMouseLeave={leave}>
       <button type="button" className="peek-thumb" onClick={() => { setHover(null); setBig(true); }} aria-label={`${t('Example page')}: ${title}`}>
         <img src={img} alt="" loading="lazy" /><span>{label}</span>
       </button>
-      {hover && !big && <span className="peek-pop" role="button" tabIndex={-1} style={{ left: hover.x, top: hover.y }} onClick={() => { setHover(null); setBig(true); }}>
+      {hover && !big && <span className="peek-pop" role="button" tabIndex={-1} style={{ left: hover.x, top: hover.y }} onClick={() => { me.current?.querySelector('button')?.focus({ preventScroll: true }); setHover(null); setBig(true); }}>{/* (this picture goes: the window gives the focus back to the button) */}
         <span className="peek-frame" style={{ height: Math.round(h * 0.33) }}><iframe src={href} title={title} loading="lazy" tabIndex={-1} scrolling="no" style={{ height: h }} onLoad={(e) => loaded(e.currentTarget)} /></span>
         <small>{t('Click to open it bigger')}</small>
       </span>}
-      {big && <span className="peek-modal" role="dialog" aria-modal="true" aria-label={title} onClick={() => setBig(false)}>
+      {big && <OverPage className="peek-modal" label={title} onClose={() => setBig(false)}>
         <span className="peek-box" style={{ width: Math.round(1100 * sc) }} onClick={(e) => e.stopPropagation()}>
           <span className="peek-top"><b>{title}</b> <span className="mu xs">· {t('Example page')}</span><button type="button" className="btn ghost sm" onClick={() => setBig(false)}>✕ {t('Close')}</button></span>
           {/* only to look at: the page is shown whole (1100 px wide, scaled to fit) and nothing inside can be clicked */}
@@ -56,7 +53,7 @@ export default function PagePeek({ href, img, label, title }: { href: string; im
             <iframe src={href} title={title} scrolling="no" tabIndex={-1} style={{ height: h, transform: `scale(${sc})` }} onLoad={(e) => loaded(e.currentTarget)} />
           </span>
         </span>
-      </span>}
+      </OverPage>}
     </span>
   );
 }

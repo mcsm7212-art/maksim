@@ -4,6 +4,7 @@ import { laterKey, type Later } from '@/lib/book-later';
 import { dropForeign } from '@/lib/drafts';
 import { prefLabel, slotLabel } from '@/lib/time';
 import { useT } from './I18n';
+import Spoken from './Spoken';
 
 /** What the client wrote in the booking form after their request had arrived already (lib/book-later): the parts named in `not`,
  *  which this order does not hold, to look at and to take into the chat with one tap. `photos`: the ones the order has; `told`: the
@@ -28,7 +29,7 @@ export default function LaterWords({ order, not, photos, told }: { order: string
   return (
     <div className="card formcard later" style={{ marginBottom: 12 }}>
       <b>{t('What you changed after that, and this request does not have:')}</b>
-      {rows.length > 0 && <dl className="inv-facts">{rows.map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd className="user-text" style={{ whiteSpace: 'pre-wrap' }}>{v}</dd></div>)}</dl>}
+      {rows.length > 0 && <dl className="inv-facts">{rows.map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd className="user-text" style={{ whiteSpace: 'pre-wrap' }}><Spoken text={v} /></dd></div>)}</dl>}
       {pics.length > 0 && <div className="later-pics">{pics.map((u, i) => <img key={u} src={u} alt={t('Photo {n}', { n: i + 1 })} width={72} height={72} />)}
         <span className="mu xs">{t('These photos are not in the request: send them in the chat.')}</span></div>}
       {gone && <span className="sm">{t('Photos you added after that did not come back with the page, and this request does not have them: send them in the chat.')}</span>}

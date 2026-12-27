@@ -69,7 +69,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   if (may === 'office') {
     const co = me.pro.company_id ? read(await sb.from('companies').select('slug, name').eq('id', me.pro.company_id).maybeSingle()) : null;
     return page(<div className="card formcard">
-      <p style={{ margin: 0 }}>{tr('You work under your company’s license, so its office decides who comes to its jobs. Write to the office what help you need and when.')}</p>
+      <p style={{ margin: 0 }}>{tr('You work for a company, so its office decides who comes to its jobs. Write to the office what help you need and when.')}</p>
       <div className="chips">{co?.slug && <Press action={openChat} nav><input type="hidden" name="company" value={co.slug} /><button className="btn sm">💬 {tr('Write to the office')}</button></Press>}{chat}</div>
     </div>);
   }

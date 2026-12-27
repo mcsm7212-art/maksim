@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { T } from '@/lib/i18n-base';
 import { inviteState, inviteWhen, type InviteWith, type MayInvite } from '@/lib/job-invites';
+import { textLang } from '@/lib/text-lang';
 
 /** One job invite as a line that opens its page: who, when and where, what to do, and what it is at now. */
 export function InviteLine({ v, tr }: { v: InviteWith; tr: T }) {
@@ -9,7 +10,7 @@ export function InviteLine({ v, tr }: { v: InviteWith; tr: T }) {
     <Link className={`inv-line${!v.mine && v.status === 'asked' && st.tone === 'p' ? ' hot' : ''}`} href={`/friends/job/${v.id}`}>
       <span><b>{!v.name ? tr(v.mine ? 'You invited a colleague' : 'A colleague invites you') : v.mine ? tr('You invited {name}', { name: v.name }) : tr('{name} invites you', { name: v.name })}</b> <span className={`badge ${st.tone}`}>{st.text}</span></span>
       <span className="sm">{inviteWhen(v, tr)} · {v.city}</span>
-      <span className="mu sm inv-task">{v.task}</span>
+      <span className="mu sm inv-task" lang={textLang(v.task)}>{v.task}</span>
     </Link>
   );
 }

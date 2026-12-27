@@ -3,7 +3,7 @@ import type { Lang, T } from '@/lib/i18n-core';
 import { getMe } from '@/lib/auth';
 import { INSURANCE } from '@/lib/insurance';
 import { licenseOf } from '@/lib/license-of';
-import { minBars } from '@/lib/pro-price';
+import { handyRule, minBars } from '@/lib/pro-price';
 import { BY_HAND } from '@/lib/pro-start';
 import { proReady } from '@/lib/pro-today';
 import { dateLabel } from '@/lib/time';
@@ -49,7 +49,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
   const seen = insurance?.insured && insurance.insurance_kind ? INSURANCE[insurance.insurance_kind as InsuranceKind] : null; const claims = Boolean(!seen && insurance?.insurance_claimed);
   const showChecks = pending || !row.id_verified || claims || (showLicense && (lic === 'pending' || lic === 'expired'));
   // Without a license (or as a handyman) the $1,000 rule always stands on the dashboard; the checks card says it when it shows.
-  const unlicensed = !team && (row.trade === 'handyman' || lic !== 'verified');
+  const unlicensed = row.trade === 'handyman' || (!team && lic !== 'verified');
   const ruleInChecks = showChecks && showLicense && lic !== 'verified';
   const date = (d?: string | null) => (d ? ` · ${dateLabel(d, lang)}` : '');
 
@@ -68,8 +68,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
   </ul>;
 
   return <>
-    {unlicensed && !ruleInChecks && <p className="note sm lic-rule" style={{ margin: '0 0 12px' }}>{tr(row.trade === 'handyman'
-      ? 'Handyman work: jobs under $1,000 total (labor and materials), with no permit, working alone. Bigger jobs need a CSLB license.'
+    {unlicensed && !ruleInChecks && <p className="note sm lic-rule" style={{ margin: '0 0 12px' }}>{tr(row.trade === 'handyman' ? handyRule(team)
       : 'No CSLB license: you take jobs under $1,000 total (labor and materials), with no permit, working alone.')}
       {row.trade !== 'handyman' && <> <Link href="/account/profile#license">{tr('Add a license number')}</Link></>}</p>}
     {showChecks && <div className="card todo-card pro-checks" style={{ marginBottom: 12 }}>
@@ -94,7 +93,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
       {/* (nobody can book a job that no license allows, nor a pro without a working day: then only what is open is said) */}
       {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr(minBars({ trade: row.trade, minJob: row.min_job, license: licenseOf(row).license }) || (days === 0 && row.accepting !== false) ? 'Already open to you: your page is in search with the label “New · not checked yet”.' : row.accepting === false
         ? 'Already open to you: your page is in search with the label “New · not checked yet”. New jobs are paused: turn them on at the top when you are ready.'
-        : licenseOf(row).license ? 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs and write to you.'
+        : row.trade !== 'handyman' && licenseOf(row).license ? 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs and write to you.'
           : 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
       {/* the one thing the pro can do while NovaFides checks: see the page clients see */}
       {pending && <Link className="sm" href={`/pro/${slug}`}>{tr('See your page as clients see it')} →</Link>}

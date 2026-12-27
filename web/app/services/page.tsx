@@ -21,7 +21,7 @@ export default async function Services() {
       <p className="mu" style={{ maxWidth: '64ch' }}>{tr('Typical totals for the Bay Area (labor and standard parts). You agree on the price in a quote before work starts.')}</p>
       {GROUPS.map(({ trade, groups }) => (
         <div key={trade} style={{ marginTop: 26 }}>
-          <h3 id={trade}>{tr(TRADES[trade].name)}</h3>
+          <h2 className="h3" id={trade}>{tr(TRADES[trade].name)}</h2>
           <div className="svc-groups">
             {groups.map((g) => (
               <div key={g} className="card svc-group"><b>{gname(trade, g)}</b>
@@ -30,7 +30,7 @@ export default async function Services() {
               </div>))}
           </div>
         </div>))}
-      <h3 style={{ marginTop: 30 }}>{tr('Pros by city')}</h3>
+      <h2 className="h3" style={{ marginTop: 30 }}>{tr('Pros by city')}</h2>
       <div className="chips">{CITIES.map((c) => { const has = real.some((p) => worksNear(p, { lat: c.lat, lng: c.lon }));
         return <Link key={c.name} className="chip" href={`/near/${citySlug(c.name)}`} style={has ? undefined : { opacity: 0.6 }}>{c.name}{!has && <span className="mu xs"> · {tr('soon')}</span>}</Link>; })}</div>
     </div></section>

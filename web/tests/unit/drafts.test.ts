@@ -1,6 +1,6 @@
 // What a tab of the browser keeps of a request that is not sent yet (lib/drafts): a sign-out in one tab empties the others too before they read
 // anything, and the words of a booking go along into an estimate only once. Run: npx tsx --conditions=react-server tests/unit/drafts.test.ts
-import { afterOut, bookKey, carryPrint, dropForeign, forgetDrafts, lastOut, oldWords, picsKey } from '../../lib/drafts';
+import { afterOut, beganAt, begun, bookKey, carryPrint, dropForeign, forgetDrafts, lastOut, oldWords, picsKey, standsAt } from '../../lib/drafts';
 let bad = 0, n = 0; const is = (what: string, got: unknown, want: unknown) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAIL ${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
 /** A storage as the browser has it: its keys are its own fields, its methods are not. */
 const store = () => {
@@ -36,4 +36,12 @@ const d = { svc: 'faucet', qa: 'Old or new? New', notes: 'It drips', address: '1
 is('the same words give the same print, whatever else changes', carryPrint({ ...d, address: '', _key: 'z', _went: print, notes: ' It drips\n' }, { ...p }), print);
 is('another job, other words, another answer, one photo more: new', [{ ...d, svc: 'toilet' }, { ...d, notes: 'It drips a lot' }, { ...d, qa: '' }].map((x) => carryPrint(x, p) === print).concat(carryPrint(d, { urls: [...p.urls, 'https://x/b.jpg'], pics: p.pics }) === print), [false, false, false, false]);
 is('nothing written: no print', [carryPrint(null, null), carryPrint({ address: '12 Oak St' }, { urls: [], pics: [] })], ['', '']);
+
+// A new profile that was begun and not sent: what counts as begun, and the way back to the form as it was opened.
+const at = (search: string) => Object.defineProperty(globalThis, 'location', { value: { search }, configurable: true }), k = 'nf_draft_pro-new', only = (part: string, v: string) => { for (const x of ['', '_photo', '_work', '_map', '_custom']) all.removeItem(k + x); all.setItem(k + part, v); return begun('pro-new'); };
+is('nothing was typed', [begun('pro-new'), only('_map', '{"pts":null}'), only('_work', '[]'), only('_photo', 'null'), only('_photo', '{"gone":true}'), only('_custom', '{"rows":[{"name":"","price":"","cat":"","ci":-1}],"cats":[]}'), only('_went', '{"f":{}}'), only('_trade', 'x')], Array(8).fill(false));
+is('words, a tick, a photo, an area, a job of one\'s own', [only('', '{"name":"Sam"}'), only('', '{"insured":true}'), only('_photo', '{"figure":null,"photo":"https://x/a.jpg","accent":null}'), only('_work', '["https://x/a.jpg"]'), only('_map', '{"pts":[[37.4,-122.2],[37.5,-122.2],[37.5,-122.3]]}'), only('_custom', '{"rows":[{"name":"Fence","price":"","cat":"","ci":-1}],"cats":[]}')], Array(6).fill(true));
+for (const x of Object.keys(all)) if (x.startsWith(k)) all.removeItem(x); at('?invite=abc'); standsAt('pro-new'); is('opened by an invite', [beganAt('pro-new'), begun('pro-new')], ['?invite=abc', false]);
+at(''); standsAt('pro-new'); is('nothing was typed there: opened without one it forgets it', beganAt('pro-new'), '');
+at('?invite=abc'); standsAt('pro-new'); all.setItem(k, '{"name":"Tim"}'); at(''); standsAt('pro-new'); is('begun with it: it is kept', beganAt('pro-new'), '?invite=abc'); forgetDrafts(); is('a sign-out forgets both', [beganAt('pro-new'), begun('pro-new')], ['', false]);
 console.log(bad ? `${bad} of ${n} failed` : `${n} checks of what a tab keeps passed`); process.exit(bad ? 1 : 0);

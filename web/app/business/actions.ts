@@ -37,6 +37,8 @@ function assignError(m: string): string {
   if (m.includes('not on this company team')) return 'This technician is not on your team any more.';
   if (m.includes('technician not checked')) return 'NovaFides has not checked this technician yet, so the office cannot give them visits. Choose another technician.';
   if (m.includes('technician unavailable')) return 'This technician cannot take jobs now. Choose another technician.';
+  // (the client and they have blocked one another, or it is their own order: the office does not read which, 0109)
+  if (m.includes('technician barred')) return 'This technician cannot take this client’s visits. Choose another technician.';
   if (m.includes('request closed')) return 'This request closed an hour before the visit: nobody confirmed it in time. The client gets a notification and can book again.';
   if (m.includes('job is closed')) return 'This job is already closed.';
   return 'Could not save. Please try again.';

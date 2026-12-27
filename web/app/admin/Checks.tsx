@@ -16,6 +16,7 @@ import { approveCompany, approvePro, extOk, extRemove, licenseEnded, licenseFoun
 import { whySay } from '@/lib/refusal';
 import { NO_VISITS, stoodOf, type Needs, type Person, type Queue, type Stood, type Twin, type Visits } from './data';
 import Reach from './Reach';
+import { textLang } from '@/lib/text-lang';
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @next/next/no-img-element */
 type Say = { tr: T; lang: Lang };
@@ -31,7 +32,7 @@ export const Num = ({ n, tr }: { n: string; tr: T }) => <a href={cslbUrl(n)} tar
 
 /** The same license number on another checked page: whose page it is (twinsOf). A second page gets it only after this was read. */
 const twinSay = (x: Twin, tr: T) => tr('This number already stands on the checked page of {name}.', { name: x.name });
-export const Twins = ({ list, tr }: { list?: Twin[]; tr: T }) => (list?.length ? <span className="note sm">{list.map((x) => <span key={x.id} style={{ display: 'block' }}>⚠ {twinSay(x, tr)} <Link className="tap" href={`/${x.kind}/${x.slug}`} target="_blank">{tr(x.kind === 'pro' ? 'Open profile' : 'Open the company page')} ↗</Link></span>)}</span> : null);
+export const Twins = ({ list, tr }: { list?: Twin[]; tr: T }) => (list?.length ? <span className="note sm">{list.map((x) => <span key={x.id} style={{ display: 'block' }}>⚠ {twinSay(x, tr)} <Link className="tap" href={`/${x.kind}/${x.slug}`} target="_blank" aria-label={`${tr(x.kind === 'pro' ? 'Open profile' : 'Open the company page')}: ${x.name}`}>{tr(x.kind === 'pro' ? 'Open profile' : 'Open the company page')} ↗</Link></span>)}</span> : null);
 /** The pages that were named, for the action to compare with the ones of now (unseenTwin). */
 const twinIds = (list?: Twin[]) => (list ?? []).map((x) => x.id).join(' ');
 
@@ -71,7 +72,7 @@ export function PersonTools({ p, at, tr }: { p: Person | undefined; at: Queue; t
 export type Refused = { reason: string; at: string; again_at: string | null; again_words: string | null };
 const RefusedSay = ({ r, tr, lang }: { r: Refused } & Say) => (<>
   <span className="sm"><b>{tr('Why:')}</b> <span className="rep-text">{whySay(r.reason, tr)}</span> <span className="mu xs">· {dateLabel(r.at, lang)}</span></span>
-  {r.again_at && <span className="note sm"><b>{tr('Asks to look again:')}</b> <span className="rep-text">“{r.again_words}”</span> <span className="mu xs">· {dateLabel(r.again_at, lang)}</span></span>}</>);
+  {r.again_at && <span className="note sm"><b>{tr('Asks to look again:')}</b> <span className="rep-text" lang={textLang(r.again_words)}>{tr('“{q}”', { q: r.again_words ?? '' })}</span> <span className="mu xs">· {dateLabel(r.again_at, lang)}</span></span>}</>);
 /** What stands on a card beside its question, for the database to compare (card_moved, 0112), and the mark of what the card says. */
 const Card = ({ status, refused, asked, card }: { status: string; card?: string | null } & Stood) => <><input type="hidden" name="was" value={status} /><input type="hidden" name="refused" value={refused} /><input type="hidden" name="asked" value={asked} />{card && <input type="hidden" name="card" value={card} />}</>;
 /** The words of the page, as clients read them. */
@@ -103,14 +104,14 @@ export function ProCheck({ p, r, at, auto = null, visits, twins, tr, lang }: { p
   const miss = [!ourFile(p.photo_url) && tr('a photo'), !many(p.services) && !many(p.own) && tr('prices'), !p.service_polygon && p.base_lat == null && tr('a work area on the map'), !many(p.work) && tr('photos of their work'), !p.bio && tr('a few words about themselves')].filter(Boolean);
   // the conditions and the phone the page names: an approval is for them too (pro_card, 0112)
   const terms = [Number(p.trip_fee) > 0 && `${tr('Visit fee')}: ${usdShort(Number(p.trip_fee))}`, Number(p.min_job) > 0 && tr('smallest job {sum}', { sum: usdShort(Number(p.min_job)) }),
-    p.urgent_ok && (Number(p.urgent_fee) > 0 ? tr('Takes urgent calls · +${fee} call-out', { fee: Number(p.urgent_fee) }) : tr('Takes urgent calls')), p.public_phone && `📞 ${p.public_phone}`].filter(Boolean);
+    p.urgent_ok && (Number(p.urgent_fee) > 0 ? tr('Takes urgent calls · +{fee} call-out', { fee: usdShort(Number(p.urgent_fee)) }) : tr('Takes urgent calls')), p.public_phone && `📞 ${p.public_phone}`].filter(Boolean);
   const form = (
-    <ActionForm action={approvePro} className="list" keep>
+    <ActionForm action={approvePro} className="list" keep who={p.display_name}>
       <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={own} /><input type="hidden" name="twins" value={twinIds(twins)} /><input type="hidden" name="at" value={at} /><Card status={p.status} card={p.card} {...stoodOf(r)} />
       <Who p={p}>
           <b>{p.display_name}</b> <span className="mu sm">· {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))}{p.area ? ` · ${p.area}` : ''}{Number(p.years_exp) > 0 ? ` · ${p.years_exp} ${yearsWord(p.years_exp, lang)}` : ''} · {tr('on the site since {date}', { date: dateLabel(p.created_at, lang) })}</span><br />
           <span className="sm">{co ? tr(co.status === 'verified' ? 'Technician of {company}' : 'Technician of {company} (this company is not checked yet)', { company: co.name }) : p.business_name ? `${tr('Business name')}: ${p.business_name}` : tr('Independent')}</span><br />
-          <Link className="sm tap" href={`/pro/${p.slug}`} target="_blank">{tr('Open profile')} ↗</Link>
+          <Link className="sm tap" href={`/pro/${p.slug}`} target="_blank" aria-label={`${tr('Open profile')}: ${p.display_name}`}>{tr('Open profile')} ↗</Link>
       </Who>
       <Words text={p.bio} />
       {terms.length > 0 && <span className="sm">{terms.join(' · ')}</span>}
@@ -120,9 +121,9 @@ export function ProCheck({ p, r, at, auto = null, visits, twins, tr, lang }: { p
       {own && <CslbMark a={auto} admin proName={p.display_name} />}
       <Twins list={twins} tr={tr} />
       <div className="adm-boxes">
-        {/* (ticked beforehand only when the official list says yes to the number and to the name, and no other page has the number. A license confirmed here before, under a name or a class
-            that the list does not show like that, counts as long as the list calls it active: it may have ended while the page was closed) */}
-        {own && <label className="rep-opt"><input type="checkbox" name="license_ok" defaultChecked={!twins?.length && ((p.license_status === 'verified' && ['ok', 'class'].includes(auto?.result ?? '')) || (auto?.result === 'ok' && namesMatch(p.display_name, auto.name, auto.name2)))} /> <span>{tr('License active and name matches')}<span className="mu xs"><br />{Boolean(twins?.length) && <>{tr('Tick it only if both pages may have this license.')}<br /></>}{co?.status === 'verified' ? tr('Without the tick the number is removed: the license of {company} covers the jobs.', { company: co.name }) : tr('Without the tick the number is removed: jobs under $1,000 only.')}</span></span></label>}
+        {/* (ticked beforehand only when the official list says yes to the number and to the name, and no other page has the number. A license confirmed here before under a class that the list does
+            not show like that counts as long as the list calls it active: it may have ended while the page was closed. Never beside the red line "in the name of another": components/CslbMark) */}
+        {own && <label className="rep-opt"><input type="checkbox" name="license_ok" defaultChecked={!twins?.length && (auto?.result === 'ok' || (auto?.result === 'class' && p.license_status === 'verified')) && namesMatch(p.display_name, auto.name, auto.name2)} /> <span>{tr('License active and name matches')}<span className="mu xs"><br />{Boolean(twins?.length) && <>{tr('Tick it only if both pages may have this license.')}<br /></>}{co?.status === 'verified' ? tr('Without the tick the number is removed: the license of {company} covers the jobs.', { company: co.name }) : tr('Without the tick the number is removed: jobs under $1,000 only.')}</span></span></label>}
         <IdTick p={p} tr={tr} />
         <label className="rep-opt"><input type="checkbox" name="insured_ok" defaultChecked={Boolean(p.insured)} /> <span>{tr('Insurance seen')}{p.insurance_claimed && <span className="mu xs"> · {tr('the pro says they are insured')}</span>}</span></label>
         {/* The kind of insurance on the document: the public page names it ("Liability insurance · seen Dec 2026"). */}
@@ -130,7 +131,7 @@ export function ProCheck({ p, r, at, auto = null, visits, twins, tr, lang }: { p
           <option value="">{tr('Kind of insurance seen')}</option>{Object.entries(KINDS).map(([k, say]) => <option key={k} value={k}>{tr(say)}</option>)}
         </select>
       </div>
-      <button className="btn">{tr('Approve')}</button>
+      <button className="btn" aria-label={`${tr('Approve')}: ${p.display_name}`}>{tr('Approve')}</button>
     </ActionForm>);
   const no = <RefuseStep key={r?.at} page={{ kind: 'pro', id: p.id, name: p.display_name, status: p.status, office: co?.status === 'verified' ? co.name : null, visits: visits ?? NO_VISITS, card: p.card ?? '', ...stoodOf(r) }} at={at} tr={tr} />;
   const reach = <Reach who={p.id} name={p.display_name} />;
@@ -141,14 +142,14 @@ export function ProCheck({ p, r, at, auto = null, visits, twins, tr, lang }: { p
 export function CompanyCheck({ c, r, at, auto, visits, twins, tr, lang }: { c: any; r?: Refused | null; at: Queue; auto?: CslbAuto; visits?: Visits; twins?: Twin[] } & Say) {
   const trade = tr(TRADES[c.trade as Trade]?.name ?? '');
   const form = (
-    <ActionForm action={approveCompany} className="list" keep>
+    <ActionForm action={approveCompany} className="list" keep who={c.name}>
       <input type="hidden" name="id" value={c.id} /><input type="hidden" name="name" value={c.name} /><input type="hidden" name="lic" value={c.license_no ?? ''} /><input type="hidden" name="twins" value={twinIds(twins)} /><input type="hidden" name="at" value={at} /><Card status={c.status} card={c.card} {...stoodOf(r)} />
       <div className="adm-who">{ourFile(c.logo_url) && <img src={c.logo_url} alt="" />}<div><b>{c.name}</b> <span className="mu sm">· {trade}{c.city ? ` · ${c.city}` : ''} · {tr('on the site since {date}', { date: dateLabel(c.created_at, lang) })}</span><br />
-        <Link className="sm tap" href={`/company/${c.slug}`} target="_blank">{tr('Open the company page')} ↗</Link></div></div>
+        <Link className="sm tap" href={`/company/${c.slug}`} target="_blank" aria-label={`${tr('Open the company page')}: ${c.name}`}>{tr('Open the company page')} ↗</Link></div></div>
       <Words text={c.about} />
       {r?.again_at && <RefusedSay r={r} tr={tr} lang={lang} />}
       {cslbNo(c.license_no) ? <><span className="sm"><b>{tr('License')}:</b> <Num n={c.license_no} tr={tr} /></span><CslbMark a={auto ?? null} admin company /><Twins list={twins} tr={tr} />
-        {Boolean(twins?.length) && <label className="rep-opt"><input type="checkbox" name="both" required /> <span>{tr('Both pages may have this license')}</span></label>}<button className="btn">{tr('Approve')}</button></>
+        {Boolean(twins?.length) && <label className="rep-opt"><input type="checkbox" name="both" required /> <span>{tr('Both pages may have this license')}</span></label>}<button className="btn" aria-label={`${tr('Approve')}: ${c.name}`}>{tr('Approve')}</button></>
         : <span className="note sm">{tr('No right license number: a company cannot be approved without one. Refuse it and write that the number is needed.')}</span>}
     </ActionForm>);
   const no = <RefuseStep key={r?.at} page={{ kind: 'company', id: c.id, name: c.name, status: c.status, office: null, visits: visits ?? NO_VISITS, card: c.card ?? '', ...stoodOf(r) }} at={at} tr={tr} />;
@@ -162,7 +163,7 @@ function Closed({ name, what, r, reach, children, tr, lang }: { name: string; wh
     <article className="card formcard">
       <span><b>{name}</b> <span className="mu sm">· {what}</span></span>
       <RefusedSay r={r} tr={tr} lang={lang} />
-      <details className="rep-ask"><summary className="btn ghost sm">{tr('Approve after all')}</summary><div style={{ marginTop: 14 }}>{children}</div></details>
+      <details className="rep-ask"><summary className="btn ghost sm" aria-label={`${tr('Approve after all')}: ${name}`}>{tr('Approve after all')}</summary><div style={{ marginTop: 14 }}>{children}</div></details>
       {reach}
     </article>);
 }
@@ -177,12 +178,12 @@ export function LicenseCheck({ p, auto = null, covered, twins, needs, tr }: { p:
       <span><Link href={`/pro/${p.slug}`} target="_blank"><b>{p.display_name}</b></Link> <span className="mu sm">· {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} · {tr('wants license')} <b>#{p.license_no}</b> ({TRADES[p.trade as Trade]?.license || 'B'})</span></span>
       <CslbMark a={auto} admin proName={p.display_name} />
       <Twins list={twins} tr={tr} />
-      <span className="sm">{tr('Check: the license is active, the class fits the trade, the name matches the pro.')}<br /><a className="tap" href={cslbUrl(p.license_no)} target="_blank" rel="noreferrer">{tr('Open in CSLB')} ↗</a></span>
+      <span className="sm">{tr('Check: the license is active, the class fits the trade, the name matches the pro.')}<br /><a className="tap" href={cslbUrl(p.license_no)} target="_blank" rel="noreferrer" aria-label={`${tr('Open in CSLB')}: ${p.display_name}`}>{tr('Open in CSLB')} ↗</a></span>
       <div className="chips">
         {/* a number that another checked page has is confirmed only after a question that names that page */}
         {twins?.length ? <PressStep act={licenseFound} fields={{ ...fields, twins: twinIds(twins) }} label={`✓ ${tr('Confirm')}`} who={p.display_name} ask={tr('Confirm the license #{n} for {name}?', { n: fields.lic, name: p.display_name })}
           note={`${twins.map((x) => twinSay(x, tr)).join(' ')} ${tr('Confirm it only if both pages may have this license.')}`} yes={tr('Yes, confirm the license')} />
-          : <Press action={licenseFound}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className={fits ? 'btn' : 'btn ghost'}>✓ {tr('Confirm')}</button></Press>}
+          : <Press action={licenseFound}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className={fits ? 'btn' : 'btn ghost'} aria-label={`${tr('Confirm')}: ${p.display_name}`}>✓ {tr('Confirm')}</button></Press>}
         <PressStep act={licenseNotFound} fields={fields} label={`✕ ${tr('Do not confirm')}`} who={p.display_name} ask={tr('Remove the number #{n}?', { n: fields.lic })}
           note={`${covered ? tr(STAY, { company: covered }) : tr('Jobs of $1,000 or more and jobs with a permit are closed until the pro sends a right number. The pro gets a note.')}${needSay(tr, needs)}`} yes={tr('Yes, remove the number')} />
       </div>
@@ -196,9 +197,9 @@ export function LicenseEnded({ x, who, visits, covered, needs, tr }: { x: any; w
     <article className="card formcard lic-q">
       <span><Link href={co ? `/company/${x.slug}` : `/pro/${x.slug}`} target="_blank"><b>{x.name}</b></Link> <span className="mu sm">· {co && `${tr('Company')} · `}{tr('License')} <b>#{x.license_no}</b></span></span>
       <CslbMark a={x.found} />
-      <span className="sm">{tr('Is this license still active? Look at the CSLB site: the list can be a few days late.')}<br /><a className="tap" href={cslbUrl(x.license_no)} target="_blank" rel="noreferrer">{tr('Open in CSLB')} ↗</a></span>
+      <span className="sm">{tr('Is this license still active? Look at the CSLB site: the list can be a few days late.')}<br /><a className="tap" href={cslbUrl(x.license_no)} target="_blank" rel="noreferrer" aria-label={`${tr('Open in CSLB')}: ${x.name}`}>{tr('Open in CSLB')} ↗</a></span>
       <div className="chips">
-        <Press action={licenseEnded}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn">✓ {tr('Still active')}</button></Press>
+        <Press action={licenseEnded}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn" aria-label={`${tr('Still active')}: ${x.name}`}>✓ {tr('Still active')}</button></Press>
         <PressStep act={licenseEnded} fields={{ ...fields, gone: '1' }} label={`✕ ${tr('It ended')}`} who={x.name} ask={tr('Has the license of {name} ended?', { name: x.name })}
           note={co ? `${tr('Clients will not see the company page until a number that is active is sent.')} ${visitsSay(tr, visits, null)}` : `${covered ? tr(STAY, { company: covered }) : tr('Jobs of $1,000 or more and jobs with a permit are closed until the pro sends an active number. The pro gets a note.')}${needSay(tr, needs)}`} yes={tr('Yes, it ended')} />
       </div>
@@ -211,10 +212,10 @@ export function LinksCheck({ p, tr }: { p: any; tr: T }) {
   return (
     <article className="card formcard lic-q">
       <span><Link href={`/pro/${p.slug}`} target="_blank"><b>{p.display_name}</b></Link> <span className="mu sm">· {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))}{p.area ? ` · ${p.area}` : ''}</span></span>
-      <span className="chips">{extList(p.ext_links).map((x) => <a key={x.key} className="tap" href={x.url} target="_blank" rel="noreferrer">{x.name} ↗</a>)}</span>
+      <span className="chips">{extList(p.ext_links).map((x) => <a key={x.key} className="tap" href={x.url} target="_blank" rel="noreferrer" aria-label={`${x.name}: ${p.display_name}`}>{x.name} ↗</a>)}</span>
       <span className="mu xs">{tr('Check: the same name, trade and city as the pro.')}</span>
       <div className="chips">
-        <Press action={extOk}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="links" value={links} /><button className="btn">✓ {tr('These are theirs')}</button></Press>
+        <Press action={extOk}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="links" value={links} /><button className="btn" aria-label={`${tr('These are theirs')}: ${p.display_name}`}>✓ {tr('These are theirs')}</button></Press>
         <PressStep act={extRemove} fields={{ id: p.id, links }} label={`✕ ${tr('Remove links')}`} who={p.display_name} ask={tr('Remove these links?')} note={tr('The pro gets a note and can add the right ones.')} yes={tr('Yes, remove them')} />
       </div>
       <Reach who={p.id} name={p.display_name} />

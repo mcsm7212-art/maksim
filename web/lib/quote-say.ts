@@ -3,6 +3,7 @@ import { LOST_PRESS, refused } from './lost';
 import { parseMoney } from './money';
 import { JOB_NAME_COLS, jobName } from './job-name';
 import { jobStepError, orderSay } from './orders';
+import { WHY_SAY, whyNot } from './requests';
 import { PAGE_STOPPED } from './stopped';
 import type { supabaseServer } from './supabase/server';
 import { dealError } from './text-rules';
@@ -26,11 +27,17 @@ export function quoteError(m: string): string {
   if (m.includes('not your job')) return 'This job is no longer open for you: it was finished, cancelled or given to another technician. Reload the chat to see it as it is now.';
   return orderSay(m);
 }
-/** Why the chat with the client of a job did not open (open_job_chat, 0091), in words for the pro. */
-export function chatError(m: string): string {
+/** Why the chat with the client of a job did not open (open_job_chat, 0091), in words for the pro; or for the job's client, who opens it when no
+ *  page of the other side is left to write from (`client`: whom they write to). */
+export function chatError(m: string, client?: 'pro' | 'office'): string {
+  if (client) {
+    const why = whyNot(m); // (what they read when they write from a page)
+    return m.includes('not your job') ? 'This job has changed since the page was opened. Reload the page to see where it stands now.'
+      : why === 'closed' && client === 'office' ? 'The office is not accepting messages right now.' : why === 'error' ? 'Something went wrong. Please try again.' : WHY_SAY[why];
+  }
   if (m.includes('not accepting messages')) return 'This person is not accepting messages right now.';
   if (m.includes('you blocked this client')) return 'You blocked this client, so the chat cannot open. Unblock them in “Who can contact me” first.';
-  if (m.includes('page not approved')) return 'Your page is hidden from clients: it was not approved. Our message about it is in Notifications.';
+  if (m.includes('page not approved')) return 'NovaFides closed your page, so this chat cannot open. The reason is in Notifications.';
   return jobStepError(m);
 }
 

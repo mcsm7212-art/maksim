@@ -20,7 +20,15 @@ const j: [string | null, string | null][] = [['Locksmith', 'door-lock-and-hardwa
   ['Pest control', null], ['Garage doors', null], ['Solar', null], ['Landscaping', null], ['House cleaning', null], ['Handyman', null], ['Plumber', null], ['HVAC', null], ['', null], [null, null]];
 for (const [q, want] of j) { const got = tradeJob(q); if (got !== want) { bad++; console.log('BAD job of', q, 'got', got, 'want', want); } }
 // The words name the trade and nothing else: "plaster repair" is a plasterer's work, a "floor lamp" none for a flooring pro.
-const only: [string, string, boolean][] = [['plaster repair', 'Plastering', true], ['plaster wall repair', 'Plastering', true], ['repair plaster wall', 'Plastering', true], ['штукатурка стен', 'Plastering', true], ['roof repair', 'Roofing', true], ['floor lamp', 'Flooring', false], ['ventilador de techo', 'Roofing', false], ['ceiling fan', 'Roofing', false], ['repair', 'Roofing', false], ['garden light', 'Landscaping', false]];
+const only: [string, string, boolean][] = [
+  // What is wrong and where says no other thing …
+  ...['plaster crack repair', 'repair cracked plaster', 'patch the plaster in the bedroom', 'old lath and plaster wall repair', 'hole in the plaster', 'plaster is falling off the wall', 'water damaged plaster ceiling', 'трещина в штукатурке', 'заделать дыру в штукатурке', 'отвалилась штукатурка на кухне', 'grieta en el estuco', 'hoyo en el yeso de la pared', 'yesero'].map((q): [string, string, boolean] => [q, 'Plastering', true]),
+  ['hole in the carpet', 'Carpet', true], ['дыра в ковролине', 'Carpet', true], ['quemadura en la alfombra', 'Carpet', false],
+  // … another thing does
+  ...['mount a tv on a plaster wall', 'drill a hole in the plaster wall for a cable', 'hang a picture on plaster', 'hole in the wall', 'panel de yeso', 'полка на штукатурку'].map((q): [string, string, boolean] => [q, 'Plastering', false]),
+  ['wall crack repair', 'Crack repair', true], ['cracks in the wall', 'Crack repair', true], ['hole in the wall', 'Crack repair', false], ['wall crack repair', 'Wall murals', false],
+  ['hole in the carpet', 'Carpenter', false], ['carpet repair', 'Carpenter', false], ['water on the floor', 'Flooring', false], ['hoyo en el techo', 'Roofing', false],
+  ['plaster repair', 'Plastering', true], ['plaster wall repair', 'Plastering', true], ['repair plaster wall', 'Plastering', true], ['штукатурка стен', 'Plastering', true], ['roof repair', 'Roofing', true], ['floor lamp', 'Flooring', false], ['ventilador de techo', 'Roofing', false], ['ceiling fan', 'Roofing', false], ['repair', 'Roofing', false], ['garden light', 'Landscaping', false]];
 for (const [q, trade, want] of only) if (justTrade(q, trade) !== want) { bad++; console.log('BAD only', q, trade, 'want', want); }
 const all = t.length + d.length + j.length + only.length;
 console.log(`${all - bad} of ${all} right`);

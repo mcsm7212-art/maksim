@@ -5,7 +5,9 @@ import { LOST } from './lost';
 import { OTHER_NOW } from './signed-out';
 
 export { LOST, LOST_PRESS } from './lost';
-const NEWER = 'The site was updated while this page was open. Copy what you typed, reload the page and send it again.';
+/** The page is older than the site: its forms are not known any more. NEWER_PRESS: the same beside a button with nothing typed (components/FormError). */
+export const NEWER = 'The site was updated while this page was open. Copy what you typed, reload the page and send it again.';
+export const NEWER_PRESS = 'The site was updated while this page was open. Reload the page and press again.';
 
 /**
  * A server action for useActionState that never throws a form away. Sent without a connection, an action fails, and the

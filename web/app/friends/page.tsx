@@ -28,6 +28,7 @@ import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { textLang } from '@/lib/text-lang';
 
 export const generateMetadata = titled('My pro friends', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
@@ -201,7 +202,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             <span className="fr-rank">{i + 1}</span>
             <div className="fr-tip-t">
               <b>{x.name}</b>{x.place && <span className="mu sm"> · {x.place}</span>}
-              {x.note && <p>{x.note}</p>}
+              {x.note && <p lang={textLang(x.note)}>{x.note}</p>}
               <span className="mu xs" style={{ display: 'block' }}>{x.by?.slug && <>{tr('Advice from')} <Link href={`/${x.by.slug}`}>{x.by.display_name}</Link></>}{x.by?.slug && x.url && ' · '}{x.url && <a href={x.url} target="_blank" rel="noreferrer nofollow">{tr('Open the site')} ↗</a>}</span>
             </div>
             <span className="chips">

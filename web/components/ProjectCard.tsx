@@ -6,6 +6,7 @@ import { shownName } from '@/lib/shown-name';
 import LicenseTag from './LicenseTag';
 import ReportLink from './ReportLink';
 import Ago from './Ago';
+import { textLang } from '@/lib/text-lang';
 
 /** A client's finished project with the pro who did it (shown publicly only after the pro confirmed). For its author also one
  *  the pro did not confirm: then it is not called their work. */
@@ -17,7 +18,7 @@ export default function ProjectCard({ p, tr, lang, meId, admin, children }: { p:
         <Link href={`/client/${p.clientId}`}><b>{shownName(p.author, tr)}</b></Link> · <Ago at={p.createdAt} lang={lang} />{p.clientId !== meId && <> · <ReportLink what="project" id={p.id} tr={tr} admin={admin} /></>}
       </div>
       {p.photos.length > 0 && <div className={`jobstrip${p.photos.length > 4 ? ' six' : ''}`}>{p.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" loading="lazy" /></a>)}</div>}
-      {p.body && <div>{p.body}</div>}
+      {p.body && <div lang={textLang(p.body)}>{p.body}</div>}
       {!p.pro.slug ? <div className="sm mu">{tr('The page of this pro is closed now, so only you see this project.')}</div> : <div className="sm proj-by"><span>{p.status === 'declined' ? tr('Not confirmed by {name}', { name: p.pro.name }) : <>{tr('Work by')} <Link href={`/${p.pro.slug}`}><b>{p.pro.name}</b></Link></>} · {tr(tradeLabel({ trade: p.pro.trade as Trade, customTrade: p.pro.customTrade }))}{p.pro.area && ` · ${p.pro.area}`}</span>
         {p.status === 'confirmed' && <span className="tchip">✓ {tr('Confirmed by the pro')}</span>}
         {/* The license line stands wherever a pro's work is shown, as on their posts. */}

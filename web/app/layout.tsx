@@ -20,6 +20,7 @@ import { actionCount, officeCount } from '@/lib/order-count';
 import { unread } from '@/lib/unread';
 import { proChatBadge } from '@/lib/pro-today';
 import { SITE } from '@/lib/seo';
+import { pacificParts } from '@/lib/time';
 import { CONTACT_EMAIL } from '@/lib/legal-short';
 import { Inter, Sora, Oswald, Barlow_Condensed } from 'next/font/google';
 import './globals.css';
@@ -82,7 +83,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Pressed />
         <EarlyWords />
         <footer className="ft pad"><div className="in" style={{ display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'space-between' }}>
-          <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
+          <span>© {pacificParts(new Date()).y} NovaFides Marketplace · Bay Area</span>
           {/* A real contact on every page: where to write if a pro did not come or something went wrong. */}
           <span className="ft-help">{t('Help:')} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></span>
           <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}><Link href="/join">{t('For pros & companies')}</Link><Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><a className="ft-cslb" href="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" target="_blank" rel="noreferrer">{t('Check a license on CSLB')} ↗</a><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>

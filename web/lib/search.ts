@@ -900,6 +900,8 @@ alberto alejandra alejandro alfonso alfredo alicia alma alvaro ana andres antoni
 aleksandr aleksei alexey andrei andrey anton artem boris dasha denis dima dmitri dmitriy dmitry evgeny fedor igor ilya inna irina kirill konstantin ksenia lena leonid liza ludmila maksim marina masha mikhail misha nadia natasha nikita nikolai oksana oleg olya pavel petr roman ruslan sasha sergei sergey slava stas svetlana tanya tatiana timur vadim valery vasily viktor vitaly vlad vladimir yana yulia yuri zhenya`).split(' '));
 /** The words ask for something new or replaced ("change the water heater", "поставить розетку"), not only name a thing. */
 export const asksNew = (query: string) => hear(query).asks.has('new');
+/** They speak only of a trouble or a repair ("fix a stuck window", "the porch light is out"). */
+export const asksFix = (query: string) => { const a = [...hear(query).asks]; return a.length > 0 && a.every((x) => /^(fix|trouble|leak|clog|clean|look)$/.test(x)); };
 
 export type Hit<S> = { s: S; score: number; /** the words name one more thing, or ask to do something, that this job has nothing to do with */ open?: boolean };
 
