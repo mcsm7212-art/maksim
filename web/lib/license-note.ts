@@ -30,32 +30,71 @@ const PIECE = /\b(covers?|lids?|handles?|latch(es)?|labels?|stickers?|gaskets?|b
 const SOME_PIPES = /\b(one|two|three|some|few|couple|pieces?|parts?|sections?|una (de|tuber\p{L}*)|algun[oa]s?|unas|dos|tres|parte|pedazos?|tramos?)\b|(^|[^\p{L}])((одн|част|кус|участ)\p{L}*|две|два|три|пар[аеуы]|несколько)(?!\p{L})|(^|[^\p{L}])(замен[ауыое]й?|ремонт(а|у|ом|е)?|(починк|установк|прокладк|утечк|теч|протечк|разрыв|прорыв)\p{L}*)\s+(\p{L}+\s+)?трубы(?!\p{L})/iu;
 /** Only the door or the lock of a panel. */
 const PANEL_DOOR = /\b(doors?|locks?|puertas?|puertit[ao]s?|cerraduras?|chapas?)\b|(^|[^\p{L}])(двер|замок|замк|замоч)/iu;
-/** A panel that has nothing to do with electricity: of a fence, a cabinet, a wall, a shower. */
-const PLAIN_PANEL = /\b(fenc\p{L}*|gates?|cabinets?|cupboards?|closets?|furniture|dressers?|drywall|sheetrock|plywood|wood(en)?|glass|showers?|tubs?|bath\p{L}*|toilets?|windows?|skylights?|siding|ceilings?|roofs?|acoustic|dishwashers?|fridges?|refrigerators?|ovens?|access panels?|wall panels?|panel(l)?ing|cercas?|vallas?|bardas?|rejas?|gabinetes?|alacenas?|muebles?|tablaroca|yeso|madera|vidrio|duchas?|regaderas?|ventanas?|techos?|lavavajillas|refrigerador|horno|paneles? de pared)\b|(^|[^\p{L}])(забор|калитк|ворот|шкаф|мебел|кухонн|гипсокартон|фанер|дерев|стекл|душев|душа|ванн|туалет|окн|окон|сайдинг|потол|стенов|декоратив|пластиков|фасад|посудомо|холодильник|духов)/iu;
+/** Words that may stand beside a bare "panel" and still leave it the electrical one: "replace the old panel in the garage", "нужна новая панель". Any other word names the panel or what it belongs to
+ *  (a fence, a cabinet, a lattice, a pegboard, a kitchen splash back), and nobody needs a license for that one. */
+const BARE_PANEL = /^(panels?|panell?|the|and|for|from|with|this|that|its|our|your|new|old|older|bad|main|sub|service|existing|current|whole|entire|house|home|garage|basement|outside|outdoors?|exterior|inside|interior|hallway|laundry|utility|building|apartment|condo|please|help|can|could|would|should|you|need\p{L}*|want\p{L}*|have|has|had|got|get|are|was|were|been|very|too|small|full|outdated|obsolete|rust\p{L}*|years?|replac\p{L}*|chang\p{L}*|install\p{L}*|upgrad\p{L}*|swap\p{L}*|put|move|moving|relocat\p{L}*|someone|somebody|who|how|much|cost|price|quote|permit|city|insurance|inspect\p{L}*|also|just|asap|now|tablero|los|las|una?|del?|mis?|nuestro|nuev[oa]s?|viej[oa]s?|casa|garaje|afuera|exterior|departamento|principal|necesit\p{L}*|quier\p{L}*|cambi\p{L}*|instal\p{L}*|reemplaz\p{L}*|actualiz\p{L}*|poner|por|favor|para|con|панел\p{L}*|нов\p{L}*|стар\p{L}*|главн\p{L}*|основн\p{L}*|дом\p{L}{0,2}|гараж\p{L}*|подвал\p{L}*|квартир\p{L}*|улиц\p{L}*|снаружи|нуж[ен]\p{L}*|надо|хочу|хотим|мне|нам|наш\p{L}*|мо[йяюе]\p{L}*|замен\p{L}*|поменя\p{L}*|постав\p{L}*|установ\p{L}*|пожалуйста|можете|сделать|это)$/iu;
 /** "Upgrade my panel for a new oven", "panel upgrade for a hot tub": the oven is why the electrical panel grows. */
 const BIGGER_PANEL = /\bupgrad\p{L}*\s+((my|our|the|a|an|main|old|existing|service|home|house)\s+)*panels?\s.*\b(for|because|to|so)\b|(^|\b(main|service|my|our|the|a|need|want|new|do)\s+)panel upgrades?\b|\b(bigger|larger)\s+(main\s+)?panel\b|\b(ampli|actualiz|aument)\p{L}*\s+((el|mi|un|nuestro)\s+)?(panel|tablero)\b|\b(panel|tablero)\s+m[aá]s\s+(grande|potente)\b/iu;
-const ELECTRIC = /electr|breakers?\b|\bfuses?\b|\bamps?\b|\d ?a(mp)?\b|circuit|electric|fusible|pastilla|эл[еи]ктр|щит|автомат|ампер|\d ?а(?!\p{L})/iu;
+const ELECTRIC = /el[eé]ctr|\bamp(ere|erio|eraje)s?\b|\b(main|service|load|sub)[\s-]*(service\s+)?panels?\b|\bzinsco|\bfederal pacific|\bfpe\b|\bstab[\s-]?lok|\bpushmatic|\bsquare d\b|\btrip(s|ped|ping)?\b|breakers?\b|\bfuses?\b|\bamps?\b|\d ?a(mp)?\b|circuit|electric|fusible|pastilla|эл[еи]ктр|щит|автомат|ампер|\d ?а(?!\p{L})/iu;
 // Jobs whose name says more than their thing: the note waits for words that mean it. One pipe is no repipe of the whole house.
-const MEANS: Record<string, (s: string) => boolean> = {
+const HEATER = /heat|boiler|hot water|gallon|\bgal\b|calent|caliente|termotanque|нагр|бойлер|х[ие]т[еэ]р|горяч|колонк|галлон/iu, TANK = /\btanks?\b|\btanques?\b|\btanquecito|dep[oó]sito|cisterna|(^|[^\p{L}])бач?о?к/iu;
+/** `all`: every word written, not only this part of it. */
+const MEANS: Record<string, (s: string, all: string) => boolean> = {
+  // "The toilet tank is cracked, I need a new tank", "My toilet is old. Please replace the tank": a tank alone is no water heater
+  'tank-water-heater-replacement': (s, all) => HEATER.test(s) || !TANK.test(s) || (HEATER.test(all) && !/toilet|flush|flapper|septic|inodoro|retrete|excusado|s[eé]ptic|унитаз|туалет|септик/iu.test(s)),
   'whole-house-repipe-pex-copper': (s) => /repip|\b(whole|entire|all|every|throughout)\b|(^|[^\p{L}])(вс[еёюя]|весь|всех|всего|целиком|полностью)(?!\p{L})|разводк|\b(tod[ao]s?|enter[ao]|complet[ao])\b/iu.test(s)
     || (/\bpipes\b.*\b(house|home)\b|труб(ы|ах)?(?!\p{L}).*\sдом|tuber[ií]as.*\bcasa\b/iu.test(s) && !SOME_PIPES.test(s)),
   'new-fence-installation': (s) => /\bnew\b|\binstall|\bbuild|нов(ый|ого|ую|ая|ой)(?!\p{L})|постав|постро|установ|nuev|instal|construir/iu.test(s) || !/\b(panel(es|s)?|pickets?|boards?|posts?|sections?|slats?|tablas?|postes?|seccion(es)?)\b|(^|[^\p{L}])(панел|секци|доск|досок|столб|штакет)/iu.test(s),
-  'panel-upgrade-100a-to-200a': (s) => !PANEL_DOOR.test(s) && (ELECTRIC.test(s) || BIGGER_PANEL.test(s) || !PLAIN_PANEL.test(s)),
+  // the side panel of a tub, a shower panel: a piece, not a new tub
+  'bathtub-or-shower-installation': (s) => !/\bpanel(es|s)?\b|(^|[^\p{L}])панел/iu.test(s),
+  'panel-upgrade-100a-to-200a': (s) => !PANEL_DOOR.test(s) && (ELECTRIC.test(s) || BIGGER_PANEL.test(s) || s.split(/[^\p{L}]+/u).every((w) => w.length < 3 || BARE_PANEL.test(w))),
 };
+// Beside the thing of a big job stands the name of a small part of it, or of something else there: "new pipe under the bathroom sink" is no new vanity, "replace the pool pump" no hot water pump,
+// «поменять пульт от гаражных ворот» no fence. Such a job is small, and "nobody here may take it" would turn its client away. ("A new vanity with a faucet" is a vanity: WITH.)
+const WITH = /\b(with|including|incl|con|incluye(ndo)?|incluid[oa]s?)\b|(^|\s)(с|со)\s/iu;
+const WATER_BITS = 'drains?|stoppers?|plugs?|p-?traps?|traps?|pipes?|faucets?|taps?|hoses?|lines?|valves?|aerators?|gaskets?|washers?|sprayers?|spouts?|overflows?|pop-?ups?|caulk\\p{L}*|silicone|sealants?|desag[uü]es?|tap[oó]n(es)?|sif[oó]n(es)?|cespol|tubos?|tuber[ií]as?|llaves?|grifos?|mangueras?|v[aá]lvulas?|sellador|mezcladoras?';
+const WATER_BITS_RU = 'пробк|слив|сифон|труб|кран|смесител|шланг|гофр|клапан|излив|герметик|подводк|прокладк';
+const words = (latin: string, ru = '') => new RegExp(`(^|[^\\p{L}])(${latin})(?!\\p{L})${ru ? `|(^|[^\\p{L}])(${ru})` : ''}`, 'iu');
+const HEATER_BITS = words('pans?|flex|lines?|hoses?|blankets?|jackets?|vent pipes?|flues?|valves?|anodes?|rods?|elements?|thermostats?|thermocouples?|pilot( light)?|igniters?|burners?|dip tubes?|connectors?|nipples?|sensors?|control board|filters?|insulation|timers?|bandejas?|mangueras?|l[ií]neas?|v[aá]lvulas?|[aá]nodos?|resistencias?|termostatos?|pilotos?|quemador(es)?|sensor(es)?|cobijas?', 'тэн|анод|термостат|клапан|шланг|подводк|поддон|датчик|фитил|горелк|запальник|труб');
+const SMALL: Record<string, RegExp> = {
+  'bathroom-vanity-and-sink-installation': words(`${WATER_BITS}|mirrors?|lights?|drawers?|doors?|knobs?|espejos?|cajon(es)?|puertas?|luz|luces`, `${WATER_BITS_RU}|зеркал|ящик|двер|свет`),
+  'bathtub-or-shower-installation': words(`${WATER_BITS}|heads?|showerheads?|arms?|rods?|curtains?|bars?|doors?|handheld|hand held|cartridges?|grout\\p{L}*|mats?|shel(f|ves)|seats?|bench(es)?|cortinas?|puertas?|barras?|cartuchos?|lechada`, `${WATER_BITS_RU}|лейк|штанг|штор|полк|двер|поруч|картридж|затирк|коврик`),
+  'tank-water-heater-replacement': HEATER_BITS, 'tankless-water-heater-installation': HEATER_BITS,
+  'new-fence-installation': words('gates?|garages?|puertas?|port[oó]n(es)?|garajes?', 'калитк|ворот|гараж'),
+  'window-replacement': words('panes?|glass|cranks?|films?|screens?|locks?|blinds?|shades?|shutters?|curtains?|sills?|trims?|casings?|seals?|latch(es)?|operators?|tint(ing)?|air conditioners?|ac|guards?|vidrios?|cristal(es)?|mosquiteros?|persianas?|cortinas?|manivelas?|pel[ií]culas?|sellos?', 'стекл(?!опак)|сетк|пл[её]нк|штор|жалюз|подоконник|уплотнител|реш[её]тк'),
+  'kitchen-remodel': words('back ?splash(es)?|splash ?backs?|salpicaderos?', 'фартук'),
+  'cleanout-installation': words('caps?|plugs?|covers?|lids?|tap(a|as|[oó]n)', 'крышк|заглушк|пробк'), 'sewer-line-repair-replacement': words('caps?|plugs?|covers?|lids?|tap(a|as|[oó]n)', 'крышк|заглушк|пробк'),
+  'concrete-patio-or-driveway': words('cracks?|seal(ing|er|ed)?|grates?|drains?|wash\\p{L}*|clean\\p{L}*|paint\\p{L}*|patch\\p{L}*|stains?|grietas?|sellar|lavar|limpiar|pintar|manchas?', 'трещин|помы|мойк|покрас|реш[её]тк|пятн|герметиз'),
+  'level-2-ev-charger-installation': /\bcharger('s)?\s+(cables?|cords?|holders?|hooks?|plugs?|connectors?)\b|\b(cable|cord|holder)\s+(of|for|from)\s+((the|my|our)\s+)?((ev|car|tesla)\s+)?charger/iu,
+  'hot-tub-or-spa-wiring': words('filters?|covers?|pumps?|heaters?|jets?|lids?|steps?|chemicals?|clean\\p{L}*|drain\\p{L}*|filtros?|tapas?|cubiertas?|bombas?|limpi\\p{L}*', 'фильтр|крышк|насос|форсунк|чист'),
+  'deck-building': words('steps?|stairs?|boards?|rail\\p{L}*|posts?|gates?|lights?|furniture|umbrellas?|stain\\p{L}*|paint\\p{L}*|seal\\p{L}*|clean\\p{L}*|wash\\p{L}*|escal(on|ón|ones|eras?)|tablas?|barandal(es)?|pint\\p{L}*|sellar|limpi\\p{L}*', 'ступен|доск|досок|перил|покрас|лестниц|шлиф'),
+  'gas-line-installation-extension': words('remotes?|hoses?|connectors?|knobs?|flex|mangueras?|perillas?', 'шланг|пульт|ручк'),
+  'water-filtration-or-softener-installation': words('cartridges?|refills?|salt|fridges?|refrigerators?|cartuchos?|sal|refrigerador(es)?', 'картридж|соль|соли|холодильник'),
+  'siding-repair': words('paint\\p{L}*|wash\\p{L}*|clean\\p{L}*|pint\\p{L}*|lav\\p{L}*|limpi\\p{L}*', 'покрас|помы|мойк'),
+};
+// …and jobs whose thing has the same name in small jobs: the words must say more of it.
+const MUST: Record<string, RegExp> = {
+  'hot-water-recirculation-pump': /recirc|circulat|\bhot\b|instant|calient|р[её]?циркул|циркул|горяч/iu,
+  'seismic-gas-shut-off-valve': /seismic|quake|automatic|tiembl|shak(e|es|ing)|s[ií]smic|sismo|terremoto|temblor|autom[aá]tic|сейсм|землетряс|автомат/iu,
+  'garage-conversion': /conver|transform|\bturn|\binto\b|\badu\b|apartment|studio|room|living|office|\bgym\b|finish|insulat|dormitorio|cuarto|habitaci|oficina|estudio|vivienda|recámara|переде|перестро|комнат|жил|студи|офис|кабинет|квартир|превра/iu,
+};
+/** A shower head in Mexican Spanish, unless the words speak of the whole shower. */
+const REGADERA = /\bregadera\b/iu, WHOLE_SHOWER = /tina|bañera|ducha|plato|base|pared|cabina|completa|azulejo|baño nuevo/iu;
+const small = (id: string, s: string) => { const x = s.replace(/\b(single|double|dual|triple)[\s-]pane[ds]?\b|\b(doble|triple) (vidrio|cristal)(es)?/giu, ' ').replace(/^.*\b(need|want|get|install)\s+(a\s+)?new windows?\b/iu, 'new window'); return (Boolean(SMALL[id]?.test(x)) && !WITH.test(x)) || (id in MUST && !MUST[id].test(s)) || (id === 'bathtub-or-shower-installation' && REGADERA.test(s) && !WHOLE_SHOWER.test(s)); };
 const without = (s: string, no: RegExp) => s.split(/\s+/).filter((w) => !no.test(w.replace(/[^\p{L}]/gu, ''))).join(' ');
 /** The words ask for a new thing or a change; "we have a new heater" only says so. */
 const asks = (s: string) => asksNew(s) && !(HAVE.test(s) && !asksNew(without(s, NEW)));
 
 /** The job these words clearly ask for when this pro may not take it, else null. */
-export function askedBeyond(words: string, pro: Asked): Service | null {
+export function askedBeyond(said: string, pro: Asked): Service | null {
   if (pro.license && pro.trade !== 'handyman') return null;
   let last = ''; // the part just before
-  for (const sentence of words.slice(0, 2000).split(ENDS)) {
+  for (const sentence of said.slice(0, 2000).split(ENDS)) {
     let wish = false; // whether it asked for something new: "replace the toilet and the water heater"
     const parts = sentence.split(PARTS).filter((x) => x.trim().length > 2);
     for (const part of parts) {
       const n = part.trim().split(/\s+/).length, wants = asks(part), also: boolean = !wants && wish && n < 5;
-      const s = read(also ? `${part} replace` : wants && last && (n < 3 || IT.test(part)) ? `${last} ${part}` : part, pro, Boolean(pro.talk) || (n < 2 && parts.length > 1));
+      const s = read(also ? `${part} replace` : wants && last && (n < 3 || IT.test(part)) ? `${last} ${part}` : part, pro, Boolean(pro.talk) || (n < 2 && parts.length > 1), said);
       if (s) return s;
       last = part; wish = wants || also;
     }
@@ -64,14 +103,14 @@ export function askedBeyond(words: string, pro: Asked): Service | null {
 }
 
 /** `ask`: the words must ask for work: in a chat, and for one word of a list ("caulking: kitchen, bath, windows"). */
-function read(part: string, pro: Asked, ask: boolean): Service | null {
+function read(part: string, pro: Asked, ask: boolean, all: string): Service | null {
   if (part.trim().length < 4) return null;
   // Only jobs whose own thing is named: "install new windows" is not "New fence installation".
   const own = new Set(rankExact(SERVICES, without(part, PLAIN)).map((h) => h.s.id));
   const hits = own.size ? rankExact(SERVICES, part).filter((h) => own.has(h.s.id)).slice(0, 6) : []; const top = hits[0];
   if (!top || top.score < 6 || proMayTake(pro, top.s) || PAST.test(part)) return null;
   const wants = asks(part), whole = part.trim().toLowerCase(), named = [top.s.name, top.s.ru, top.s.es].some((x) => x.toLowerCase() === whole);
-  if (!named && ((ask && !wants && !WORK.test(part)) || PIECE.test(part) || MEANS[top.s.id]?.(part) === false)) return null;
+  if (!named && ((ask && !wants && !WORK.test(part)) || PIECE.test(part) || small(top.s.id, part) || MEANS[top.s.id]?.(part, all) === false)) return null;
   // Another job just as likely, which this pro may take ("water heater": repair or replace?): no note unless the words
   // ask for a new one.
   if (hits.some((h) => h !== top && h.score >= (wants ? 1 : 0.7) * top.score && proMayTake(pro, h.s))) return null;

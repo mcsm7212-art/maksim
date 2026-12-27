@@ -84,6 +84,9 @@ export const unsent = {
 /** A name for this tab, the same after a reload, '' where the browser keeps none. (A copied tab starts with the name of the other one:
  *  it only says whose words come first, never whose they are.) */
 export const tabName = (): string => { try { const x = sessionStorage.getItem('nf_tab') ?? newKey(); sessionStorage.setItem('nf_tab', x); return x; } catch { return ''; } };
+let changed = false;
+/** This page came for somebody who signed in over another account here: what the site's cookies said of that one (the place of the search) stands on it once more. */
+export const newPerson = () => changed;
 /** Somebody has signed in: with a new page (components/DraftOwner), or in the middle of this one (a guest's code). What another
  *  account left unsent in this browser is forgotten, and the forms of a guest's page keep their drafts for this one from now on
  *  (not those of a page that was another account's until now: the words in them are still that person's). */
@@ -92,7 +95,7 @@ export function cameIn(uid: string) {
   try {
     const prev = localStorage.getItem('nf_owner');
     if (prev !== uid) localStorage.setItem('nf_owner', uid);
-    if (prev && prev !== uid) { forgetDrafts(); document.cookie = 'nf_mode=; path=/; max-age=0'; }
+    if (prev && prev !== uid) { forgetDrafts(); changed = true; for (const c of ['nf_mode', 'nf_loc']) document.cookie = `${c}=; path=/; max-age=0`; }
   } catch { /* storage off */ }
   if (!was || was === uid) window.dispatchEvent(new CustomEvent('nf-owner', { detail: uid }));
 }

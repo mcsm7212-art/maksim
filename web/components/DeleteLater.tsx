@@ -74,7 +74,7 @@ export default function DeleteLater({ run, leave, done, children }: { run: () =>
 }
 
 /** The delete button inside a DeleteLater row. */
-export function DeleteLaterButton({ label, className }: { label: string; className?: string }) {
+export function DeleteLaterButton({ label, className, name }: { label: string; className?: string; /** what a screen reader says instead, where many stand side by side */ name?: string }) {
   const start = useContext(Ctx);
-  return <button type="button" data-dl className={className ?? 'btn ghost sm'} onClick={start}>{label}</button>;
+  return <button type="button" data-dl className={className ?? 'btn ghost sm'} aria-label={name} onClick={start}>{label}</button>;
 }

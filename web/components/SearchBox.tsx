@@ -6,6 +6,7 @@ import type { Found } from '@/lib/find-typing';
 import Icon from './Icon';
 import { useLang, useT } from './I18n';
 import { svcName } from '@/lib/i18n-base';
+import { newPerson, oldWords } from '@/lib/drafts';
 import { CITIES } from '@/lib/areas';
 import { COMMON_JOBS, FILTER_LABEL, SORT_LABEL, TRADE_PROS } from '@/lib/search-ui';
 import GasAlert from './GasAlert';
@@ -103,8 +104,12 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   }, [at, id]);
   const closing = useRef<number | undefined>(undefined); // closes the list a moment after the box loses focus (a tap on a suggestion lands first)
   const remember = (v: string) => { const l = v.trim().slice(0, 40); if (l && l.length < 3) return; try { document.cookie = l ? `nf_loc=${encodeURIComponent(l)}; path=/; max-age=31536000; samesite=lax` : 'nf_loc=; path=/; max-age=0'; } catch { /* cookies off */ } };
-  // A place that came in a link (/search?loc=94566) is remembered too, so the pro's estimate form opens with it.
-  useEffect(() => { if (loc0.trim()) remember(loc0); }, [loc0]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A place that came in a link (/search?loc=94566) is remembered too, so the pro's estimate form opens with it. Not the street in the address of a list that somebody searched
+  // who has signed out here since: "Back" opens it for the next person, whose home page showed it from then on.
+  useEffect(() => {
+    if (newPerson() && !new URLSearchParams(location.search).get('loc')) { setLoc(''); return; }
+    if (loc0.trim() && !oldWords()) remember(loc0);
+  }, [loc0]); // eslint-disable-line react-hooks/exhaustive-deps
   // The page opens without a link click: tell the top progress bar (not for the search already shown, which opens nothing).
   const openPage = (to: string) => {
     if (`${location.pathname}?${new URLSearchParams(location.search)}` !== to) window.dispatchEvent(new Event('nf-nav'));

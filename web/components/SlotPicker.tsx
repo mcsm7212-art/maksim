@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLang, useT } from './I18n';
 
-export type DayView = { key: string; top: string; date: string; state: 'free' | 'part' | 'full' | 'off' | 'over' | 'unknown'; slots: { iso: string; label: string }[] };
-const HINT = { free: 'Free day', part: 'Partly booked', full: 'Fully booked', off: 'Day off', over: 'No more visits to start this day', unknown: 'Booked times could not be checked' } as const;
+export type DayView = { key: string; top: string; date: string; state: 'free' | 'part' | 'full' | 'off' | 'gap' | 'over' | 'unknown'; slots: { iso: string; label: string }[] };
+const HINT = { free: 'Free day', part: 'Partly booked', full: 'Fully booked', off: 'Day off', gap: 'A day off falls into the job', over: 'No more visits to start this day', unknown: 'Booked times could not be checked' } as const;
 const LOC = { en: 'en-US', es: 'es-US', ru: 'ru-RU' } as const;
 
 /**
@@ -29,6 +29,8 @@ export default function SlotPicker({ days, picked, onOrder }: { days: DayView[];
   // A time that is not offered any more is no time: the calendar opens again.
   const shut = folded && Boolean(slot);
   const any = days.some((d) => d.slots.length);
+  // The time chosen on the pro's page or in a link, taken or too soon by now: said, until another one is picked.
+  const lost = Boolean(picked) && any && !slot && !days.some((d) => d.slots.some((s) => s.iso === picked));
   // The pro's booked times could not be read: no day is shown as full, and the client is told why there is no time.
   const unknown = days.some((d) => d.state === 'unknown');
   const open = (d: DayView) => d.state === 'free' || d.state === 'part';
@@ -64,9 +66,10 @@ export default function SlotPicker({ days, picked, onOrder }: { days: DayView[];
         <span aria-hidden>✓</span><b>{near(cur!.key)} · {slot!.label}</b><span className="dl-go">{t('Change')}</span>
       </button>}
       <div className="daypick-in" hidden={shut}>
+        {lost && <p className="note sm" role="note" style={{ margin: 0 }}>{t('The time you chose is not open any more. Pick another one.')}</p>}
         <div className="days" role="group" aria-label={t('Choose a day')} ref={row}>
           {days.map((d, i) => (
-            <button type="button" key={d.key} data-day={d.key} className={`day ${d.state === 'over' ? 'off' : d.state}`} aria-pressed={d.key === day} disabled={!open(d)}
+            <button type="button" key={d.key} data-day={d.key} className={`day ${d.state === 'over' || d.state === 'gap' ? 'off' : d.state}`} aria-pressed={d.key === day} disabled={!open(d)}
               aria-label={`${near(d.key)}: ${t(HINT[d.state])}`} tabIndex={d.key === stop ? 0 : -1}
               title={t(HINT[d.state])} onKeyDown={(e) => move(e, i)}
               onClick={(e) => { const form = e.currentTarget.closest('form'); setDay(d.key); setTimeout(() => form?.dispatchEvent(new Event('input', { bubbles: true })), 0); }}>

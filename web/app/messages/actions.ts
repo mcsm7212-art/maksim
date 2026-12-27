@@ -7,6 +7,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { signInAgain } from '@/lib/again';
 import { saveFirstName } from '@/lib/first-name';
+import { chatError } from '@/lib/quote-say';
 import { justNow, LOST, LOST_PRESS, pressedAgain, refused, silent as noAnswer, WENT_FIRST } from '@/lib/lost';
 import { whyNot } from '@/lib/requests';
 import { openTextError } from '@/lib/open-text';
@@ -30,6 +31,14 @@ async function startChat(f: FormData): Promise<{ error: string }> {
   const me = await getMe();
   if (!me) redirect(signInAgain(back, pro ? 'message' : 'office'));
   const sb = await supabaseServer();
+  // The bill of somebody whose page NovaFides stopped: there is no page to go through, and the job's own chat opens (open_job_chat).
+  const job = String(f.get('job') ?? '');
+  if (/^[0-9a-f-]{36}$/.test(job)) {
+    const { data: chat, error } = await sb.rpc('open_job_chat', { b_id: job });
+    if (error && !refused(error.code)) return { error: LOST_PRESS };
+    if (error || !chat) return { error: chatError(error?.message ?? '') };
+    redirect(at(chat));
+  }
   // "takes no messages from other pros" is for a colleague only; a client a pro blocked reads that they take none now
   const no = (m?: string): never => redirect(`${back}?chat=${m?.includes('not accepting messages') ? 'blocked' : m ? whyNot(m) : 'gone'}#chat-note`);
   const lost = { error: LOST_PRESS };

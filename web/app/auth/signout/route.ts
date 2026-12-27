@@ -5,7 +5,8 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
 /** "Sign out" ends the sign-in on this device only: a pro who signs out on a borrowed computer stays signed in on the phone.
- *  With all=1 ("Sign out on every device", /account) it ends everywhere. `next`: the page of this site to come back to with another account. */
+ *  With all=1 ("Sign out on every device", /account) it ends everywhere. `next`: the page of this site to come back to with another account.
+ *  The button itself (components/SignOut) asks for `{ to, out }`: the page to go on to, and `out: false` when nothing was done. A form sent without the page's script is led there. */
 export async function POST(req: NextRequest) {
   const f = await req.formData().catch(() => null), all = f?.get('all') === '1', next = safePath(String(f?.get('next') ?? ''), '');
   const auth = isLive() ? (await supabaseServer()).auth : null; let failed = false, stale = false;
@@ -17,8 +18,9 @@ export async function POST(req: NextRequest) {
     else if (error && (isAuthRetryableFetchError(error) || error.status === 429 || (error.status ?? 0) >= 500)) failed = true;
     else stale = true;
   } else if (auth) await auth.signOut({ scope: 'local' });
-  if (failed) return NextResponse.redirect(new URL('/account?out=failed#out-all', req.url), { status: 303 });
-  const res = NextResponse.redirect(new URL(stale ? '/login?out=ended&next=/account' : all ? '/login?out=all' : next ? `/login?next=${encodeURIComponent(next)}` : '/', req.url), { status: 303 });
+  const says = (req.headers.get('accept') ?? '').includes('application/json'), go = (to: string, out: boolean) => (says ? NextResponse.json({ to, out }) : NextResponse.redirect(new URL(to, req.url), { status: 303 }));
+  if (failed) return go('/account?out=failed#out-all', false);
+  const res = go(stale ? '/login?out=ended&next=/account' : all ? '/login?out=all' : next ? `/login?next=${encodeURIComponent(next)}` : '/', true);
   // This device forgets the sign-in also when the sign-in service did not answer. The mode goes too: the next person here
   // starts in their own. So does the place of the last search, which may be somebody's street.
   for (const { name } of req.cookies.getAll()) if (['nf_mode', 'nf_loc'].includes(name) || /^sb-[\w-]+-auth-token/.test(name)) res.cookies.delete(name);

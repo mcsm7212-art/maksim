@@ -345,8 +345,11 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
   const me = await getMe();
   if (!me) redirect('/login?next=/join/company');
   if (otherNow(f, me.id)) return { error: OTHER_NOW };
-  if (me.companies.some((c) => c.role !== 'technician')) redirect('/business');
-  if (me.companies.length) return { error: 'You already work as a technician in a company team. One account works in one company.' };
+  // The company of this person stands there already: made by the first press, whose answer was lost, maybe, and changed in the form since. Then this press goes on with it like
+  // the one below (the number and the city of the second press were gone without a word). An older one is changed on its own page.
+  const mine = me.companies.find((c) => c.role !== 'technician');
+  if (mine && (mine.role !== 'owner' || mine.status !== 'pending')) redirect('/business');
+  if (!mine && me.companies.length) return { error: 'You already work as a technician in a company team. One account works in one company.' };
   const sb = await supabaseServer();
   const logoUrl = str(f, 'logo_url', 500);
   const logo = logoUrl && ownPhotoUrl(logoUrl, me.id) ? logoUrl : null;
@@ -356,11 +359,12 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
     warranty_months: Number(str(f, 'warranty')) || 0, about: str(f, 'about', 800),
   };
   // A company whose owner's record the database did not take at the last press (me.companies does not show it): this press goes on with it, no second one is made.
-  const { data: begun, error: e0 } = await sb.from('companies').select('id').eq('owner_id', me.id).eq('status', 'pending').eq('trade', trade).limit(1).maybeSingle(); if (e0) return { error: AGAIN };
+  const { data: begun, error: e0 } = await (mine ? sb.from('companies').select('id, created_at').eq('id', mine.id) : sb.from('companies').select('id, created_at').eq('owner_id', me.id).eq('status', 'pending').eq('trade', trade)).limit(1).maybeSingle(); if (e0) return { error: AGAIN };
+  if (mine && !(begun && Date.parse(begun.created_at) > Date.now() - 36e5)) redirect('/business');
   const { data, error } = begun ? await sb.from('companies').update(row).eq('id', begun.id).select('id').single()
     : await insertWithSlug('companies', name, (slug) => sb.from('companies').insert({ slug, ...row, owner_id: me.id }).select('id').single());
   if (error) return { error: companyError(error.message) };
-  if ((await sb.from('company_members').insert({ company_id: data.id, profile_id: me.id, role: 'owner' })).error) return { error: AGAIN };
+  if (!mine && (await sb.from('company_members').insert({ company_id: data.id, profile_id: me.id, role: 'owner' })).error) return { error: AGAIN };
   if (me.role === 'client') await sb.rpc('become', { new_role: 'company' });
   redirect('/business?joined=1');
 }

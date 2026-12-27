@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { dropSent } from '@/lib/code-kept';
 import { afterOut, cameIn, dropOutMark, forgetDrafts, lastOut, leaves, LEFT, oldWords, onCameIn, outMark, pageFor, pageUid } from '@/lib/drafts';
-import { asWritten, byBack } from '@/lib/fields';
+import { asWritten, byBack, putTyped } from '@/lib/fields';
 import { forgetToday, hasSignIn, signedInUid } from '@/lib/today-offline';
 /** Unsent texts belong to the account that wrote them: when another account signs in on this browser,
  *  the previous account's drafts are forgotten before any form reads them (placed before the page in the layout,
@@ -25,7 +25,7 @@ export default function DraftOwner({ uid }: { uid: string }) {
     } catch { /* storage off */ }
     // (After "Back" the ticks and lists say what the page wrote, also for the same person: the parts of the page hear nothing of what the browser puts
     // there, and what was chosen comes back with the draft of its form.)
-    if (first.current && (old || byBack())) asWritten(old); first.current = false; out.current = lastOut();
+    if (first.current && (old || byBack())) asWritten(old); if (first.current) putTyped(); first.current = false; out.current = lastOut();
     const now = signedInUid(); if (!uid || (now ? now !== uid : !hasSignIn())) { pageFor(uid); return; }
     dropSent(); cameIn(uid); out.current = lastOut();
   }, [uid]);

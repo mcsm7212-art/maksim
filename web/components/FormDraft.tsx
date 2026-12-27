@@ -4,6 +4,7 @@ import { useT } from './I18n';
 import { nonLatin, notEnglish } from '@/lib/clean-words';
 import { unsent } from '@/lib/drafts';
 import { byBack, given, moved } from '@/lib/fields';
+import { cameBack, sends, settled, stillOpen, through, wentOut } from '@/lib/kept-words';
 
 type Saved = Record<string, string | boolean>;
 const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
@@ -13,7 +14,7 @@ const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
 };
 const PARTS = ['_photo', '_custom', '_map', '_work', '_trade'];
 /** Deletes a draft and its parts (photo, own services, map, work photos). */
-const clearDraft = (key: string) => { try { for (const k of ['', ...PARTS]) unsent.removeItem(key + k); } catch { /* storage off */ } };
+const clearDraft = (key: string) => { try { for (const k of ['', ...PARTS, '_went']) unsent.removeItem(key + k); } catch { /* storage off */ } };
 const readParts = (key: string) => Object.fromEntries(PARTS.map((p) => { try { return [p, unsent.getItem(key + p)]; } catch { return [p, null]; } }));
 /** (A box that must be ticked is a statement, "I agree", "I hold a valid license": it is given anew.) */
 const fields = (f: HTMLFormElement) => [...f.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name], textarea[name]')]
@@ -45,6 +46,33 @@ const snap = (f: HTMLFormElement, page = false) => {
   return out;
 };
 
+/** What a snapshot says of a field of the draft: the value, or, of a group of buttons, which other one is chosen (null: none). undefined: the form has no such field. */
+const said = (s: Saved, on: (k: string) => boolean) => (k: string): unknown => (k in s ? s[k] : !on(k) ? undefined : (Object.keys(s).find((x) => s[x] === true && x.split('=')[0] === k.split('=')[0]) ?? null));
+
+/** The picture of the draft (components/FigureField, the logo of a company): its address, '' when it is to go, null when none is kept. */
+const keptPic = (key: string): string | null => {
+  const raw = unsent.getItem(`${key}_photo`); if (!raw || raw === 'null') return null; if (!raw.startsWith('{')) return raw === 'none' ? '' : raw;
+  const d = JSON.parse(raw) as { gone?: boolean; figure?: string | null; photo?: string }; return d.gone ? '' : d.figure || d.photo || null;
+};
+
+/** The first thing in a form with a FormDraft, before the parts of it that keep a draft of their own (photo, map, own services) read theirs. A save whose page was left before the answer came has often
+ *  gone through: what stands on the site by now, or stood there and was changed since on another device, is no draft any more, or the older words would come back over the newer ones. */
+export function SavedMeanwhile({ form, id, photo }: { form: RefObject<HTMLFormElement | null>; id: string; /** the address of the picture as it is saved */ photo?: string | null }) {
+  useEffect(() => {
+    const f = form.current, key = `nf_draft_${id}`; if (!f) return;
+    try {
+      const kept = JSON.parse(unsent.getItem(key) ?? '{}') as Saved, pic = keptPic(key), w = wentOut(key), there = said(snap(f, true), onScreen(f)), at = (k: string) => (k === '_photo' ? photo ?? '' : there(k));
+      const { _photo, ...left } = stillOpen<string | boolean>(pic === null ? kept : { ...kept, _photo: pic }, at, w), n = Object.keys(left).length;
+      if (n < Object.keys(kept).length) { if (n) unsent.setItem(key, JSON.stringify(left)); else unsent.removeItem(key); }
+      if (pic !== null && _photo === undefined) unsent.removeItem(`${key}_photo`);
+      if (w && through(at, w)) for (const p of PARTS) if (w.p?.[p] && unsent.getItem(key + p) === w.p[p]) unsent.removeItem(key + p);
+      if (w && settled(at, w)) cameBack(key);
+    } catch { /* no draft, or storage off */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
 /**
  * Keeps what a person typed in a form: saved in this browser as they type, put back after a reload, a language switch
  * or a failed save. Only the fields they changed are kept, so a field they did not touch shows what is saved on the
@@ -58,7 +86,7 @@ const snap = (f: HTMLFormElement, page = false) => {
  * typed or changed since (the fields, and the parts: own services, photo, map...). A text field says "change" once more when it
  * is left, for example by the press on "Save": nothing was typed then, and nothing is written over the other tab's words (`last`).
  */
-export default function FormDraft({ form, id, done, again }: { form: RefObject<HTMLFormElement | null>; id: string; done?: unknown; again?: unknown }) {
+export default function FormDraft({ form, id, done, again, photo }: { form: RefObject<HTMLFormElement | null>; id: string; done?: unknown; again?: unknown; /** the address of the picture as it is saved */ photo?: string | null }) {
   const t = useT(); const key = `nf_draft_${id}`;
   const [restored, setRestored] = useState(false); const [foreign, setForeign] = useState<string[]>([]);
   const ready = useRef(false); const base = useRef<Saved>({}); const opened = useRef(false);
@@ -122,7 +150,7 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
     const early = opened.current ? [] : keyed(f).flatMap(([, el]) => (moved(el) ? [el] : [])); if (!opened.current) base.current = snap(f, true);
     opened.current = true; last.current = JSON.stringify(snap(f));
     if (done) {
-      setRestored(false); // saved: “Nothing is saved on the site until you press Save” is over
+      cameBack(key); setRestored(false); // saved: “Nothing is saved on the site until you press Save” is over
       run.current++; busy.current = false; late.current = {}; // a draft still being put back stops here
       const s = sent.current; sent.current = null;
       if (!s) { base.current = snap(f); clearDraft(key); }
@@ -176,7 +204,11 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
     });
     appear.observe(f, { childList: true, subtree: true });
     // What Save sends: after the save went through, only what changed since then stays in the draft.
-    const sending = () => { sent.current = { fields: snap(f), parts: readParts(key) }; };
+    const sending = () => {
+      const now = snap(f), parts = readParts(key), was = said(base.current, onScreen(f)); sent.current = { fields: now, parts };
+      let pic: string | null = null; try { pic = keptPic(key); } catch { /* storage off */ }
+      sends(key, { f: { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => base.current[k] !== v).map(([k, v]) => [k, [was(k) ?? null, v]])), ...(pic === null ? {} : { _photo: [photo ?? '', pic] }) }, p: parts });
+    };
     f.addEventListener('input', save); f.addEventListener('change', save); f.addEventListener('submit', sending); check();
     if (early.length && !busy.current) f.dispatchEvent(new Event('change')); // kept from now on, not from the next letter on
     return () => { f.removeEventListener('input', save); f.removeEventListener('change', save); f.removeEventListener('submit', sending); appear.disconnect(); };

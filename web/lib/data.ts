@@ -6,6 +6,7 @@ import { cache } from 'react';
 import { showDemo } from './demo-view';
 import { catalogNo, serviceById, type Tier, type Trade } from './catalog';
 import { atPacific, pacificParts, visitStarts, clockText, dayMonth } from './time';
+import { restsIn, startsWell } from './office-free';
 import { accentFromUniform, baseFor } from './colors';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
 import { byUpload } from './photo-info';
@@ -325,6 +326,10 @@ export const LEAD_MS = 2 * 36e5;
 /** The times of a job the pro already has (`existing`: a time for an accepted quote, or moving a visit; a pause of new
  *  requests does not close them): how long it takes (0104), and the visit's own time while it is moved, which is not in its way. */
 export type SlotOpts = { existing?: boolean; hours?: number | null; own?: string | null };
+/** The weekdays the pro works on, by their weekly hours. */
+const workDays = (pro: Pro): number[] => pro.availability.filter((a) => toMin(a.end) > toMin(a.start)).map((a) => a.weekday);
+/** Whether a day off falls into a job of several days, by where it begins (lib/office-free). */
+export const jobGaps = (pro: Pro, hours?: number | null) => restsIn(workDays(pro), hours);
 /** Open 2-hour slots for the next 7 days (Pacific time), minus booked times. */
 export function openSlots(pro: Pro, days = 7, opts: SlotOpts = {}): string[] {
   const out: string[] = [];
@@ -335,9 +340,10 @@ export function openSlots(pro: Pro, days = 7, opts: SlotOpts = {}): string[] {
   const busy = pro.busy.map((b) => [new Date(b.start).getTime(), new Date(b.end).getTime()] as const).filter(([a, z]) => !(a === own && z === own + len));
   const taken = (s: number) => s === own || busy.some(([a, z]) => s < z && s + len > a); // the visit overlaps a busy range
   const seed = pro.slug.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-  const today = pacificParts(new Date());
+  const today = pacificParts(new Date()); const on = workDays(pro), skips = jobGaps(pro, opts.hours) === 'some';
   for (let d = 0; d < days; d++) {
     const wd = pacificParts(atPacific(today.y, today.m, today.d + d, 12)).weekday;
+    if (skips && !startsWell(on, wd, opts.hours)) continue; // a day off would fall into the job, and it can begin on another day
     for (const { ms, h } of dayStarts(pro, today.y, today.m, today.d + d, wd, opts.hours)) {
       if (ms < now + LEAD_MS || taken(ms)) continue;
       if (!isLive() && (seed + d * 7 + h) % 5 < 2) continue; // demo: make schedules look real
@@ -355,18 +361,20 @@ const dayRules = (pro: Pro, wd: number): [number, number][] =>
 /** The visit starts of one day (Pacific) by the pro's hours, for the open times and the calendar alike. */
 const dayStarts = (pro: Pro, y: number, m: number, d: number, wd: number, hours?: number | null) => visitStarts(y, m, d, dayRules(pro, wd), hours);
 
-export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full' | 'off' | 'over' | 'unknown'; slots: string[] };
+export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full' | 'off' | 'gap' | 'over' | 'unknown'; slots: string[] };
 /** The next days for the booking calendar: free, partly booked, fully booked or a day off, with the open times of each day;
+ *  'gap': a working day, but a job as long as this one would run over a day off from there;
  *  "unknown" when the pro's booked times could not be read (no day is called full that may be free). */
 export function dayGrid(pro: Pro, days = 14, opts: SlotOpts = {}): DayCell[] {
   const open = new Set(openSlots(pro, days, opts)); const closed = !takesVisits(pro) && !opts.existing; const now = Date.now(); const today = pacificParts(new Date()); const out: DayCell[] = [];
+  const on = workDays(pro), skips = jobGaps(pro, opts.hours) === 'some';
   for (let d = 0; d < days; d++) {
     const noon = atPacific(today.y, today.m, today.d + d, 12); const p = pacificParts(noon);
     const day = dayStarts(pro, today.y, today.m, today.d + d, p.weekday, opts.hours); const all = day.filter((x) => x.ms >= now + LEAD_MS).map((x) => new Date(x.ms).toISOString());
     const slots = all.filter((x) => open.has(x));
     out.push({ key: `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`, iso: noon.toISOString(), slots,
       // a working day whose last start has passed (or is less than two hours away) is over for new visits, not a day off
-      state: closed || !day.length ? 'off' : !all.length ? 'over' : pro.busyUnknown ? 'unknown' : !slots.length ? 'full' : slots.length < all.length ? 'part' : 'free' });
+      state: closed || !day.length ? 'off' : skips && !startsWell(on, p.weekday, opts.hours) ? 'gap' : !all.length ? 'over' : pro.busyUnknown ? 'unknown' : !slots.length ? 'full' : slots.length < all.length ? 'part' : 'free' });
   }
   return out;
 }

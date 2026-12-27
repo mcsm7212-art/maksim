@@ -9,7 +9,7 @@ export interface CompanyInitial { name: string; trade: string; license: string; 
 import { companyFromForm, type CompanyKnown } from '@/lib/company-known';
 import { uploadPhotos } from '@/lib/upload';
 import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
-import FormDraft from '@/components/FormDraft';
+import FormDraft, { SavedMeanwhile } from '@/components/FormDraft';
 import PageOf from '@/components/PageOf';
 import { useT } from '@/components/I18n';
 import { sendKeeping } from '@/lib/keep-form';
@@ -57,7 +57,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
   const formRef = useRef<HTMLFormElement>(null);
   const draft = edit ? 'company-edit' : 'company-new', KEY = `nf_draft_${draft}`;
   useEffect(() => {
-    if (edit) for (const p of ['', '_photo', '_trade']) keep(`nf_draft_company-new${p}`, null); // registered: that draft is no longer needed
+    if (edit) for (const p of ['', '_photo', '_trade', '_went']) keep(`nf_draft_company-new${p}`, null); // registered: that draft is no longer needed
     else { const x = TRADE_KEYS.find((k) => k === kept(`${KEY}_trade`)); if (x) setTrade(x); }
     const l = kept(`${KEY}_photo`); if (l) setLogo(l === 'none' ? '' : l);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -77,6 +77,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
   return (
     <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, (fd) => { sent.current = companyFromForm(fd); action(fd); })} inert={pending} className="list co-form">
       <PageOf uid={uid} />
+      <SavedMeanwhile form={formRef} id={draft} photo={I?.logo} />
       {known && <input type="hidden" name="was" value={JSON.stringify(known)} />}
       <div className="card formcard">
         <h3 style={{ margin: 0 }}>{tt("Company")}</h3>
@@ -120,7 +121,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
       </div>
       {!edit && <label className="agree"><input type="checkbox" name="agree" required />
         <span><Phrase text={tt('I confirm I hold every license, permit and insurance my work requires, and I agree to the {terms} and the {privacy}. Prices, payment, contracts and warranty are between me and the client; NovaFides is not a party.')} parts={{ terms: <a href="/terms" target="_blank">{tt('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{tt('Privacy Policy')}</a> }} /></span></label>}
-      <FormDraft form={formRef} id={draft} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
+      <FormDraft form={formRef} id={draft} photo={I?.logo} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
       {state?.error && <div className="err" role="alert">{tt(state.error)}</div>}
       {state?.saved && <div className="okmsg" role="status">{tt("Saved.")}</div>}
       {state?.saved && state.newer && <div className="note sm" role="status">{tt('Changed meanwhile in another tab or on another device: {list}. Those newer changes stay as they are, but this page still shows the older ones.', { list: state.newer.map((x) => tt(x)).join(', ') })} <button type="button" className="linkbtn" onClick={() => location.reload()}>{tt('Show what is saved now')}</button></div>}

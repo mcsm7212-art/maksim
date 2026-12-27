@@ -994,6 +994,13 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .custom-svcs{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
 .cs-row{display:grid;grid-template-columns:minmax(0,1fr) 110px 32px;gap:8px;align-items:center}
 .cs-row .lic-msg{grid-column:1/-1}
+/* a phone: the name of an own job has the whole line, its price stands under it (at 320 there was room for one letter) */
+@media (max-width:480px){.cs-row{grid-template-columns:minmax(0,1fr) 32px}.cs-row>input[name=custom_name]{grid-column:1/-1}.cs-row>input[name=custom_price]{max-width:180px}}
+.late-pics:not(:has(.work,[data-lost],.undo-bar)){display:none}
+/* the photos of a job on its own page, each with its "Delete" under it; the line with "Undo" takes the whole row */
+.jp{display:grid;gap:4px;justify-items:center;align-content:start;min-width:0}.jp .work{width:100%}.works>.undo-bar,.works>.err{grid-column:1/-1}
+/* on paper there is no menu bar to keep clear of, and no room around the sheet's own margins: a bill that ended near the foot of a sheet was followed by an empty one */
+@media print{body{padding-bottom:0!important}.sec{padding-block:0!important}}
 .cs-del{position:static;opacity:.8;width:32px;height:32px}
 .grp>summary{display:flex;align-items:center;gap:6px}
 .grp-wrap{position:relative}

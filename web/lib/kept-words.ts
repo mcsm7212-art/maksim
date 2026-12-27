@@ -28,7 +28,26 @@ const dropTab = (id: string) => { for (const k of [formPics(id), formWords(id)])
 /** The forms on this page, by their key: what stands in one now is what was sent, and only what is typed after it is new. */
 export const bases = new Map<string, () => void>();
 /** What was kept is forgotten: the form was sent. */
-export const forgetKept = (id: string) => { drop(keyOf(id)); dropTab(id); bases.get(keyOf(id))?.(); };
+export const forgetKept = (id: string) => { drop(keyOf(id)); dropTab(id); cameBack(keyOf(id)); bases.get(keyOf(id))?.(); };
+
+/** What the last press of a form of settings sent, field by field, beside what the page had said before it (and of a profile the parts with a draft of their own). The page may be left at once,
+ *  and then nobody here hears whether it went through: the next page of the form can tell by what it says itself (`stillOpen`). */
+export type Went = { f: Record<string, [before: unknown, sent: unknown]>; p?: Record<string, string | null> };
+export const sends = (key: string, w: Went) => { unsent.setQuiet(`${key}_went`, JSON.stringify(w)); };
+export const cameBack = (key: string) => { try { unsent.removeItem(`${key}_went`); } catch { /* storage off */ } };
+export function wentOut(key: string): Went | null {
+  try { const w = JSON.parse(unsent.getItem(`${key}_went`) ?? 'null') as Went | null; return w && w.f && typeof w.f === 'object' ? w : null; } catch { return null; }
+}
+/** Of the words that were kept, those that still wait to be saved. The page says the same: they are saved. They were sent, and the page says something else by now than it did before that press: they went
+ *  through and were changed since, on another device maybe, and the older ones would come back over the newer. `at`: what the page says of a field (undefined: it has no such field). */
+export const stillOpen = <V>(kept: Record<string, V>, at: (k: string) => unknown, w: Went | null): Record<string, V> => Object.fromEntries(Object.entries(kept).filter(([k, v]) => {
+  const now = at(k), x = w?.f[k]; if (now === undefined) return !(through(at, w) && x && x[1] === v);
+  return now !== v && !(x && x[1] === v && (now !== x[0] || through(at, w)));
+}));
+/** A field says just what was sent, and did not before: that press went through, with everything in it. */
+export const through = (at: (k: string) => unknown, w: Went | null): boolean => Boolean(w && Object.entries(w.f).some(([k, [before, sent]]) => before !== sent && at(k) === sent));
+/** Nothing is to be told from that press any more: it went through, or the page says something else by now of every field than it did before it. (The same words typed once more are new ones.) */
+export const settled = (at: (k: string) => unknown, w: Went): boolean => through(at, w) || (Object.keys(w.f).length > 0 && Object.entries(w.f).every(([k, [before]]) => ![undefined, before].includes(at(k) as undefined)));
 
 /** A press that nobody has answered yet: when it was, and what it sent. The page may be left meanwhile (a weak line, a look at the chat, a reload),
  *  and then nobody here knows whether it went through. The next page of the form says so (PRESSED_BEFORE), and the next press tells the server what the

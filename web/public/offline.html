@@ -51,6 +51,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset
   <div id="gen">
     <div class="ic" aria-hidden="true">📶</div>
     <h1 id="h">No connection</h1>
+    <p id="o" class="off" style="margin:0 0 12px" hidden></p>
     <p id="a">You are offline, so this page cannot load right now.</p>
     <p id="b">Your jobs, orders and messages are kept safe on NovaFides.</p>
   </div>
@@ -69,9 +70,9 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset
 <script>
 (function () {
   var T = {
-    en: { t: 'No connection · NovaFides', h: 'No connection', a: 'You are offline, so this page cannot load right now.', b: 'Your jobs, orders and messages are kept safe on NovaFides.', r: 'Try again', c: 'The page opens again by itself when the signal is back.', w: 'Still no connection. Trying again when the signal is back.' },
-    es: { t: 'Sin conexión · NovaFides', h: 'Sin conexión', a: 'No tiene conexión, así que esta página no puede cargarse ahora.', b: 'Sus trabajos, pedidos y mensajes están guardados en NovaFides.', r: 'Intentar de nuevo', c: 'La página se abre sola cuando vuelva la señal.', w: 'Todavía sin conexión. Se intentará de nuevo cuando vuelva la señal.' },
-    ru: { t: 'Нет связи · NovaFides', h: 'Нет связи', a: 'Вы не в сети, поэтому страница сейчас не открывается.', b: 'Ваши работы, заказы и сообщения сохранены в NovaFides.', r: 'Попробовать снова', c: 'Страница откроется сама, когда появится связь.', w: 'Связи всё ещё нет. Попробуем снова, когда она появится.' }
+    en: { t: 'No connection · NovaFides', h: 'No connection', a: 'You are offline, so this page cannot load right now.', b: 'Your jobs, orders and messages are kept safe on NovaFides.', r: 'Try again', c: 'The page opens again by itself when the signal is back.', w: 'Still no connection. Trying again when the signal is back.', o: 'You are signed out on this device.' },
+    es: { t: 'Sin conexión · NovaFides', h: 'Sin conexión', a: 'No tiene conexión, así que esta página no puede cargarse ahora.', b: 'Sus trabajos, pedidos y mensajes están guardados en NovaFides.', r: 'Intentar de nuevo', c: 'La página se abre sola cuando vuelva la señal.', w: 'Todavía sin conexión. Se intentará de nuevo cuando vuelva la señal.', o: 'Usted cerró la sesión en este dispositivo.' },
+    ru: { t: 'Нет связи · NovaFides', h: 'Нет связи', a: 'Вы не в сети, поэтому страница сейчас не открывается.', b: 'Ваши работы, заказы и сообщения сохранены в NovaFides.', r: 'Попробовать снова', c: 'Страница откроется сама, когда появится связь.', w: 'Связи всё ещё нет. Попробуем снова, когда она появится.', o: 'Вы вышли из аккаунта на этом устройстве.' }
   };
   var m = document.cookie.match(/(?:^|; )lang=(en|es|ru)/);
   var l = m ? m[1] : String(navigator.language || 'en').slice(0, 2).toLowerCase();
@@ -101,6 +102,8 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset
       return typeof id === 'string' ? id : '';
     } catch (e) { return ''; }
   }
+  // "Sign out" was pressed in this tab with no signal (components/SignOut leaves the mark until the next page of the site)
+  try { if (sessionStorage.getItem('nf_left') && !/(?:^|;\s*)sb-[\w-]+-auth-token/.test(document.cookie)) { document.getElementById('o').textContent = x.o; document.getElementById('o').hidden = false; } } catch (e) { /* storage off */ }
   function raw() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   try { snap = JSON.parse(raw() || 'null'); } catch (e) { snap = null; }
   function ymd(t) {

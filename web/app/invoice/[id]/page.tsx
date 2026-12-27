@@ -124,7 +124,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const ask = (label: string, cls: string) => {
     if (conv?.id) return <Link className={cls} style={two} href={`/messages/${conv.id}?inv=${i.id}`}>{label}</Link>;
     const [k, slug] = i.company_id ? ['company', i.company?.slug] : ['pro', i.pro?.slug];
-    return slug ? <Press action={askPro} nav><input type="hidden" name={k} value={slug} /><input type="hidden" name="inv" value={i.id} /><button className={cls} style={two}>{label}</button></Press> : <Link className={cls} style={two} href={`/orders/${i.booking_id}`}>{label}</Link>;
+    // (no page of theirs any more, NovaFides stopped it: the job's own chat)
+    return <Press action={askPro} nav><input type="hidden" name={slug ? k : 'job'} value={slug ?? i.booking_id} /><input type="hidden" name="inv" value={i.id} /><button className={cls} style={two}>{label}</button></Press>;
   };
   // Reminders about the unpaid invoice, for whoever bills the job: what went out, what goes next, "Remind now" (0083).
   const rem = !mine || shut ? null : reminderPlan(i, tr, (iso) => momentDayWords(iso, lang), (iso) => inlineSlot(iso, tr, lang));

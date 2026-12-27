@@ -43,8 +43,8 @@ export async function openJobChat(_p: S, f: FormData): Promise<S> {
     if (own && !own.length) return { error: COLLEAGUE_BLOCKED };
   }
   if (error || !chat) return { error: chatError(error?.message ?? '') };
-  // the quote form there is for this job; the office's own chat (0106) has none
-  revalidatePath(`/orders/${id}`); redirect(office ? `/messages/${chat}` : `/messages/${chat}?job=${id}`);
+  // the quote form there is for this job; the office's own chat (0106) has none, nor has the client of a job whose pro has no page any more
+  revalidatePath(`/orders/${id}`); redirect(office || f.get('client') ? `/messages/${chat}` : `/messages/${chat}?job=${id}`);
 }
 
 /** Pro sends a quote in a chat (or a new version for an existing job). */
@@ -188,7 +188,8 @@ export async function pickTime(_p: S, f: FormData): Promise<S> {
   const stands = error?.message.includes('address set') ? 'The pro has confirmed the visit for the address you sent first. If it was wrong, write to the pro in the chat.'
     : error?.message.includes('time already set') ? 'This visit already has a time: it stands on the page now. To change it, press “Move the visit to another time”.' : null;
   if (stands) { revalidatePath(`/orders/${id}`); return { error: stands }; }
-  if (error) return { error: error.message.includes('license needed') ? 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.' : nice(error.message) };
+  if (error) { revalidatePath(`/orders/${id}`); return { // (the times are read again: one that is taken by now leaves the list)
+     error: error.message.includes('license needed') ? 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.' : nice(error.message) }; }
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   return { ok: 'Time sent to the pro.' };
 }
@@ -264,7 +265,8 @@ export async function reschedule(_p: S, f: FormData): Promise<S> {
   const { error } = await sb.rpc('reschedule_booking', { b_id: id, starts: t, seen_start: str(f, 'seen', 40) || null, seen_pro: /^[0-9a-f-]{36}$/i.test(shown) ? shown : null, seen_status: str(f, 'seen_status', 20) || null });
   if (silent(error)) return { error: LOST };
   if (error && /(step|time|technician) changed/i.test(error.message)) { revalidatePath(`/orders/${id}`); return { error: MOVED_ON }; }
-  if (error) return { error: error.message.includes('license needed') ? 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.' : nice(error.message) };
+  if (error) { revalidatePath(`/orders/${id}`); return {
+     error: error.message.includes('license needed') ? 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.' : nice(error.message) }; }
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   return { ok: 'New time sent to the pro.' };
 }

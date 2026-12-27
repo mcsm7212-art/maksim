@@ -69,6 +69,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       const waiting = (d?.pics ?? []).map((x) => { const file = asFile(x); copies.current.set(file, x); return { url: '', preview: URL.createObjectURL(file), file }; });
       const back = [...(d?.urls ?? []).map((u) => ({ url: u, preview: u })), ...waiting].slice(0, max);
       came.current = new Set(back.map((i) => i.preview));
+      if (back.length || d?.lost) for (let x = root.current?.closest('details'); x; x = x.parentElement?.closest('details') ?? null) x.open = true; // (its fold is open: they are there to see)
       if (d?.lost) tellGone(true); if (back.length) set(back); else if (!d && given?.length) set(given.slice(0, max).map((u) => ({ url: u, preview: u })));
     } catch { /* none */ }
     return () => { tabOn.current = false; }; // an upload that ends after the page was left writes nothing any more

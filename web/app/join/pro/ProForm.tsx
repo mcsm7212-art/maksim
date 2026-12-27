@@ -9,7 +9,7 @@ import { licenseNeeded, marketMid, priceUnit, roundPrice, SERVICES, TRADES, usd,
 import { accentFromUniform } from '@/lib/colors';
 import Figure from '@/components/Figure';
 import Icon from '@/components/Icon';
-import FormDraft, { ClearBtn } from '@/components/FormDraft';
+import FormDraft, { ClearBtn, SavedMeanwhile } from '@/components/FormDraft';
 import FormSteps from '@/components/FormSteps';
 import CustomServices from '@/components/CustomServices';
 import Phrase from '@/components/Phrase';
@@ -243,6 +243,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
     <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, (fd) => { sent.current = knownFromForm(fd); action(fd); })} inert={pending} data-flush className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}
       onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}>
       <PageOf uid={uid} />
+      <SavedMeanwhile form={formRef} id={edit ? 'pro-edit' : 'pro-new'} photo={I?.figure ?? I?.photo} />
       <FormSteps form={formRef} fresh={!edit} />
       {known && <input type="hidden" name="was" value={JSON.stringify(known)} />}
       {invite && <input type="hidden" name="invite" value={invite} />}
@@ -364,7 +365,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
           : trade === 'handyman' ? 'I confirm I take only jobs under $1,000 (with materials) that need no permit, I hold any insurance my work requires, and I agree to the {terms} and the {privacy}. Prices, payment, contracts and warranty are between me and the client; NovaFides is not a party.'
             : 'I confirm I take only jobs under $1,000 (with materials) that need no permit until I add a CSLB license, I hold any insurance my work requires, and I agree to the {terms} and the {privacy}. Prices, payment, contracts and warranty are between me and the client; NovaFides is not a party.')}
           parts={{ terms: <a href="/terms" target="_blank">{tt('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{tt('Privacy Policy')}</a> }} /></span></label>}
-      <FormDraft form={formRef} id={edit ? 'pro-edit' : 'pro-new'} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
+      <FormDraft form={formRef} id={edit ? 'pro-edit' : 'pro-new'} photo={I?.figure ?? I?.photo} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
       {state?.error && <div className="err" role="alert">{tt(state.error, state.errorVars)}</div>}
       {state?.saved && <div className="okmsg" role="status">{tt("Saved. Your page is updated.")}</div>}
       {state?.saved && state.newer && <div className="note sm" role="status">{tt('Changed meanwhile in another tab or on another device: {list}. Those newer changes stay as they are, but this page still shows the older ones.', { list: state.newer.map((x) => tt(x)).join(', ') })} <button type="button" className="linkbtn" onClick={() => location.reload()}>{tt('Show what is saved now')}</button></div>}

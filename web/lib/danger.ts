@@ -54,7 +54,36 @@ const BY_GAS_RU = 'га[зс](?:[оа]м|ами)(?![а-я])', GAS_PIPE_RU = '(?:
 /** The break of a gas pipe said as a noun: "gas line rupture", "ruptura de la tubería de gas", «прорыв газовой трубы». */
 const HOLE_EN = '(?:rupture|break|breakage|burst|explosion|hole|crack|puncture|gash|split)s?', HOLE_ES = '(?:ruptura|rotura|reventon|rompimiento|estallido|explosion|perforacion|quiebre|agujero|hoyo|grieta|fisura|rajadura|pinchadura|pinchazo)(?:e?s)?', HOLE_RU = '(?:прорыв|порыв|разрыв|взрыв|пробоин|дыр|трещин|поврежден|свищ|прокол)[а-я]*';
 const GAS_BROKE_RU = '(?:прорва|порва|сорва|взорва|рвану|лопну|пробил|пробит|перебил|перебит|поврежд|повреди|треснул)[а-я]*';
+// Somebody cut, hit or pierced a pipe: "I cut the gas line with a shovel", "my contractor cut the gas line", "corté la tubería de gas con la pala", «попал сверлом в газовую трубу». The rules knew only
+// pipes that burst by themselves, or were cut "by accident". Work that is only asked for or planned says so ("need someone to cut the gas line and cap it", "can I cut …", "necesito que corte …") and is
+// taken out first (CUT_PLAN).
+const WHO_EN = '(?:i|we|he|she|they|someone|somebody|(?:contractor|plumber|worker|electrician|landscaper|gardener|neighbou?r|roofer|installer|builder|painter|guy|kid|tenant)s?|crew|husband|wife|son|dad|father|brother|handyman|company|excavator|backhoe|digger)';
+const DIGGER_EN = '(?:shovel|spade|excavator|backhoe|digger|(?:lawn ?)?mower|axe?|pick(?:axe)?|auger|trencher|(?:roto)?tiller|jack ?hammer|bobcat|chain ?saw|edger)', THE_EN = '(?:the |a |an |my |our |their |this |one )?', OFF_EN = '(?:came|come|popped|blew|fell|ripped|tore|slipped) off\\b';
+const cutEn = (pipe: string) => [
+  new RegExp(`\\b${WHO_EN} (?:(?:just|accidentally|mistakenly|also|even|have|has|may|might|must|probably|somehow|actually|already) )*(?:cut|broke|ripped|tore|snapped) ${THE_EN}${pipe}\\b(?! (?:off|and (?:cap|plug)|to (?:size|length|fit)))`),
+  new RegExp(`\\bcut ${THE_EN}${pipe}\\b(?: [a-z']+){0,4} with (?:a |an |the |my |his |our )?(?:[a-z]+ )?${DIGGER_EN}\\b`),
+  new RegExp(`\\b(?:(?:drilled|nailed|screwed|saw(?:ed|n)|bored|dug|chopped|hacked|sliced|went|cut) (?:right |straight |a hole )?(?:into|through)|pierced|punctured|nicked|hit|struck|chewed(?: through| on| up)?|gnawed(?: through| on)?) ${THE_EN}${pipe}\\b`),
+];
+const BREAK_ES = '(?:romp(?:i|imos|io|ieron)|quebr(?:e|o|amos|aron)|dan(?:e|o|amos|aron)|cort(?:e|o|amos|aron)|perfor(?:e|o|amos|aron)|taladr(?:e|o|amos|aron)|pinch(?:e|o|amos|aron)|golpe(?:e|o|amos|aron)|(?:pegue|peg(?:o|amos|aron)|di|dio|dimos|dieron|choque|choc(?:o|amos|aron)) (?:a|con|contra|en))';
+const breakEs = (pipe: string) => new RegExp(`\\b${BREAK_ES}(?: (?:accidentalmente|sin querer|por (?:accidente|error)|ayer|hoy|anoche))*(?:l| el| la| los| las| un| una| mi| nuestr[oa])? ${pipe}\\b`);
+const PIERCE_RU = '(?:просверл|проткн|прокол|проби|продыряв|перереза|разреза|пореза|надреза|прореза|среза|перепили|переби|повреди|заде|зацепи|слома|порва|погну|сне|сби|разби|своро[тч]и|протарани)(?:л[аи]?|у?л[аои]?|с|сл[аи])(?:сь|ся)?';
+const HIT_RU = '(?:попал[аи]?|врезал(?:ся|ась|ись)|въехал[аи]?|наехал[аи]?|врубил(?:ся|ась|ись)|угодил[аи]?|упал[аои]?|рухнул[аои]?)', TOOL_RU = '(?:сверл|гвозд|шуруп|саморез|дрел|перфоратор|лопат|ломом|кирк|болгарк)[а-я]*';
+const CUT_PLAN = [
+  /\b(?:can|could|should|shall|may|must|do|does|if|before|how|where|let|lets|want|wants|need|needs|get|getting|make|ask|asked|asking|will|would|please|did|didn'?t|not|never|don'?t)(?: (?:to|the|a|an|my|our|your|his|some|i|we|he|she|they|you|someone|somebody|anyone|contractor|plumber|guy|electrician|worker|handyman|pro|me|us))* cut\b/g,
+  /\b(?:someone|somebody|anyone|who(?: can)?|plumber|pro|guy) to cut\b|\b(?:had|have|having|has) (?:the |a |an |my |our |some |him |her |them )(?:[a-z]+ ){0,2}cut\b/g,
+  /\b(?:necesit[a-z]+|quier[a-z]+|queremos|favor(?: de)?|para|puede[ns]?|podria[ns]?|hay|tiene[ns]?|busc[a-z]+|deb[a-z]+|si|antes de|como|no)(?: (?:que|a|alguien|quien|me|le|les|nos|se|yo|el|un|una|usted|ustedes|plomero|tecnico|persona|de))* (?:cort|romp|quebr|taladr|perfor|dan)[a-z]+/g,
+];
+const NOT_PIERCED_RU = new RegExp(`(^|[^а-я])не (?=${PIERCE_RU}|${HIT_RU})`, 'g');
+/** Planned cutting taken out, "не задел" joined into one word. */
+const unplanned = (t: string) => CUT_PLAN.reduce((x, r) => x.replace(r, ' '), t).replace(NOT_PIERCED_RU, '$1не');
+const GAS_METER_ES = '(?:(?:choc|golpe|tumb|derrib|atropell|arroll|estrell)(?:e|o|aron|amos|ado|ando)|pegue|peg(?:o|aron)|romp(?:i|io|ieron)|dan(?:e|o|aron)|quebr(?:e|o|aron)|cay(?:o|eron))';
+const GAS_HURT = [
+  ...cutEn(GAS_LINE_EN), new RegExp(`\\b${GAS_LINE_EN} (?:just |has |have |had )*${OFF_EN}`), /\bfell (?:down )?(?:on|onto|over|against|into) (?:the |my |our |a )?(?:natural )?(?:gas|propane) (?:meter|line|pipe|tank)s?\b/,
+  breakEs(`${GAS_PIPE_ES} (?:de|del|con) (?:gas|propane)`), new RegExp(`\\b${GAS_PIPE_ES} (?:de|del|con) (?:gas|propane) (?:[a-z]+ ){0,2}(?:quebr|dan)ad[oa]s?\\b`), new RegExp(`\\b${GAS_METER_ES} (?:(?:un|una|el|la|arbol|rama|carro|coche|camion|poste|a|al|con|contra|en|sobre|encima|de|del|sin|querer) )*medidor (?:de|del) gas\\b`),
+  new RegExp(`(?:^|[^а-я])${PIERCE_RU} (?:[а-я]+ ){0,2}газов[а-я]* (?:труб|шланг|магистрал|счетчик|кран|вентил|баллон)`), new RegExp(`(?:^|[^а-я])${HIT_RU} (?:[а-я]+ ){0,3}(?:в|по|на|о|об|за) (?:[а-я]+ )?газов[а-я]* (?:труб|шланг|магистрал|счетчик|баллон)`),
+];
 const GAS = [
+  ...GAS_HURT,
   // English
   new RegExp(`\\b(?:smell|smelly|stinks?|stinking|stank|reeks?|reeking|whiff|scent|odor)(?: ${NOT_GAS_EN}(?!gas\\b)[a-z']+){0,4} (?:natural |propane |lp |raw )?(?:gas|propane|methane)\\b`),
   /\b(gas|propane) (?:like |type )?(smell|odor|fumes|leak(?!ing water|s water(?! heater| tank))|is leaking(?! water)|leaking(?! water)|hiss)/, new RegExp(`\\bgas ${GAS_PART_EN} (?:${NOT_GAS_EN}[a-z']+ ){0,2}(?:smell|stinks?)\\b(?! (?:(?:a|bit|little|so|very|really|kind|sort|of) )*(?:like|of|must|mold|mildew|dust|burn|smok|damp|stale|old|new|fish|metal|hot|paint|food))`),
@@ -199,7 +228,7 @@ export const gasDanger = (text: string | null | undefined) => {
   const said = GAS_NOT.reduce((x, r, i) => x.replace(r, i === 3 ? '$1не' : ' '), t).replace(/ {2,}/g, ' ');
   if (GAS_ALARM_ON.some((r) => r.test(said))) return true;
   // "calentador de agua" is a water heater: its smell is not the water's
-  let calm = said.replace(GAS_NOT_RU, '$1не').replace(/\b(calentador|tanque|termotanque|boiler)( de)? agua\b/g, '$1').replace(GAS_WATER_SMELL, ' ').replace(OTHER_GAS_ALL, ' ');
+  let calm = unplanned(said).replace(GAS_NOT_RU, '$1не').replace(/\b(calentador|tanque|termotanque|boiler)( de)? agua\b/g, '$1').replace(GAS_WATER_SMELL, ' ').replace(OTHER_GAS_ALL, ' ');
   if (!GAS_FOUND.test(calm)) calm = calm.replace(GAS_TEST, ' ');
   // the sensor is planned work, a repair, or said not to go off ("not going off", "не сработал"): its name is taken out first
   if (said !== t || GAS_PLANNED.test(calm) || GAS_SENSOR_JOB.test(calm)) calm = calm.replace(GAS_SENSOR, ' ');
@@ -328,9 +357,19 @@ const THIN_WIRE = /\bcables? (?:de |del |de la |de el )?(?:internet|tv|tele|tele
 // Water spreading fast: a burst pipe or a flood. "Flood light", a flood sensor and leak protection are planned jobs.
 const FLOOD_SKIP = /\b(?:gas|propane) (?:line|pipe|main|hose)s?\b|\b(?:tubo|tuberia|cano|linea|manguera)s? (?:de|del|para|con) (?:el )?gas\b|\b(?:gas|propane) (?:tank|cylinder|bottle)s?\b|\b(?:tanque|cilindro|garrafa|bombona|balon)(?:e?s)? (?:de|del|con) (?:gas|propane)\b|газов[а-я]* (?:труб|шланг|магистрал|баллон)[а-я]*|(?:труб|шланг|магистрал)[а-я]* (?:(?:с|для|под|от) )?(?:газ(?:а|ом|у)?(?![а-я])|газов[а-я]*(?![а-я])(?! (?:кот[её]?л|колонк|плит|духовк|печ|водонагревател|боилер)))|\bafter (?:a |the |our )?flood(?:ing)?\b|\bto (?:stop|prevent|avoid) (?:the |yard |basement |garage )?flooding\b|\bdespues de (?:la |una )?inundacion\b|после (?:потопа|затоплени[а-я]*|залива)(?![а-я])|\b(?:luz|luces|lamparas?|reflector(?:es)?|focos?) de inundacion\b|\bflood[- ]?(lights?|lamps?|sensors?|alarms?|detectors?|zones?|insurance|vents?|barriers?|gates?|protection|prevention|control)\b|\b(sensor|detector|alarma)(es|s)? de (inundacion|agua|fugas?)\b|(?:датчик|сигнализатор)\S* (протечк\S*|затоплени\S*|потоп\S*|воды)|от (протечек|затоплени\S*|потоп\S*)|водосточн\S* труб\S*|труб\S* водосточн\S*/g;
 // What holds water under pressure. A fan ("вентилятор") is no tap ("вентиль"), the hose of a shower or a vacuum cleaner is no water line, and a gutter torn off by the wind is taken out above.
-const PLUMB_RU = '(?:труб(?!к|оч)|шланг(?![а-я]* (?:(?:от|для) )?(?:душ|пылесос|полив|садов))|кран|вентил(?=(?:ь|я|ю|ем|и|еи)(?![а-я]))|радиатор|батаре(?!ик)|боилер|водонагревател|подводк|бачок)[а-я]*', TORE_RU = '(?:сорвал|вырвал|порвал|разорвал|оторвал|лопнул|треснул)';
+const PLUMB_RU = '(?:труб(?!к|оч)|шланг(?![а-я]* (?:(?:от|для) )?(?:душ|пылесос|полив|садов))|кран|вентил(?=(?:ь|я|ю|ем|и|еи)(?![а-я]))|радиатор|батаре(?!ик)|боилер|водонагревател|подводк|бачок)[а-я]*', TORE_RU = '(?:сорвал|вырвал|порвал|разорвал|взорвал|рванул|оторвал|лопнул|треснул)';
 const WET_ES = '(?:tubos?|tuberias?|canos?|canerias?|mangueras?|llaves?|valvulas?|calentador(?:es)?|boiler|tinacos?|tanques?|flotador(?:es)?|grifos?|regaderas?|duchas?|drenajes?|conexion(?:es)?|lavadoras?|lavavajillas|lavaplatos|inodoros?|excusados?|taza|tina|cisternas?|bombas?|toma|radiador(?:es)?|agua)';
+// The same for water: "I drilled into a water pipe", "perforé la tubería de agua", «я пробил трубу с водой»; a drill, a nail or a screw in a pipe that is not named hit water most likely.
+const WATER_LINE_EN = '(?:(?:main|cold|hot|old|copper|pvc|pex|underground|buried|plastic|metal|small|big) )*(?:water|sprinkler|irrigation) (?:supply |main )?(?:line|pipe|main|hose)s?', ANY_PIPE_EN = '(?:copper |pvc |pex |old |hidden )*pipes?\\b(?! (?:clamp|bracket|strap|hanger))';
+const FLOOD_HURT = [
+  ...cutEn(WATER_LINE_EN), new RegExp(`\\b(?:drilled|nailed|screwed|saw(?:ed|n)) (?:right |straight |a hole )?(?:into|through) ${THE_EN}${ANY_PIPE_EN}`), new RegExp(`\\b(?:nail|screw|drill(?: bit)?) (?:just |accidentally )?(?:went (?:right |straight )?(?:into|through)|hit|punctured|pierced) ${THE_EN}${ANY_PIPE_EN}`),
+  new RegExp(`\\b(?:water|supply|washer|washing machine|dishwasher|toilet|sink|faucet|fridge|refrigerator|ice ?maker) (?:supply )?(?:lines?|hoses?|connectors?) (?:has |have |just |had )*(?:burst|exploded|ruptured|split open|blew (?:up|apart)|${OFF_EN})`),
+  breakEs('(?:tuberia|tubo|cano|caneria|linea|manguera)(?:e?s)? (?:principal )?del? agua'),
+  new RegExp(`(?:^|[^а-я])(?:${PIERCE_RU}|${HIT_RU}(?: [а-я]+){0,3} (?:в|по|на)) (?:[а-я]+ ){0,2}(?:водопроводн[а-я]* (?:труб|шланг)|(?:труб|стояк|шланг)[а-я]* (?:(?:с|от) (?:холодн[а-я]* |горяч[а-я]* )?вод|водопровод|(?:холодн|горяч)[а-я]* вод|отоплени))`),
+  /(?:^|[^а-я])(?:просверл|проткн|продыряв)[а-я]*л[аи]? (?:[а-я]+ ){0,2}труб[уы](?![а-я])/, new RegExp(`(?:^|[^а-я])попал[аи]? (?:[а-я]+ )?${TOOL_RU} в (?:[а-я]+ )?труб[уы](?![а-я])|(?:^|[^а-я])${TOOL_RU} (?:[а-я]+ )?(?:попал|вошел|угодил)[аи]? в (?:[а-я]+ )?труб[уы](?![а-я])`),
+];
 const FLOOD = [
+  ...FLOOD_HURT,
   /\bflood(ed|ing|s)?\b/, /\bwater mains? (?:is |has |just )?(?:break|broke|broken|burst|ruptured?)\b/, /\bburst(ing)? (water )?(pipes?|water lines?|supply lines?|hoses?)\b/, /\b(?:(?:water|supply) lines?|pipes?) (?:has |have |just |had )?(?:burst|broke|exploded|split|ruptured)\b/, /\b(?:broken|ruptured) (?:water )?(?:pipes?|water lines?|supply lines?|water mains?)\b/,
   // the break as a noun: "water line rupture", "ruptura de la tubería"
   /\b(?:(?:water|supply) (?:line|pipe|hose)|pipe)s? (?:rupture|break|breakage|explosion)s?\b/, /\b(?:rupture|break)s? (?:in|of) (?:the |a |my |our |this )?(?:(?:water|supply) (?:line|pipe|main|hose)|pipe)s?\b/, /\b(?:ruptura|rotura|reventon|rompimiento|estallido|quiebre)(?:e?s)? (?:de|del|en) (?:el |la |las |los |una? |mi )?(?:tuberia|tubo|cano|caneria|manguera)s?\b/,
@@ -368,7 +407,7 @@ const FLOOD_NOT = new RegExp(['\\b(?:no|not|never|without|nothing|nobody|(?:is|w
   '(?:^|[^а-я])(?:потоп(?:а|ов)|(?:затоплени|наводнени)[яи]|затоплении)(?: (?:пока|еще|уже|вроде|там|тут|у нас|никакого))* (?:нет(?! (?:возможност|сил|времени|доступ))|не было|не видно|не вижу)(?![а-я])', '(?:^|[^а-я])(?:нет|без|не|не было|никакого|никаких)(?: (?:пока|еще|никакого))* (?:потоп|затоплени|наводнени)[а-я]*',
   '(?:^|[^а-я])не (?:затоп|затаплива|залива|залил|залит|топит|топят|топлю|прорвал|хлещет)[а-я]*'].join('|'), 'g');
 /** True when the words describe a burst pipe or water spreading fast. */
-export const floodDanger = (text: string | null | undefined) => { const t = risky(norm(text ?? '')).replace(FLOOD_SKIP, ' ').replace(SUCH_FLOOD_RU, '$1все залило').replace(FLOOD_NOT, ' '); return t.length > 2 && FLOOD.some((r) => r.test(t)); };
+export const floodDanger = (text: string | null | undefined) => { const t = unplanned(risky(norm(text ?? ''))).replace(FLOOD_SKIP, ' ').replace(SUCH_FLOOD_RU, '$1все залило').replace(FLOOD_NOT, ' '); return t.length > 2 && FLOOD.some((r) => r.test(t)); };
 /** Which first-minutes warning the words need: gas first, then fire or shock, then water. */
 export const dangerOf = (text: string | null | undefined): 'gas' | 'elec' | 'flood' | null => (gasDanger(text) ? 'gas' : elecDanger(text) ? 'elec' : floodDanger(text) ? 'flood' : null);
 /** The most serious danger in any of the texts: the words as typed and as read with a typo fixed ("gas leek" is a gas leak). */

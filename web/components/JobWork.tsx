@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @next/next/no-img-element */
 import ActionForm from './ActionForm';
+import DeleteLater, { DeleteLaterButton } from './DeleteLater';
 import PhotoPicker from './PhotoPicker';
 import SubmitButton from './SubmitButton';
-import { addJobPart, addPhotos, deleteJobPart } from '@/app/account/actions';
+import { addJobPart, addPhotos, deleteJobPart, deletePhotoNow } from '@/app/account/actions';
 import { askJobPhotos, showJobPhotos } from '@/app/orders/actions';
 import type { Lang, T } from '@/lib/i18n-core';
 import { dateLabel } from '@/lib/time';
@@ -10,8 +11,9 @@ import { dateLabel } from '@/lib/time';
 type Photo = { id: string; url: string; kind: string; public?: boolean | null; /** the client's yes to this very photo (0109) */ agreed?: boolean | null };
 type Part = { id: number | string; brand: string | null; part_no: string | null; name: string; photo_url: string | null };
 
-/** A job's BEFORE and AFTER photos, side by side in two rows. */
-export function JobPhotos({ photos, tr }: { photos: Photo[]; tr: T }) {
+/** A job's BEFORE and AFTER photos, side by side in two rows. The pro takes a wrong one away here (there was no way to), with the seconds for "Undo"; not one the client agreed to show
+ *  ("Take them off my page" is for that), and none while a problem of the job is open (`open`): both sides and the team look at them then. */
+export function JobPhotos({ photos, tr, open }: { photos: Photo[]; tr: T; open?: boolean }) {
   if (!photos.length) return null;
   return (
     <div className="list" style={{ gap: 6 }}>
@@ -19,9 +21,16 @@ export function JobPhotos({ photos, tr }: { photos: Photo[]; tr: T }) {
         const list = photos.filter((p) => p.kind === k); if (!list.length) return null;
         return <div key={k}><span className="status">{tr(k === 'before' ? 'Before' : 'After')}</span>
           <div className="works" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(80px,1fr))', marginTop: 6 }}>
-            {list.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer" className="work"><img src={p.url} alt={`${k} photo`} style={{ aspectRatio: '1', objectFit: 'cover' }} /></a>)}
+            {list.map((p, i) => {
+              const name = `${tr(k === 'before' ? 'Before' : 'After')}, ${i + 1}`;
+              const pic = <a href={p.url} target="_blank" rel="noreferrer" className="work"><img src={p.url} alt={name} style={{ aspectRatio: '1', objectFit: 'cover' }} /></a>;
+              return p.agreed || open ? <span key={p.id} className="jp">{pic}</span>
+                : <DeleteLater key={p.id} run={deletePhotoNow.bind(null, p.id)} leave={`/api/photo-delete?id=${p.id}`} done="Photo deleted."><span className="jp">{pic}
+                  <DeleteLaterButton className="linkbtn xs" label={tr('Delete')} name={`${tr('Delete photo')}: ${name}`} /></span></DeleteLater>;
+            })}
           </div></div>;
       })}
+      {open && <span className="mu xs">{tr('A problem of this job is open, so its photos stay until the NovaFides team has answered.')}</span>}
     </div>
   );
 }
@@ -64,21 +73,23 @@ function ShowPhotos({ booking, after, photos, consent, tr, lang, vision, gone }:
  * The pro's work on one job, on the job's own page (it used to fill Today): BEFORE and AFTER photos with the question to
  * the client about showing them on the pro's page, and the parts installed. Shown from the confirmed visit on.
  */
-export default function JobWork({ booking, status, photos, earlier, parts, tr, lang, consent, vision, gone }: { booking: string; status: string; photos: Photo[]; /** of a technician who had this visit before */ earlier: Photo[]; parts: Part[]; tr: T; lang: Lang; consent: PhotoConsent;
-  /** search by photo is switched on: only then the page promises that clients find the pro by it */ vision: boolean; /** the client has closed the account: nobody can be asked */ gone?: boolean }) {
+export default function JobWork({ booking, status, photos, earlier, parts, tr, lang, consent, vision, gone, open }: { booking: string; status: string; photos: Photo[]; /** of a technician who had this visit before */ earlier: Photo[]; parts: Part[]; tr: T; lang: Lang; consent: PhotoConsent;
+  /** search by photo is switched on: only then the page promises that clients find the pro by it */ vision: boolean; /** the client has closed the account: nobody can be asked */ gone?: boolean; /** a problem of this job waits for the team's answer */ open?: boolean }) {
   const after = status === 'in_progress' || status === 'done';
   return (
     <section className="card formcard job-work" id="job-photos" aria-labelledby="job-photos-h">
       <h2 id="job-photos-h" className="h3">{tr('Job photos and parts')}</h2>
       <EarlierPhotos photos={earlier} tr={tr} />
-      <JobPhotos photos={photos} tr={tr} />
+      <JobPhotos photos={photos} tr={tr} open={open} />
       {photos.length > 0 && <ShowPhotos booking={booking} after={after} photos={photos} consent={consent} tr={tr} lang={lang} vision={vision} gone={gone} />}
-      <ActionForm action={addPhotos} className="list">
-        <input type="hidden" name="booking" value={booking} /><input type="hidden" name="kind" value={after ? 'after' : 'before'} />
-        {/* saved photos leave the picker, so BEFORE photos are not sent again as AFTER */}
-        <PhotoPicker saved={photos.map((x) => x.url)} name="work_url" prefix="job" max={8} label={tr(after ? 'Add AFTER photos' : 'Add BEFORE photos')} />
+      {/* Saved photos leave the picker; those not saved yet stay in this tab. BEFORE photos that nobody saved when the work began stay what they are, in a form of their own that
+          shows only while it holds some: in one field for both they were saved as AFTER photos. */}
+      {(after ? ['after', 'before'] : ['before']).map((kind) => <ActionForm key={kind} action={addPhotos} className={`list${after && kind === 'before' ? ' late-pics' : ''}`}>
+        <input type="hidden" name="booking" value={booking} /><input type="hidden" name="kind" value={kind} />
+        {after && kind === 'before' && <span className="sm">{tr('These BEFORE photos are not saved yet.')}</span>}
+        <PhotoPicker saved={photos.map((x) => x.url)} name="work_url" prefix="job" draft={`photos_${kind}_${booking}`} max={8} label={tr(kind === 'after' ? 'Add AFTER photos' : 'Add BEFORE photos')} />
         <SubmitButton className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save job photos')}</SubmitButton>
-      </ActionForm>
+      </ActionForm>)}
       {after && <div className="list" style={{ gap: 6 }}>
         <b className="sm">🔩 {tr('Parts installed')}</b>
         {parts.map((x) => <ActionForm key={x.id} action={deleteJobPart} className="chips sm" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={x.id} /><input type="hidden" name="booking" value={booking} />

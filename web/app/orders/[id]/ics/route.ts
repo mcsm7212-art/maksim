@@ -2,7 +2,7 @@ import { getMe } from '@/lib/auth';
 import { getLang } from '@/lib/i18n';
 import { makeT } from '@/lib/i18n-core';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
-import { visitEndMs } from '@/lib/visit-length';
+import { calendarEnd } from '@/lib/office-free';
 import { buildFeed } from '@/lib/ics';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -29,7 +29,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const ics = buildFeed('NovaFides', [{
     uid: o.id, // the same as in the pro's subscribed calendar (api/cal): one visit is one event
     start: new Date(o.starts_at),
-    end: new Date(visitEndMs(o.starts_at, o.hours)),
+    end: calendarEnd(o.starts_at, o.hours),
     summary: `NovaFides: ${jobName(o, lang, tr('Estimate visit'))}${who ? ` · ${who}` : ''}`,
     location: o.address ?? undefined,
     description: `${client ? `${tr('The pro arrives at the start time (Bay Area time).')} ` : ''}${site}/orders/${o.id}`,

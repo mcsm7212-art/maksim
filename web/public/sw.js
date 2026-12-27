@@ -2,7 +2,7 @@
 // "No connection" page (/offline.html) instead of the browser's error. The worker keeps nothing else: no personal page,
 // no photo, and every page and request goes to the network as before. (For a pro, that page lists today's visits, which
 // the Today screen itself keeps in the browser and forgets on sign-out: lib/today-offline.ts.)
-const CACHE = 'nf-offline-v2';
+const CACHE = 'nf-offline-v3';
 const OFFLINE = '/offline.html';
 
 self.addEventListener('install', (event) => {

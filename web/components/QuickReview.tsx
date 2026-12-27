@@ -51,7 +51,7 @@ export default function QuickReview({ id, name, office }: { id: string; name: st
   const [state, run, pending] = useAnswer(submitReview, undefined, () => { forgetKept(`review_${id}`); soonInSight('review'); }, `review_${id}`); // (the thanks stand on the review, where this form was)
   const [n, setN] = useState(0); const [miss, setMiss] = useState(false);
   return (
-    <form action={run} className="card quick-review" id="rate" aria-busy={pending}
+    <form action={run} className="card quick-review noprint" id="rate" aria-busy={pending}
       onSubmit={(e) => { if (!n) { e.preventDefault(); setMiss(true); return; } sendKeeping(e, run); }}>
       {/* (nothing is typed while it is on its way: those words would go with the ones that were sent) */}
       <fieldset className="bare" disabled={pending}>

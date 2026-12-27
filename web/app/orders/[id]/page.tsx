@@ -40,7 +40,8 @@ import { serviceById, tradeLabel, type Trade } from '@/lib/catalog';
 import AddressInput from '@/components/AddressInput';
 import SlotPicker from '@/components/SlotPicker';
 import { requestDanger } from '@/lib/request-danger';
-import { dayViews, getPro } from '@/lib/data';
+import { dayViews, getPro, jobGaps } from '@/lib/data';
+import { restDays } from '@/lib/office-free';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { ANSWER_HOURS, bookAgainHref, cancelStep, clientGone, lately, orderEnd, orderPhrase, orderSteps, PROBLEM_KINDS, problemKinds, requestClosing, tooEarly, doneUntil, visitPassed, visitUnclosed } from '@/lib/orders';
@@ -48,7 +49,7 @@ import { jobWords } from '@/lib/job-name';
 import { navKind } from '@/lib/mode';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificDayPlus, pacificToday, prefLabel, slotLabel } from '@/lib/time';
+import { dateLabel, dayWords, inlineDay, inlineSlot, momentDayWords, pacificDayPlus, pacificToday, prefLabel, slotLabel } from '@/lib/time';
 import { callName } from '@/lib/display-name';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { extra, read } from '@/lib/read';
@@ -61,7 +62,7 @@ import { clientBill, invoiceStatus, invoiceWords, mayBill } from '@/lib/invoices
 import { notesText } from '@/lib/request-frame';
 import { shownName } from '@/lib/shown-name';
 import { visionEnabled } from '@/lib/vision';
-import { USUAL_LENGTH, lengthWords, visitEndMs } from '@/lib/visit-length';
+import { USUAL_LENGTH, lengthWords, visitDays, visitEndMs } from '@/lib/visit-length';
 import { ourFile, ourPhotos, ourShots } from '@/lib/photos';
 
 export const dynamic = 'force-dynamic';
@@ -188,6 +189,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // The times for a job the pro already has: a pause of new requests does not close them.
   const pp = role === 'client' && (o.status === 'needs_time' || canMove) && o.pro?.slug ? await getPro(o.pro.slug) : null;
   const slots = pp ? dayViews(pp, tr, 14, { existing: true, hours: o.hours, own: o.starts_at }) : [];
+  const gaps = pp ? jobGaps(pp, o.hours) : 'none';
   const mineAsPro = role === 'pro' && o.pro_id === me.id;
   const WARRANTY: [number, string][] = [[0, 'No warranty'], [30, '30 days'], [90, '90 days'], [180, '6 months'], [365, '1 year'], [730, '2 years']];
   // the warranty's last day (Bay Area calendar days from the day the work was done, as on My home)
@@ -195,6 +197,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const accepted = (qs ?? []).filter((q: any) => q.status === 'accepted').pop() as any;
   // How long the visit takes (0104): said by the pro, the office or the accepted quote; the calendar keeps all of it.
   const long = o.hours != null ? lengthWords(Number(o.hours), lang) : null;
+  const fits = long && tr(gaps === 'all' ? 'The job takes about {time}, and days off of the pro fall into it. Agree in the chat on which days they work.'
+    : gaps === 'some' ? 'The job takes about {time}. The times below fit all of it, with no day off of the pro in between.' : 'The job takes about {time}. The times below fit all of it.', { time: long });
   const setsLength = (mineAsPro || Boolean(staff)) && ['needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress'].includes(o.status) && !requestClosing(o) && !visitUnclosed(o);
   const quoteLong = accepted?.hours != null && Number(accepted.hours) > Number(o.hours ?? USUAL_LENGTH) ? Number(accepted.hours) : null;
   const nextVisit = setsLength && quoteLong && o.starts_at ? read(await sb.from('bookings').select('starts_at').eq('pro_id', o.pro_id).gt('starts_at', o.starts_at).lt('starts_at', new Date(visitEndMs(o.starts_at, quoteLong)).toISOString())
@@ -297,6 +301,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // A time taken in the pro's own calendar meets this request: said before the yes, and theirs to decide (P-S23).
   const busy = (mineAsPro || Boolean(staff)) && o.status === 'requested' && o.starts_at && o.pro_id && !requestClosing(o) ? read(await sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', o.pro_id).eq('from_invite', false)
     .lt('starts_at', new Date(visitEndMs(o.starts_at, o.hours)).toISOString()).gt('ends_at', o.starts_at).order('starts_at').limit(1).maybeSingle()) : null;
+  // A job of several days over a day off of the weekly hours: said before the yes too. (The client is offered such a start only when no other fits, or wrote it from an old page.)
+  const rest = (mineAsPro || Boolean(staff)) && o.status === 'requested' && o.starts_at && o.pro_id && !requestClosing(o) && visitDays(o.hours) > 1
+    ? restDays(o.starts_at, o.hours, (read(await sb.from('availability_rules').select('weekday').eq('pro_id', o.pro_id)) ?? []).map((x: any) => Number(x.weekday))) : [];
   // What the 5 days without an answer were counted from (auto_confirm_done, O18): the client reads it about themselves.
   const told = (problems ?? []).filter((p: any) => p.kind !== 'behavior' || p.reporter_id === o.client_id), teamLast = told.some((p: any) => p.resolved_at && o.done_at && new Date(p.resolved_at) > new Date(o.done_at));
   const itself = teamLast ? 'Confirmed by itself: 5 days passed after the NovaFides team answered the problem report.'
@@ -403,6 +410,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {!accepted && o.status !== 'cancelled' && (o.trip_fee != null || o.urgent_fee != null) && <div className="sm fees">
           {o.trip_fee != null && <span>{Number(o.trip_fee) > 0 ? <>{tr('Visit fee')}: <b className="num">{usdShort(Number(o.trip_fee))}</b> <span className="mu xs">· {tr(role === 'client' ? 'credited if you hire' : 'credited if the client hires')}</span></> : tr('No visit fee.')}</span>}
           {o.urgent_fee != null && <span>{o.trip_fee != null ? ' · ' : ''}{tr('Urgent visit')}: <b className="num">+{usdShort(Number(o.urgent_fee))}</b></span>}</div>}
+        {/* a company is asked without a fee named anywhere: said to both, before anybody comes */}
+        {!accepted && o.company_id && o.chosen_by === 'office' && o.trip_fee == null && beforeWork(o.status) && !unclosed && (asClient || staff) && <div className="mu xs fee-none">{tr(asClient ? 'Visit fee: the company has not named one. Ask the office before the visit.'
+          : 'Visit fee: the client was not told one. If you charge it, write to the client before the visit.')}</div>}
         {/* nobody named a price: the client reads where it comes from, the pro that a quote is due. It goes out in the chat with
             the client: the one they have, or the pro opens it here (0091). The technician of a company opens it once the visit is
             confirmed (0103); until then the client writes to the office. */}
@@ -456,7 +466,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {role === 'client' && o.status === 'needs_time' && <ActionForm action={pickTime} className="list" style={{ gap: 8 }}>
           <input type="hidden" name="id" value={id} />
           <b className="sm">{tr('Pick a time')}</b>
-          {long && <span className="mu xs">{tr('The job takes about {time}. The times below fit all of it.', { time: long })}</span>}
+          {fits && <span className="mu xs">{fits}</span>}
           <SlotPicker days={slots} onOrder />
           <AddressInput required placeholder={tr('Street, city, ZIP')} initial={fullAddr} />
           <span className="mu xs">{tr('The pro sees the address only after confirming the visit.')}</span>
@@ -465,6 +475,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
 
         {role === 'pro' && o.status === 'requested' && requestClosing(o) && <div className="note" style={{ margin: 0 }}>{tr(o.quote_id ? 'Too late to confirm: less than an hour is left. The agreed price stays, and the client picks another time.' : 'Too late to confirm: less than an hour is left. The request closes by itself, and the client gets a notification.')}</div>}
         {busy && <div className="note" style={{ margin: 0 }}>⚠ {mineAsPro ? tr('Busy in your own calendar') : tr('{name} is busy at that time in their own calendar.', { name: who })}{mineAsPro ? ': ' : ' '}{inlineSlot(busy.starts_at, tr, lang)} – {inlineSlot(busy.ends_at, tr, lang)}</div>}
+        {rest.length > 0 && <div className="note" style={{ margin: 0 }}>⚠ {mineAsPro ? tr('By your weekly hours you are off on {days}, inside this job. If you do not work then, agree on another start in the chat before you confirm.', { days: rest.map((x) => inlineDay(x, tr, lang)).join(', ') })
+          : tr('By the weekly hours {name} is off on {days}, inside this job.', { name: who, days: rest.map((x) => inlineDay(x, tr, lang)).join(', ') })}</div>}
         {/* the one next step, big; "On my way" asks the minutes and shows the client's note, steps wait for Undo */}
         {officeView && o.status === 'assigning' && !late && <Link className="btn big-step" href={assignHref}>{tr('Choose a technician')} →</Link>}
         {role === 'pro' && !unclosed && next[o.status] && !(o.status === 'requested' && requestClosing(o)) && (!officeView || o.status === 'requested') && <div className="job-step">
@@ -531,7 +543,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             <input type="hidden" name="id" value={id} /><input type="hidden" name="seen" value={o.starts_at} /><input type="hidden" name="seen_pro" value={o.pro_id} /><input type="hidden" name="seen_status" value={o.status} />
             {/* a confirmed time is given up: said before, not after */}
             {o.status === 'confirmed' && !unclosed && <b className="sm">⚠ {tr('This visit is confirmed. A new time waits for a new answer from {name}, and the time you have now opens for others.', { name: who })}</b>}
-            {long && <span className="mu xs">{tr('The job takes about {time}. The times below fit all of it.', { time: long })}</span>}
+            {fits && <span className="mu xs">{fits}</span>}
             <SlotPicker days={slots} onOrder />
             <span className="mu xs">{tr('The pro gets the new time and confirms it again. If nothing fits, write in the chat.')}</span>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Send the new time')}</button>
@@ -548,7 +560,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {o.auto_confirmed && <span className="mu xs">✓ {tr(itself)}</span>}
         {/* The client rates the work after confirming it (a review of a job still in question would be early); the note
             "Confirm it and rate your pro" leads here (#rate), to this form first and to the stars after it. */}
-        {role === 'client' && o.status === 'done' && !o.client_confirmed_at && <div id="rate" style={{ scrollMarginTop: 90 }}><ActionForm action={confirmDone} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={id} />
+        {role === 'client' && o.status === 'done' && !o.client_confirmed_at && <div id="rate" className="noprint" style={{ scrollMarginTop: 90 }}><ActionForm action={confirmDone} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={id} />
           <button className="btn sm">✓ {tr('Confirm the job is complete')}</button><span className="mu xs">{tr('Then you can rate the work.')} {openMine
             ? tr('You reported a problem, so the job is not confirmed by itself while the NovaFides team looks at it.')
             : openTheirs ? tr('A problem was reported on this job, so it is not confirmed by itself while the NovaFides team looks at it.')
@@ -568,16 +580,19 @@ export default async function Order({ params, searchParams }: { params: Promise<
           {reply?.body && <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{reply.office_name ? tr('Reply from the office of {company}', { company: reply.office_name }) : tr('Reply from {name}', { name: proFirst || who })} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div>}
           {role === 'pro' && o.pro_id === me.id && !reply && <Link className="xs" href="/account/reviews">{tr('Reply once, in “My reviews”')} →</Link>}
         </div>}
-        {role === 'client' && myReview && !myReview.hidden && !myReview.updated_once && (problems ?? []).some((p: any) => p.status === 'resolved') && <details className="card formcard"><summary style={{ cursor: 'pointer' }}><b>★ {tr('The problem was solved? Update your review')}</b> <span className="mu xs">{tr('Once. The review gets a note that the problem was solved.')}</span></summary>
+        {role === 'client' && myReview && !myReview.hidden && !myReview.updated_once && (problems ?? []).some((p: any) => p.status === 'resolved') && <details className="card formcard noprint"><summary style={{ cursor: 'pointer' }}><b>★ {tr('The problem was solved? Update your review')}</b> <span className="mu xs">{tr('Once. The review gets a note that the problem was solved.')}</span></summary>
           <ActionForm action={updateReview} draft={`review2_${id}`} className="list" style={{ gap: 8, marginTop: 10 }} okText><input type="hidden" name="id" value={id} />
             <StarRadios name="overall" label={tr('Overall rating')} initial={Math.round(reviewStars(myReview))} />
             <details className="qr-more"><summary>{tr('Rate each skill (optional)')}</summary><SkillSelects values={myReview} /></details>
             <label className="f">{tr('What went well or wrong? (optional)')}<textarea className="inp" name="body" maxLength={2000} defaultValue={myReview.body ?? ''} style={{ minHeight: 60 }} /></label>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Update review')}</button></ActionForm></details>}
         {rated !== undefined && rated?.payment == null && <div className="card formcard" id="rate-client"><RateClientForm key={rated ? 'later' : 'all'} booking={id} client={o.client_id} later={Boolean(rated)} tr={tr} /></div>}
-        <div className="chips">
+        <div className="chips noprint">
           {chatId ? <Link className="btn ghost sm" href={`/messages/${chatId}${mineAsPro && !['done', 'cancelled'].includes(o.status) ? `?job=${id}` : ''}`}>💬 {tr('Chat')}</Link>
             : chatTo ? <Press action={openChat} nav>{Object.entries(chatTo).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn ghost sm">💬 {tr('Write to {name}', { name: chatName })}</button></Press>
+            // (no page of theirs is left to write from: NovaFides stopped it. The job's own chat opens all the same: a bill or a warranty may be open.)
+            : asClient && (o.pro_id || o.company_id) && ['confirmed', 'on_the_way', 'in_progress', 'done'].includes(o.status)
+            ? <Press action={openJobChat} nav><input type="hidden" name="id" value={id} /><input type="hidden" name="client" value="1" /><button className="btn ghost sm">💬 {tr('Write to {name}', { name: o.company_id && !['on_the_way', 'in_progress'].includes(o.status) ? office ?? who : who })}</button></Press>
             : proChat && <Press action={openJobChat} nav><input type="hidden" name="id" value={id} /><button className="btn ghost sm">💬 {tr('Write to {name}', { name: clientName || tr('Client') })}</button></Press>}
           {/* the office writes first, also before the visit is confirmed, when it has no phone of the client yet (0106) */}
           {!chatId && staff && !proChat && mayWrite && <Press action={openJobChat} nav><input type="hidden" name="id" value={id} /><input type="hidden" name="office" value="1" /><button className="btn ghost sm">💬 {tr('Write to {name}', { name: clientName || tr('Client') })}</button></Press>}
@@ -635,7 +650,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {theirWords && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{notesText(theirWords, tr, lang)}</p>}
         {myPhone && <p className="sm" style={{ marginTop: 0 }}>📞 <span className="num">{myPhone}</span> <span className="mu xs">· {tr(phoneShown || ['confirmed', 'on_the_way', 'in_progress'].includes(o.status) ? 'your phone: the pro sees it' : 'your phone: the pro sees it once the visit is confirmed')}</span></p>}
         {shown.length > 0 && <div className="jobstrip">{shown.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
-      <div id="photos" style={{ scrollMarginTop: 90 }}>{myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={pics} earlier={prior} parts={(parts ?? []) as any[]} tr={tr} lang={lang} consent={consent} vision={visionEnabled()} gone={shut} /></div>
+      <div id="photos" style={{ scrollMarginTop: 90 }}>{myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={pics} earlier={prior} parts={(parts ?? []) as any[]} tr={tr} lang={lang} consent={consent} vision={visionEnabled()} gone={shut}
+        open={(problems ?? []).some((p: any) => p.status === 'open' && (p.kind !== 'behavior' || p.reporter_id === me.id))} /></div>
         : allPics.length > 0 && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Photos')}</h2>
         <EarlierPhotos photos={prior} tr={tr} />
         {pics.length > 0 && <div className="jobstrip" style={prior.length ? { marginTop: 10 } : undefined}>{pics.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt="" /><small>{tr(p.kind === 'after' ? 'After' : 'Before')}</small>

@@ -42,6 +42,10 @@ export function signedInUid(cookie: string = typeof document === 'undefined' ? '
 }
 /** Is there a sign-in on this browser at all, also one whose cookie cannot be read? */
 export const hasSignIn = (cookie: string = typeof document === 'undefined' ? '' : document.cookie): boolean => /(?:^|;\s*)sb-[\w-]+-auth-token(?:\.\d+)?=/.test(cookie);
+/** The sign-in leaves this browser without the site (components/SignOut with no line), and with it the mode and the place of the last search, as in app/auth/signout. */
+export function leaveHere() {
+  for (const c of document.cookie.split(/;\s*/)) { const n = c.split('=')[0]; if (/^sb-[\w-]+-auth-token/.test(n) || n === 'nf_mode' || n === 'nf_loc') document.cookie = `${n}=; path=/; max-age=0`; }
+}
 function fromBase64Url(b: string): string {
   const s = b.replace(/-/g, '+').replace(/_/g, '/');
   const bin = atob(s + '==='.slice((s.length + 3) % 4));

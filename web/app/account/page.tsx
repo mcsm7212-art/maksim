@@ -201,7 +201,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               </div></DeleteLater>);
             })}</div></>}
           {/* saved photos leave the picker, so they are not sent again with the next ones */}
-          <ActionForm action={addPhotos} className="list"><PhotoPicker saved={(portfolio ?? []).map((x: any) => x.url)} name="work_url" prefix="work" max={24} label={tr('Add work photos')} />
+          <ActionForm action={addPhotos} className="list" draft="work"><PhotoPicker saved={(portfolio ?? []).map((x: any) => x.url)} name="work_url" prefix="work" draft="work" max={24} label={tr('Add work photos')} />
             <select className="inp" name="service" defaultValue="" style={{ width: 'auto' }} aria-label={tr('What job is this?')}><option value="">{tr(visionEnabled() ? 'What job is this? (helps photo search)' : 'What job is this?')}</option>
               {SERVICES.filter((s) => s.trade === proRow?.trade).map((s) => <option key={s.id} value={s.id}>{svcName(s, lang)}</option>)}</select>
             <SubmitButton className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save photos')}</SubmitButton></ActionForm>

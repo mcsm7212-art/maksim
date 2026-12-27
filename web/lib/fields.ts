@@ -18,6 +18,13 @@ const choice = (x: HTMLSelectElement) => { const all = [...x.options], n = all.f
 export const moved = (x: Field): boolean => (x instanceof HTMLSelectElement ? !x.multiple && x.selectedIndex !== choice(x)
   : isPick(x) ? (x.type === 'radio' ? x.checked && !x.defaultChecked : x.checked !== x.defaultChecked) : isText(x) && x.value !== given(x));
 
+/** What the page wrote into a field, said the way a draft keeps it (components/KeepForm): a tick "1" or "", of a group of buttons the chosen one. */
+export function wrote(x: Field): string {
+  if (x instanceof HTMLSelectElement) return x.options[choice(x)]?.value ?? '';
+  if (x.type === 'radio') return [...(x.form?.elements ?? [x])].find((y): y is HTMLInputElement => y instanceof HTMLInputElement && y.type === 'radio' && y.name === x.name && y.defaultChecked)?.value ?? '';
+  return isPick(x) ? (x.defaultChecked ? '1' : '') : given(x);
+}
+
 /** The ticks and the lists of the page say again what the page wrote; with `words`, all its fields do. */
 export function asWritten(words: boolean) {
   for (const x of document.querySelectorAll<Field>('input, textarea, select')) {
@@ -37,6 +44,13 @@ const write = (x: Field, v: string | boolean) => {
   const proto = x instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : x instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, typeof v === 'boolean' ? 'checked' : 'value')?.set?.call(x, v);
 };
+/** What was typed into the boxes of the page before its script was there (the head of app/layout.tsx listens from the first moment on). React writes the page's own text into a filled
+ *  box once more when it takes the page over: the intro of a profile with a sentence added on a slow line stood there as before. The words are put back, past React, before any form
+ *  looks at its fields (components/DraftOwner); then they are words typed early like those of every other field (components/EarlyWords). */
+export function putTyped() {
+  const w = window as { __nfT?: Map<HTMLTextAreaElement, string> | false }, all = w.__nfT; w.__nfT = false;
+  if (all) for (const [x, v] of all) if (x.isConnected && x.value !== v && x.value === given(x)) write(x, v);
+}
 /** Stands in the events of `tell`: what they are about was typed, or put back, before (`detail`). */
 export const EARLY = 'early';
 /** React, and the form around the field, hear of what stands in it as if it were typed now. */

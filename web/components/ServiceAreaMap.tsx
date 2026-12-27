@@ -37,11 +37,12 @@ export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnl
     try { const d = JSON.parse(unsent.getItem(draftKey) ?? 'null') as { pts: Pt[] | null } | null; if (d && (d.pts === null || (Array.isArray(d.pts) && d.pts.length >= 3))) { fitted.current = false; setPts(d.pts); } } catch { /* no draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const changed = useRef(false);
+  const page = useRef(JSON.stringify(pts)), changed = useRef(false); // (what came with the page is no change)
   useEffect(() => {
     if (!draftKey || readOnly) return;
-    if (!changed.current) { changed.current = true; return; } // the first value is what came from the page, not a change
-    try { unsent.setItem(draftKey, JSON.stringify({ pts })); } catch { /* storage off */ }
+    const now = JSON.stringify(pts); if (now === page.current && !changed.current) return;
+    changed.current = true;
+    try { if (now === page.current) unsent.removeItem(draftKey); else unsent.setItem(draftKey, JSON.stringify({ pts })); } catch { /* storage off */ }
   }, [pts, draftKey, readOnly]);
 
   useEffect(() => {

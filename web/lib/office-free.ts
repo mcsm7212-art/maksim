@@ -47,6 +47,29 @@ export function freeAt(tech: Taken, t: number, len: number | null | undefined, e
   return starts && ends ? ok : 'hours';
 }
 
+/** Can a job of so many days begin on this weekday without a day off inside it? (`weekdays`: the days with working hours; a job of a week and more asks for all seven.) */
+const through = (weekdays: number[], wd: number, days: number) => Array.from({ length: Math.min(days, 7) }, (_, i) => (wd + i) % 7).every((x) => weekdays.includes(x));
+export const startsWell = (weekdays: number[], wd: number, hours: number | null | undefined): boolean => through(weekdays, wd, visitDays(hours));
+/** On which working days may a job of this length begin, by the weekly hours: a day off falls into 'none' of the starts, into 'some' (they are not offered), or into 'all' of them (a week's work for
+ *  somebody who rests on Sundays): then every working day is offered, and the two agree on the days. */
+export function restsIn(weekdays: number[], hours: number | null | undefined): 'none' | 'some' | 'all' {
+  const on = [...new Set(weekdays)]; if (visitDays(hours) < 2 || !on.length) return 'none';
+  const good = on.filter((wd) => startsWell(on, wd, hours)).length;
+  return good === on.length ? 'none' : good ? 'some' : 'all';
+}
+/** The days off inside a job of several days that begins at `start`: noon of each, Bay Area time (none when no hours are set at all). */
+export function restDays(start: string | number, hours: number | null | undefined, weekdays: number[]): string[] {
+  if (!weekdays.length) return [];
+  const p = pacificParts(new Date(start)); const out: string[] = [];
+  for (let i = 1; i < visitDays(hours); i++) { const noon = atPacific(p.y, p.m, p.d + i, 12); if (!weekdays.includes(pacificParts(noon).weekday)) out.push(noon.toISOString()); }
+  return out;
+}
+/** When a visit ends in a calendar: a job of several days at 6 PM Bay Area time of its last day, whenever it begins and whatever the clocks do in between (34 hours from 4 PM ended at 2 AM of a third day). */
+export function calendarEnd(start: string | number, hours: number | null | undefined): Date {
+  const days = visitDays(hours); if (days < 2) return new Date(visitEndMs(start, hours));
+  const p = pacificParts(new Date(start)); return atPacific(p.y, p.m, p.d + days - 1, 18);
+}
+
 /** How many visits a technician has on the Pacific day of `t` (not cancelled), leaving out the visit `except`; a job of several
  *  days counts on each of its days, and one that was finished sooner leaves the days after that free (as lib/office dayNo). */
 export function visitsOn(tech: Pick<Taken, 'visits'>, t: number, except?: string): number {
