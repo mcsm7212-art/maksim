@@ -315,6 +315,93 @@ grant execute on function public.mark_notes_read(text, bigint[], int[]) to authe
 alter table public.job_invites add column if not exists closed_why text;
 -- The visit ended while its helper was there (or on the way): the invite stays a "yes", but nothing is left to call off, and the hours are free again.
 alter table public.job_invites add column if not exists over_at timestamptz;
+-- (last text: 0105) The calendar an app reads by its secret address: not the visits of a team the pro has left, and what ended early takes its hours no longer. The site
+-- called them free, and the phone of the helper went on showing them taken.
+create or replace function public.calendar_feed(token text)
+returns table (id uuid, starts_at timestamptz, status text, service_id text, address text, notes text, client_name text, updated timestamptz, hours int, kind text, job text)
+language sql stable security definer set search_path = public as $$
+  -- a visit takes its own length (two hours when nobody said it); with a helper, at least as long as the two agreed; one that is done, no longer than it took
+  select b.id, b.starts_at, b.status, b.service_id, b.address, b.notes, case when b.status = 'requested' then public.public_name(b.client_id) else p.full_name end, b.created_at,
+         least(greatest(coalesce(b.hours, 2), (select ceil(extract(epoch from max(v.starts_at + make_interval(hours => v.hours)) - b.starts_at) / 3600)::int
+                        from public.job_invites v where v.booking_id = b.id and v.from_id = b.pro_id and v.status = 'yes' and v.over_at is null)),
+               case when b.status = 'done' and b.done_at is not null then greatest(1, ceil(extract(epoch from b.done_at - b.starts_at) / 3600)::int) end), 'visit',
+         -- the name of the job where it is not one of the site's list: the accepted quote's title, the pro's photo, the pro's own job
+         coalesce(nullif(btrim(q.title), ''), nullif(btrim(ph.title), ''), b.own_job)
+  from public.pro_private pp
+  join public.bookings b on b.pro_id = pp.pro_id and public.open_to_tech(b.company_id, b.status, pp.pro_id) -- (not the visits of a team they left)
+  left join public.profiles p on p.id = b.client_id
+  left join public.quotes q on q.id = b.quote_id
+  left join public.pro_photos ph on ph.id = b.ref_photo_id
+  where pp.calendar_token = token and char_length(token) >= 24
+    and b.starts_at is not null and b.starts_at > now() - interval '30 days'
+    and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress', 'done')
+  union all
+  select v.id, v.starts_at, 'confirmed', null,
+         case when v.from_id = pp.pro_id or v.starts_at + make_interval(hours => v.hours) > now() - interval '3 days'
+              then coalesce(case when b.pro_id = v.from_id and b.status <> 'cancelled' then b.address end, l.address) end,
+         v.task || E'\n' || v.pay, public.public_name(case when v.to_id = pp.pro_id then v.from_id else v.to_id end), v.created_at,
+         case when v.over_at is null then v.hours::int else least(v.hours::int, greatest(1, ceil(extract(epoch from v.over_at - v.starts_at) / 3600)::int)) end, case when v.to_id = pp.pro_id then 'help' else 'host' end, null
+  from public.pro_private pp
+  join public.job_invites v on pp.pro_id = v.to_id or (pp.pro_id = v.from_id and v.booking_id is null)
+  join public.job_invite_place l on l.invite_id = v.id
+  left join public.bookings b on b.id = v.booking_id
+  where pp.calendar_token = token and char_length(token) >= 24 and v.status = 'yes' and v.starts_at > now() - interval '30 days';
+$$;
+-- (last text: 0097) Nor does it stand in the way of another job with the same colleague in those hours.
+create or replace function public.invite_to_job(who uuid, starts timestamptz, hrs int, town text, task text, pay text,
+                                                addr text default '', tel text default '', visit uuid default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); b public.bookings; new_id uuid; bad text; w text;
+begin
+  if me is null or not public.is_verified_pro(me) then raise exception 'invite: only checked pros'; end if;
+  if who is null or who = me or not exists (select 1 from public.pros where id = who and status = 'verified' and not is_demo) then
+    raise exception 'invite: pick a checked pro';
+  end if;
+  if public.i_blocked(who) then raise exception 'blocked: you blocked this person'; end if;
+  if public.blocked_between(me, who) or not public.pro_chat_allowed(me, who) then raise exception 'invite: not taking invites'; end if;
+  if not public.may_hire(me) then
+    raise exception '%', case when public.pro_license_no(me) is null then 'invite: license' else 'invite: ask the office' end;
+  end if;
+  town := btrim(regexp_replace(coalesce(town, ''), '\s+', ' ', 'g')); task := btrim(coalesce(task, '')); pay := btrim(regexp_replace(coalesce(pay, ''), '\s+', ' ', 'g'));
+  addr := btrim(regexp_replace(coalesce(addr, ''), '\s+', ' ', 'g')); tel := btrim(coalesce(tel, ''));
+  if char_length(town) not between 2 and 60 or char_length(task) not between 5 and 600 or char_length(pay) not between 2 and 160 then raise exception 'invite: fill in'; end if;
+  if starts is null or hrs is null or hrs not between 1 and 12 then raise exception 'invite: pick a time'; end if;
+  if starts <= now() then raise exception 'invite: pick a time ahead'; end if;
+  if starts > now() + interval '180 days' then raise exception 'invite: too far ahead'; end if;
+  if tel <> '' and (char_length(tel) > 30 or char_length(regexp_replace(tel, '\D', '', 'g')) not between 10 and 15) then raise exception 'invite: phone'; end if;
+  -- the colleague reads these words before the answer: the client's address and phone have a field of their own
+  foreach w in array array[town, task, pay] loop
+    bad := public.open_text(w); if bad is not null then raise exception 'open text: %', bad; end if;
+  end loop;
+  if visit is not null then
+    -- my own visit, already confirmed; the visits of a company are its office's to staff
+    select * into b from public.bookings where id = visit and pro_id = me and company_id is null for share;
+    if b.id is null or b.status not in ('confirmed', 'on_the_way', 'in_progress') or b.starts_at is null then raise exception 'invite: pick a confirmed visit'; end if;
+    -- my personal visit goes under my own license: the one of a company I run does not cover it
+    if public.job_license_no(me, b) is null then raise exception 'invite: license'; end if;
+    -- the client blocked this colleague, or the other way round: they do not come to that home (why is not said)
+    if public.blocked_between(b.client_id, who) then raise exception 'invite: not for this visit'; end if;
+    -- the client hears who comes on the day of the visit: help for it is for that day
+    if (starts at time zone 'America/Los_Angeles')::date <> (b.starts_at at time zone 'America/Los_Angeles')::date then raise exception 'invite: the day of the visit'; end if;
+    addr := '';
+  elsif char_length(addr) not between 5 and 200 then raise exception 'invite: address';
+  end if;
+  -- one at a time per inviter, so the limits hold
+  perform pg_advisory_xact_lock(hashtextextended('nf_invite:' || me::text, 0));
+  if exists (select 1 from public.job_invites v where v.from_id = me and v.to_id = who and v.status in ('asked', 'yes') and v.over_at is null -- (the work was done early: those hours are free)
+               and tstzrange(v.starts_at, v.starts_at + make_interval(hours => v.hours)) && tstzrange(starts, starts + make_interval(hours => hrs))) then
+    raise exception 'invite: already asked';
+  end if;
+  if (select count(*) from public.job_invites v where v.from_id = me and v.created_at > now() - interval '1 day') >= 15 then raise exception 'invite limit: 15 per day'; end if;
+  -- a working week for one colleague (one taken back or answered with "no" does not count: its day can be asked again)
+  if (select count(*) from public.job_invites v where v.from_id = me and v.to_id = who and v.status in ('asked', 'yes') and v.created_at > now() - interval '1 day') >= 5 then raise exception 'invite limit: 5 per pro'; end if;
+  insert into public.job_invites (from_id, to_id, starts_at, hours, city, task, pay, booking_id)
+    values (me, who, starts, hrs, town, invite_to_job.task, invite_to_job.pay, b.id) returning id into new_id;
+  insert into public.job_invite_place (invite_id, address, phone) values (new_id, addr, tel);
+  perform public.notify(who, public.public_name(me) || ' invites you to a job on ' || public.pacific_stamp(starts) || '.', '/friends/job/' || new_id);
+  return new_id;
+end;
+$$;
 drop function if exists public.close_invite(public.job_invites, uuid, text);
 -- (last text: 0103)
 -- What the client of a visit reads when a colleague of their pro who had promised to help does not come. (The visit may have begun already, and the
@@ -348,12 +435,12 @@ begin
       else public.public_name(v.from_id) || ' called off the job on ' || public.pacific_stamp(v.starts_at) || '.' end, '/friends/job/' || v.id);
   end if;
   -- the client of a visit was told that a second person comes: now they hear that this one does not
-  if (v.status = 'yes' or v.was_yes) and v.booking_id is not null and public.is_verified_pro(v.from_id) then
+  if (v.status = 'yes' or v.was_yes) and v.booking_id is not null and (public.is_verified_pro(v.from_id) or why = 'stopped') then
     perform public.notify(b.client_id, public.helper_not_coming(b, v.from_id, v.to_id), '/orders/' || b.id)
       from public.bookings b where b.id = v.booking_id and b.pro_id = v.from_id and v.starts_at > now() and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress')
         -- (the job itself needs the license that ended, or the page is stopped: its client reads that the pro cannot come at all, license_visits_told in
-        -- 0112 and stop_visits in 0109)
-        and coalesce(why, '') <> 'stopped' and not (coalesce(why, '') = 'license' and public.booking_job_needs_license(v.from_id, b));
+        -- 0112 and stop_visits in 0109. Not one whose work is under way: that goes on, without the helper)
+        and (b.status = 'in_progress' or coalesce(why, '') not in ('stopped', 'license') or (why = 'license' and not public.booking_job_needs_license(v.from_id, b)));
   end if;
 end;
 $$;

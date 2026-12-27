@@ -638,7 +638,7 @@ echo "ok  \"I've paid\" when the manager who wrote it is the technician on the o
 P20=00000000-0000-0000-0000-000000000ab8; C20=40000000-0000-0000-0000-000000000ab8; Q20=72000000-0000-0000-0000-000000000ab8
 CO20=10000000-0000-0000-0000-000000000bb0
 q "insert into auth.users (id, email) values ('$P20', 'ab8@x') on conflict do nothing;" >/dev/null
-q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P20', 'ab-eight', 'Ann Eight', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P20', 'technician') on conflict do nothing; insert into public.conversations (id, client_id, pro_id) values ('$C20', '$CL18', '$P20') on conflict do nothing; insert into public.quotes (id, conversation_id, pro_id, client_id, service_id, title, lines, total, status, version, pro_license) values ('$Q20', '$C20', '$P20', '$CL18', 'faucet-replacement', 'Race twenty', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":1500}]', 1500, 'sent', 1, '1049990'); insert into public.company_invites (code, company_id, role) values ('race-twenty', '$CO20', 'technician');" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P20', 'ab-eight', 'Ann Eight', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P20', 'technician') on conflict do nothing; insert into public.conversations (id, client_id, pro_id) values ('$C20', '$CL18', '$P20') on conflict do nothing; insert into public.quotes (id, conversation_id, pro_id, company_id, client_id, service_id, title, lines, total, status, version, pro_license) values ('$Q20', '$C20', '$P20', '$CO18', '$CL18', 'faucet-replacement', 'Race twenty', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":1500}]', 1500, 'sent', 1, '1049990'); insert into public.company_invites (code, company_id, role) values ('race-twenty', '$CO20', 'technician');" >/dev/null
 [ "$(q "select count(*) from public.quotes where id = '$Q20' and status = 'sent'")" = 1 ] || fail "could not write the quote for case 20"
 rm -f "${T:?}"/*.pid
 { me a; as $P20; echo "begin; select public.accept_invite('race-twenty', '$CO18'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
@@ -1903,3 +1903,85 @@ grep -q '^said twin$' "$T/y" || fail "the second card did not hear of the first 
 [ "$(q "select (select license_status from public.pros where id = '$MIKE') || ',' || (select license_status from public.pros where id = '$HOST')")" = 'verified,pending' ] || fail "the two pages are not as they should be: $(q "select (select license_status from public.pros where id = '$MIKE') || ',' || (select license_status from public.pros where id = '$HOST')")"
 q "set session_replication_role = replica; update public.pros set license_no = '1000044', license_status = 'verified' where id = '$MIKE'; update public.pros set license_no = null, license_status = 'none' where id = '$HOST';" >/dev/null
 echo "ok  one license number on two cards, confirmed at the same moment in two windows: the second waits, is not confirmed, and names the first page (0112)"
+
+# 65) a technician names the sum at the client's door at the moment the page of the company is being stopped. The stop holds the company and then its
+# visits; the sum held the visit and then asked for the company, so the database cancelled one of the two as a deadlock (0109). The first session holds the
+# company alone, as the first step of the stop does, and asks for the visit only when the sum is already waiting
+rm -f "${T:?}"/*.pid; onteam
+q "set session_replication_role = replica; update public.companies set status = 'verified' where id = '$CO'; delete from public.bookings where pro_id = '$TECH' and starts_at > now() and status <> 'done'; delete from public.quotes where pro_id = '$TECH' and title = 'Case 65';" >/dev/null
+B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, company_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UD', '$CO', '$TECH', 'faucet-replacement', 'confirmed', 'office', 150, '65 Race St, San Mateo, CA 94401', $(at 9 10)) returning id;")
+[ -n "$B" ] || fail "could not make the visit for case 65"
+{ me a; echo "begin; select 1 from public.companies where id = '$CO' for no key update; select pg_sleep(3); select 1 from public.bookings where id = '$B' for update; commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$TECH"; echo "select public.send_agreed_sum('$B', 'Case 65', 180, gen_random_uuid());"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the sum did not wait for the company that is being stopped:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled the stop or the sum as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the stop or the sum failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select count(*) from public.quotes where booking_id = '$B' and status = 'sent' and total = 180 and company_id = '$CO'")" = 1 ] || fail "the sum did not go out after the wait"
+q "set session_replication_role = replica; delete from public.quotes where booking_id = '$B'; delete from public.bookings where id = '$B';" >/dev/null
+echo "ok  a sum named at the door while the page of the company is being stopped: it waits for the company before it holds the visit, no deadlock (0109)"
+
+# 66) a client says yes to the quote of a pro on their own at the moment that pro joins a company. The yes made the job one of the company: its office read
+# the job of a client who had never heard of it (0109). The join first: the yes waits and is refused; the yes first: the join waits, and the job stays private
+P66=00000000-0000-0000-0000-000000000b66; C66=40000000-0000-0000-0000-000000000b66
+q "insert into auth.users (id, email) values ('$P66', 'case66@x'), ('$UD', 'ud62@t.co') on conflict do nothing;" >/dev/null
+alone66() { q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status) values ('$P66', 'case-sixty-six', 'Case Sixtysix', 'plumbing', 'verified', 'none') on conflict do nothing; update public.pros set company_id = null, status = 'verified' where id = '$P66'; delete from public.company_members where profile_id = '$P66'; delete from public.quotes where pro_id = '$P66'; delete from public.bookings where pro_id = '$P66'; delete from public.company_invites where code = 'case-66'; insert into public.company_invites (code, company_id, role) values ('case-66', '$CO', 'technician'); insert into public.conversations (id, client_id, pro_id) values ('$C66', '$UD', '$P66') on conflict do nothing;" >/dev/null
+  { as "$P66"; echo "select 'quote ' || public.send_quote('$C66', 'Case 66', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":180}]');"; } | $P | sed -n 's/^quote //p'; }
+rm -f "${T:?}"/*.pid; Q66=$(alone66); [ -n "$Q66" ] || fail "could not make the quote for case 66"
+{ me a; as "$P66"; echo "begin; select public.accept_invite('case-66'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$UD"; echo "select public.accept_quote('$Q66');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the yes did not wait for the pro who joins a company:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the pro could not join: $(cat "$T/w")"
+grep -q 'quote is no longer open' "$T/x" || fail "the quote of a pro on their own became a job of the company: $(cat "$T/x")"
+[ "$(q "select status || ',' || closed_why || ',' || (select count(*) from public.bookings where pro_id = '$P66') from public.quotes where id = '$Q66'")" = 'closed,joined,0' ] || fail "the quote is not closed as it should be: $(q "select status || ',' || coalesce(closed_why, '-') from public.quotes where id = '$Q66'")"
+rm -f "${T:?}"/*.pid; Q66=$(alone66)
+{ me a; as "$UD"; echo "begin; select public.accept_quote('$Q66'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$P66"; echo "select public.accept_invite('case-66');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the pro who joins did not wait for the yes:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the yes or the join failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select (select status from public.quotes where id = '$Q66') || ',' || (select coalesce(company_id::text, 'private') from public.bookings where pro_id = '$P66') || ',' || (select company_id from public.pros where id = '$P66')")" = "accepted,private,$CO" ] \
+  || fail "the job of the yes is not the pro's own: $(q "select coalesce(company_id::text, 'private') from public.bookings where pro_id = '$P66'")"
+q "set session_replication_role = replica; delete from public.company_members where profile_id = '$P66'; update public.pros set company_id = null where id = '$P66'; update public.bookings set status = 'done' where pro_id = '$P66';" >/dev/null
+echo "ok  a yes to the quote of a pro on their own at the moment the pro joins a company: the yes waits and is refused, or the join waits and the job stays private (0109)"
+
+# 67) a client closes the account in one tab and says yes to a quote, or orders a visit, in another at the same moment. The closing had looked for open
+# orders before the yes wrote one, and somebody who was gone had a visit ahead (0109). The closing first: the yes and the request are refused; the yes
+# first: the closing waits, finds the open order and is refused. And a quote sent at that moment does not wait for the yes of nobody
+X67=00000000-0000-0000-0000-000000000c67; Y67=00000000-0000-0000-0000-000000000d67; CX67=40000000-0000-0000-0000-000000000c67; CY67=40000000-0000-0000-0000-000000000d67
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$X67', 'x67@t.co', '{\"full_name\":\"Xen Close\"}'), ('$Y67', 'y67@t.co', '{\"full_name\":\"Yan Close\"}') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; update public.pros set status = 'verified', accepting = true where id = '$MIKE'; delete from public.refusals where pro_id = '$MIKE'; insert into public.conversations (id, client_id, pro_id) values ('$CX67', '$X67', '$MIKE'), ('$CY67', '$Y67', '$MIKE') on conflict do nothing;" >/dev/null
+send67() { { as "$MIKE"; echo "select 'quote ' || public.send_quote('$1', 'Case 67', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":180}]');"; } | $P | sed -n 's/^quote //p'; }
+QX=$(send67 "$CX67"); QY=$(send67 "$CY67"); [ -n "$QX" ] && [ -n "$QY" ] || fail "could not make the quotes for case 67"
+rm -f "${T:?}"/*.pid
+{ me a; as "$X67"; echo "begin; select public.delete_my_account(); select pg_sleep(4); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$X67"; echo "select public.accept_quote('$QX');"; } | $P >"$T/y" 2>"$T/x" &
+{ me c; mid a; as "$X67"; echo "insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, starts_at, address) values ('$X67', '$MIKE', 'faucet-replacement', 'requested', 'client', $(at 11 10), '67 Race St, San Mateo, CA 94401');"; } | $P >"$T/y2" 2>"$T/x2" &
+{ me d; mid a; as "$MIKE"; echo "select public.send_quote('$CX67', 'Case 67 more', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":190}]', separate => true);"; } | $P >"$T/y3" 2>"$T/x3" &
+waited a b "the yes did not wait for the account that is being closed:" "$T/x"
+wait || true
+cat "$T/x" "$T/x2" "$T/x3" | grep -q 'NO OVERLAP' && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the account could not be closed: $(cat "$T/w")"
+grep -q 'not your quote' "$T/x" || fail "a closed account said yes to a quote: $(cat "$T/x")"
+grep -q 'account closed' "$T/x2" || fail "a closed account ordered a visit: $(cat "$T/x2")"
+grep -q 'account closed' "$T/x3" || fail "a quote went to an account that was being closed: $(cat "$T/x3")"
+[ "$(q "select (select count(*) from public.bookings where client_id = '$X67') || ',' || (select count(*) from public.quotes where client_id = '$X67' and status = 'sent') || ',' || (select closed_why from public.quotes where id = '$QX')")" = '0,0,account' ] || fail "something of a closed account is still open"
+rm -f "${T:?}"/*.pid
+{ me a; as "$Y67"; echo "begin; select public.accept_quote('$QY'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$Y67"; echo "select public.delete_my_account();"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the closing did not wait for the yes:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the yes failed: $(cat "$T/w")"
+grep -q 'account: open orders' "$T/x" || fail "an account was closed over a visit that had just been agreed: $(cat "$T/x")"
+q "set session_replication_role = replica; update public.bookings set status = 'cancelled' where client_id = '$Y67';" >/dev/null
+echo "ok  an account closed in one tab and a yes, a request or a new quote in another at the same moment: one waits for the other, and nobody who is gone has an open order (0109)"
