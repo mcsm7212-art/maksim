@@ -1887,3 +1887,19 @@ grep -q 'ERROR' "$T/w" "$T/x" "$T/y" && fail "the link or the request failed: $(
 [ "$(friends60),$(q "select count(*) from public.pro_link_yes where pro_id = '$HOST' and by_id = '$MIKE' and done_at is not null")" = 'asked accepted,1' ] || fail "the two are not friends, or the link is not done: $(friends60)"
 q "set session_replication_role = replica; delete from public.pro_contacts where pro_id in ($F60) and colleague_id in ($F60); delete from public.friend_asks where from_id in ($F60) and to_id in ($F60); delete from public.pro_link_yes where pro_id in ($F60) and by_id in ($F60);" >/dev/null
 echo "ok  a personal link and \"Add as a friend\" of the same moment: the request waits, the two are friends, no deadlock (0111)"
+
+# 64) one license number stands on two cards, and the administrator confirms both at the same moment, in two windows. Each asked whether another checked
+# page has the number before either had it, so both were confirmed and nobody was told. Now the second one waits, sees the first, and is not confirmed (0112)
+rm -f "${T:?}"/*.pid
+q "set session_replication_role = replica; update public.pros set status = 'verified', license_no = '1000064', license_status = 'pending' where id in ('$MIKE', '$HOST'); update public.pros set license_no = null, license_status = 'none' where license_no in ('1000064', '01000064') and id not in ('$MIKE', '$HOST');" >/dev/null
+{ me a; as "$UE"; echo "begin; select public.license_answer('$MIKE', '1000064', true, null, '{}'); select pg_sleep(3); commit;"; } | $P >"$T/v" 2>"$T/w" &
+held a
+{ me b; mid a; as "$UE"; echo "select 'said ' || (public.license_answer('$HOST', '1000064', true, null, '{}') ->> 'said');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the second confirmation did not wait for the first:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "one of the two confirmations failed: $(cat "$T/w" "$T/x")"
+grep -q '^said twin$' "$T/y" || fail "the second card did not hear of the first page: $(cat "$T/y")"
+[ "$(q "select (select license_status from public.pros where id = '$MIKE') || ',' || (select license_status from public.pros where id = '$HOST')")" = 'verified,pending' ] || fail "the two pages are not as they should be: $(q "select (select license_status from public.pros where id = '$MIKE') || ',' || (select license_status from public.pros where id = '$HOST')")"
+q "set session_replication_role = replica; update public.pros set license_no = '1000044', license_status = 'verified' where id = '$MIKE'; update public.pros set license_no = null, license_status = 'none' where id = '$HOST';" >/dev/null
+echo "ok  one license number on two cards, confirmed at the same moment in two windows: the second waits, is not confirmed, and names the first page (0112)"

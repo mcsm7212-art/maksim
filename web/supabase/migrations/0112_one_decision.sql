@@ -108,9 +108,34 @@ revoke all on function public.same_name(text, text) from public, anon, authentic
 -- another one. `said`: 'done'; 'renamed': the pro has another name now, and nothing is changed; 'covered': the number is taken off, and the license of
 -- their company covers the jobs. `clients`: the visits agreed under the license of before that need one, whose clients were told; `helpers`: the
 -- colleagues whose invites are closed.
+-- The other checked pages with this license number (01045872 and 1045872 are one license): a pro whose number was confirmed, or a company. One license
+-- belongs to one business. A technician with the number of their own company is no second page: that license covers them. The card names these pages
+-- (twinsOf in app/admin/data.ts, the same rule), and whoever confirms the number says which ones they have read (`twins`).
+create or replace function public.license_twins(p_kind text, who uuid, num text) returns setof uuid
+language sql stable security definer set search_path = public as $$
+  with x as (select ltrim(btrim(coalesce(num, '')), '0') as no, case when p_kind = 'company' then who else (select p.company_id from public.pros p where p.id = who) end as home),
+       k as (select x.no, x.home, p_kind = 'company' or exists (select 1 from public.companies c where c.id = x.home and c.status = 'verified' and ltrim(c.license_no, '0') = x.no) as covers from x)
+  select p.id from public.pros p, k where k.no <> '' and ltrim(p.license_no, '0') = k.no and p.status = 'verified' and p.license_status = 'verified' and not p.is_demo and p.id <> who
+     and not (k.covers and k.home is not null and p.company_id is not distinct from k.home)
+  union all
+  select c.id from public.companies c, k where k.no <> '' and ltrim(c.license_no, '0') = k.no and c.status = 'verified' and c.id is distinct from k.home;
+$$;
+revoke all on function public.license_twins(text, uuid, text) from public, anon, authenticated;
+-- Two cards with one number are decided one after the other, so the second one sees what the first has done. True: another checked page has this number
+-- now that the card did not name (`twins` null: the card does not say; then nothing is asked).
+create or replace function public.license_taken(p_kind text, who uuid, num text, twins uuid[]) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('nf_license:' || ltrim(btrim(coalesce(num, '')), '0'), 0));
+  return twins is not null and exists (select 1 from public.license_twins(p_kind, who, num) y where y <> all (twins));
+end;
+$$;
+revoke all on function public.license_taken(text, uuid, text, uuid[]) from public, anon, authenticated;
+
+-- (`said` 'twin': another checked page got this number after the card was drawn: nothing is changed, and the card names that page now)
 drop function if exists public.license_answer(uuid, text, boolean);
 drop function if exists public.license_answer(uuid, text, boolean, text);
-create or replace function public.license_answer(who uuid, num text, ok boolean, nm text default null) returns jsonb
+create or replace function public.license_answer(who uuid, num text, ok boolean, nm text default null, twins uuid[] default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare p public.pros; co text; helpers int; visits int;
 begin
@@ -120,6 +145,7 @@ begin
   if nm is not null and not public.same_name(nm, p.display_name) then return '{"said": "renamed"}'; end if;
   if ok then
     if num !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
+    if public.license_taken('pro', who, num, twins) then return '{"said": "twin"}'; end if;
     update public.pros set license_status = 'verified', license_checked_at = now() where id = who;
     perform public.license_jobs(who);
     perform public.notify(who, 'Your CSLB license is confirmed. Jobs that need a license are open to you now.', '/account/profile#license');
@@ -136,8 +162,8 @@ begin
   return jsonb_strip_nulls(jsonb_build_object('said', case when co is null then 'done' else 'covered' end, 'clients', nullif(visits, 0), 'helpers', nullif(helpers, 0)));
 end;
 $$;
-revoke all on function public.license_answer(uuid, text, boolean, text) from public, anon;
-grant execute on function public.license_answer(uuid, text, boolean, text) to authenticated;
+revoke all on function public.license_answer(uuid, text, boolean, text, uuid[]) from public, anon;
+grant execute on function public.license_answer(uuid, text, boolean, text, uuid[]) to authenticated;
 
 -- The open visits of a pro that need a contractor license and have no other one than the pro's own (a visit of a checked company is done under the
 -- license of that company). One under way is brought to its end.
@@ -170,6 +196,16 @@ language sql immutable set search_path = public as $$
       || case when helpers > 0 then format(' Invites to colleagues closed: %s. Without an active contractor license nobody may work for you.', helpers) else '' end;
 $$;
 revoke all on function public.license_tail(int, int) from public, anon, authenticated;
+-- What goes with a pro's own license number, for the administrator's question before it is taken away ("Do not confirm", "It ended"): their open visits
+-- that need it, and the invites to colleagues that stand on it alone (invites_need_license, 0111).
+create or replace function public.license_needs(ids uuid[]) returns table (id uuid, visits int, invites int)
+language sql stable security definer set search_path = public as $$
+  select i.x, (select count(*)::int from public.own_license_visits(i.x)),
+         (select count(*)::int from public.job_invites v where v.from_id = i.x and v.status in ('asked', 'yes') and v.starts_at > now() and not public.invite_licensed(v, i.x))
+    from (select distinct unnest(ids) as x) i where public.is_admin();
+$$;
+revoke all on function public.license_needs(uuid[]) from public, anon;
+grant execute on function public.license_needs(uuid[]) to authenticated, service_role;
 
 -- An open visit that needs a contractor license while there is none for it now: its client, its pro and the office read it on the visit. It stood there as
 -- "Visit scheduled" until the day came, the site did not let the pro set off, and the client waited at home.
@@ -276,17 +312,31 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.office_people(uuid) from public, anon, authenticated;
 
+-- How many open job invites close with a page, for the administrator's question before it and the line after it: those of a pro, to colleagues and from
+-- them (invites_end, 0111); those of the owner and the managers of a company that stand on its license alone (invites_need_license, 0111).
+create or replace function public.page_invites(ids uuid[]) returns table (id uuid, n int)
+language sql stable security definer set search_path = public as $$
+  select i.x, (select count(*)::int from public.job_invites v where v.status in ('asked', 'yes')
+                 and ((v.over_at is null and v.starts_at + make_interval(hours => v.hours) > now() and i.x in (v.from_id, v.to_id))
+                   or (v.starts_at > now() and v.from_id in (select o.id from public.office_people(i.x) o) and not public.invite_licensed(v, i.x))))
+    from (select distinct unnest(ids) as x) i where public.is_admin();
+$$;
+revoke all on function public.page_invites(uuid[]) from public, anon;
+grant execute on function public.page_invites(uuid[]) to authenticated, service_role;
+
 -- `num`: the license number on the card ('' = none); `seen`, `refused`, `asked`: see card_moved; `nm`, `face`: the name and the pictures on
 -- the card, which the ID was compared with (null: the card does not say).
 -- 'before', 'asked': see there. 'changed': another number stands there now; 'face-changed': another name or photo; 'renamed': the company has
 -- another name, and the license was compared with the old one; 'card-changed': something else on the page is another one than when the card was
--- drawn (`card`: its mark, pro_card, company_card). Then nothing is changed.
+-- drawn (`card`: its mark, pro_card, company_card); 'twin': another checked page has this license number now, and the card did not name it (`twins`:
+-- the pages it named, license_twins). Then nothing is changed.
 -- 'approved-no': the pro works, but the number was not confirmed and is taken off; 'approved-covered': the same, and the license of
 -- their company covers the jobs.
 drop function if exists public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text);
 drop function if exists public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text);
+drop function if exists public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text, text);
 create or replace function public.approve_check(p_kind text, who uuid, num text, seen text default null, refused timestamptz default null,
-  lic_ok boolean default false, id_ok boolean default false, ins text default null, asked text default null, nm text default null, face text default null, card text default null) returns text
+  lic_ok boolean default false, id_ok boolean default false, ins text default null, asked text default null, nm text default null, face text default null, card text default null, twins uuid[] default null) returns text
 language plpgsql security definer set search_path = public as $$
 declare n text := btrim(coalesce(num, '')); p public.pros; c public.companies; x public.refusals; moved text; ok boolean := coalesce(lic_ok, false) and btrim(coalesce(num, '')) <> ''; bad boolean; co text; hello text;
 begin
@@ -303,6 +353,7 @@ begin
     if card is not null and card is distinct from public.pro_card(p) then return 'card-changed'; end if;
     if id_ok and not public.face_seen(p.photo_url, p.figure_url, who) then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
     if ok and n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
+    if ok and public.license_taken('pro', who, n, twins) then return 'twin'; end if;
     bad := n <> '' and not ok;
     update public.pros set status = 'verified', license_status = case when ok then 'verified' else 'none' end, license_checked_at = now(),
       id_verified = coalesce(id_ok, false), insured = ins is not null, insurance_kind = ins where id = who;
@@ -330,6 +381,7 @@ begin
     if nm is not null and not public.same_name(nm, c.name) then return 'renamed'; end if;
     if card is not null and card is distinct from public.company_card(c) then return 'card-changed'; end if;
     if n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
+    if public.license_taken('company', who, n, twins) then return 'twin'; end if;
     update public.companies set status = 'verified' where id = who;
     -- its license covers its technicians: the jobs that waited for it are open
     perform public.license_jobs(t.id) from public.pros t where t.company_id = who;
@@ -340,8 +392,8 @@ begin
   raise exception 'check: not found';
 end;
 $$;
-revoke all on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text, text) from public, anon;
-grant execute on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text, text) to authenticated;
+revoke all on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text, text, uuid[]) from public, anon;
+grant execute on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text, text, uuid[]) to authenticated;
 
 -- (last text: 0109) "Do not approve", "Refuse again" and "Stop this page", by what stood on the card like an approval. `card`: the mark of
 -- the card (pro_card, company_card). Another one now: the page was corrected while the reason was written, and its visits are not cancelled for
@@ -370,6 +422,7 @@ begin
   if moved = 'asked' then raise exception 'refusal: asked again'; elsif moved is not null then raise exception 'refusal: decided meanwhile'; end if;
   if card is not null and card is distinct from now_card then raise exception 'refusal: card changed'; end if;
   if p_kind = 'pro' then
+    select coalesce(max(y.n), 0) into helpers from public.page_invites(array[who]) y; -- (the page's status closes them: pros_invites_end)
     -- its visits first (stop_visits closes them below), then the invites to them, which the page's status closes by itself: a visit that is being moved
     -- holds its row and then its invites, and in the other order the two waited for each other
     perform 1 from public.bookings b where (b.pro_id = who or b.swap_proposed_pro = who) and b.status not in ('done', 'cancelled') order by b.id for update;
@@ -647,7 +700,7 @@ begin
     new.id_verified := false; new.id_checked_at := null; new.id_changed_at := now();
     if old.status = 'verified' then perform public.note_admins(format('%s changed the name or the photo after the ID check. Compare it again.', new.display_name), place); end if;
   end if;
-  -- "NovaFides writes to you by email and says how to show the paper" (Today): the administrator has to hear about it
+  -- "NovaFides writes to you and says how to show the paper" (Today): the administrator has to hear about it
   if old.status = 'verified' and new.insurance_claimed and not old.insurance_claimed and not new.insured then
     perform public.note_admins(format('%s says now that they are insured. Ask for the paper, then mark it on the page.', new.display_name), place);
   end if;
@@ -715,12 +768,12 @@ begin
   update public.pros set id_verified = idn, insured = ins is not null, insurance_kind = ins where id = who;
   if idn <> p.id_verified then
     if idn then perform public.notify(who, 'We checked your ID: your page says so now.', '/pro/' || p.slug || '#checked');
-    else perform public.notify(who, 'Your page does not say “ID checked” any more. NovaFides writes to you by email and says how to show your ID again.', '/account'); end if;
+    else perform public.notify(who, 'Your page does not say “ID checked” any more. NovaFides writes to you and says how to show your ID again.', '/account'); end if;
     insert into public.admin_log (admin_id, action, target) values (auth.uid(), case when idn then 'ID mark given' else 'ID mark taken off' end, left(p.display_name, 200));
   end if;
   if ins is distinct from had then
     if ins is not null then perform public.notify(who, 'We saw your insurance paper: your page names it now.', '/pro/' || p.slug || '#checked');
-    else perform public.notify(who, 'Your page does not name your insurance any more. NovaFides writes to you by email and says how to show a new paper.', '/account'); end if;
+    else perform public.notify(who, 'Your page does not name your insurance any more. NovaFides writes to you and says how to show a new paper.', '/account'); end if;
     insert into public.admin_log (admin_id, action, target) values (auth.uid(), case ins when 'liability' then 'Insurance mark: general liability' when 'workers_comp' then 'Insurance mark: workers’ compensation'
       when 'both' then 'Insurance mark: general liability and workers’ compensation' else 'Insurance mark taken off' end, left(p.display_name, 200));
   end if;

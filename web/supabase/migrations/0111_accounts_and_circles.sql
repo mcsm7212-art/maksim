@@ -389,13 +389,15 @@ revoke all on function public.invites_end() from public, anon, authenticated;
 
 -- May somebody still come to work for the one who invited: to a visit of their own under their own license, else also under the one of a company they
 -- run. Also "yes" while NovaFides is checking a new number: nobody has said that there is no license. (Whether a colleague can say yes now: may_hire.)
-create or replace function public.invite_licensed(v public.job_invites) returns boolean
+-- `less`: without the license of this pro or this company, for the administrator's question before it is taken away (license_needs, page_invites in 0112).
+drop function if exists public.invite_licensed(public.job_invites);
+create or replace function public.invite_licensed(v public.job_invites, less uuid default null) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.pros p where p.id = v.from_id and p.license_status in ('verified', 'pending') and regexp_replace(coalesce(p.license_no, ''), '\s', '', 'g') ~ '^[0-9]{5,8}$')
+  select exists (select 1 from public.pros p where p.id = v.from_id and p.id is distinct from less and p.license_status in ('verified', 'pending') and regexp_replace(coalesce(p.license_no, ''), '\s', '', 'g') ~ '^[0-9]{5,8}$')
       or (v.booking_id is null and exists (select 1 from public.company_members m join public.companies c on c.id = m.company_id
-            where m.profile_id = v.from_id and m.role in ('owner', 'manager') and c.status in ('verified', 'pending') and regexp_replace(coalesce(c.license_no, ''), '\s', '', 'g') ~ '^[0-9]{5,8}$'));
+            where m.profile_id = v.from_id and m.role in ('owner', 'manager') and c.id is distinct from less and c.status in ('verified', 'pending') and regexp_replace(coalesce(c.license_no, ''), '\s', '', 'g') ~ '^[0-9]{5,8}$'));
 $$;
-revoke all on function public.invite_licensed(public.job_invites) from public, anon, authenticated;
+revoke all on function public.invite_licensed(public.job_invites, uuid) from public, anon, authenticated;
 
 -- The license ended: whoever was invited does not come any more. They kept the job, the street and the time in their calendar, and the client went on
 -- reading that a helper comes. Work that is going on now stays as it is. Returns how many invites were closed.

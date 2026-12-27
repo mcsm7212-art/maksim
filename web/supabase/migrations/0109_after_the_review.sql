@@ -278,7 +278,9 @@ begin
       from public.company_members m where m.company_id = cid and m.role in ('owner', 'manager');
   else
     perform public.notify(member, format(case
+        when stays and their_role = 'technician' then 'You are no longer on the %s team. The visit you are on now stays with you until it is done; the other company jobs are closed to you. Your profile, reviews and job count stay yours.'
         when stays then 'You are no longer on the %s team. The visit you are on now stays with you until it is done; the other company jobs and office chats are closed to you. Your profile, reviews and job count stay yours.'
+        when their_role = 'technician' then 'You are no longer on the %s team. Company jobs are closed to you. Your profile, reviews and job count stay yours.'
         when exists (select 1 from public.pros where id = member)
         then 'You are no longer on the %s team. Company jobs and office chats are closed to you. Your profile, reviews and job count stay yours.'
         else 'You are no longer on the %s team. Company jobs and office chats are closed to you.' end, cname), '/account');
