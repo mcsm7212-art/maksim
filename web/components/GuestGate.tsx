@@ -7,7 +7,7 @@ import { sendForm } from '@/lib/keep-form';
 import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
-import { cameIn, keepInTab } from '@/lib/drafts';
+import { afterOut, cameIn, keepInTab } from '@/lib/drafts';
 import { nameError } from '@/lib/first-name';
 import GuestCode from './GuestCode';
 import Phrase from './Phrase';
@@ -15,7 +15,7 @@ import Phrase from './Phrase';
 /** The name and the email of a guest who has not sent anything yet: they stay in this tab, for every form of this kind, like the words of the
  *  form itself (a reload, another language, a look at another page). Never the tick: that is given anew. Forgotten with the drafts (lib/drafts). */
 const WHO = 'nf_book_guest';
-const readWho = (): { name?: string; email?: string } => { try { return (JSON.parse(sessionStorage.getItem(WHO) ?? '{}') as object | null) ?? {}; } catch { return {}; } };
+const readWho = (): { name?: string; email?: string } => { afterOut(); try { return (JSON.parse(sessionStorage.getItem(WHO) ?? '{}') as object | null) ?? {}; } catch { return {}; } };
 /**
  * Put inside any request form. A visitor who is not signed in fills the form as usual, then gives a name and an
  * email here, types the 6-digit code from the email, and the same form is sent. Nothing typed is lost and there is
@@ -40,7 +40,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     agree: !agree && 'Please agree to the Terms of Use and Privacy Policy.',
   };
   const quiet = (e: React.FormEvent) => e.preventDefault(); // no bubble (Enter in a field asks the browser to check the form)
-  const say = (k: keyof typeof lack) => tried && step === 'form' && lack[k] ? { note: <span className="err" id={`guest-${k}`}>{t(lack[k])}</span>, has: { 'aria-invalid': true, 'aria-describedby': `guest-${k}` } as const } : { note: null, has: {} };
+  const say = (k: keyof typeof lack) => tried && (step === 'form' || k === 'agree') && lack[k] ? { note: <span className="err" id={`guest-${k}`}>{t(lack[k])}</span>, has: { 'aria-invalid': true, 'aria-describedby': `guest-${k}` } as const } : { note: null, has: {} };
   // The step of the code, as it is after a send. It is kept in this tab: the person goes to the mail program for the code, and the
   // phone may load the page again. (The box "I agree" was ticked before the code was sent.)
   const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: loginNext }); setEmail(x.email); setName(x.name ?? ''); setSends(x.n); setSentAt(x.at); setAgree(true); setMany(false); setStep('code'); };
@@ -72,6 +72,8 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   };
   const verify = async (code: string) => {
     if (lock.current) return;
+    // The box can be unticked while the code is on its way: nothing is sent then, and its line says why (the code stays good for the next press).
+    if (!agree) { setTried(true); setInfo(null); setMsg(null); box.current?.querySelector<HTMLElement>('[data-guest="agree"]')?.focus(); return; }
     lock.current = true; setBusy(true); setMsg(null); setInfo(null); const sb = supabaseBrowser();
     const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
     if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, cut.current === code)); if (noAnswer(error)) cut.current = code; return; }

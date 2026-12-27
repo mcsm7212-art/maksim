@@ -9,7 +9,7 @@ import { madePage } from '@/lib/book-later';
 import { costsRead, dearer, type Rise } from '@/lib/book-costs';
 import { filled, FORM_KEY, madeBy } from '@/lib/book-made';
 import { placeOf } from '@/lib/geo';
-import { licenseNeeded, marketMid, roundPrice, serviceById } from '@/lib/catalog';
+import { licenseNeeded, marketMid, priceUnit, roundPrice, serviceById } from '@/lib/catalog';
 import { saveFirstName } from '@/lib/first-name';
 import { ownPhotoUrl } from '@/lib/photos';
 import { officeBookable } from '@/lib/office';
@@ -25,7 +25,8 @@ import { pacificParts } from '@/lib/time';
 import { USUAL_LENGTH, visitEndMs } from '@/lib/visit-length';
 
 export type BookState = { error?: string; demo?: boolean; /** the request this form has sent before: it was declined or cancelled since, so nothing went out now */ off?: string;
-  /** nothing was sent: this costs more than the form said when it was opened */ dearer?: Rise[]; /** nothing was sent: the client's own open request for the same job */ twice?: string; /** nothing was sent: the client's own visit at that time */ yours?: string } | undefined;
+  /** nothing was sent: this costs more than the form said when it was opened */ dearer?: Rise[]; /** nothing was sent: the client's own open request for the same job */ twice?: string;
+  /** nothing was sent: the pro works for this company now ('': for none any more), and the form had said something else: its office reads the request too */ office?: string; /** nothing was sent: the client's own visit at that time */ yours?: string } | undefined;
 
 export async function createBooking(_prev: BookState, form: FormData): Promise<BookState> {
   const get = (k: string) => String(form.get(k) ?? '').trim();
@@ -85,7 +86,8 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   /** An open request of this client for the same job, to the same pro or company, sent by another form: another tab, or a page whose
    *  answer never came. It is named once (the form then sends `more`), so nobody waits for two visits without knowing it. */
   const twice = async (who: 'pro_id' | 'company_id', id: string): Promise<string | null> => {
-    const { data } = await sb.from('bookings').select('id, service_id, own_job, notes, submit_key').eq('client_id', me.id).eq(who, id).in('status', ['assigning', 'needs_time', 'requested', 'confirmed']).order('created_at', { ascending: false }).limit(50);
+    // (`read`: when the database does not say, nothing goes out: the form says that no answer came)
+    const data = read(await sb.from('bookings').select('id, service_id, own_job, notes, submit_key').eq('client_id', me.id).eq(who, id).in('status', ['assigning', 'needs_time', 'requested', 'confirmed']).order('created_at', { ascending: false }).limit(50));
     const words = (x: unknown) => String(x ?? '').replace(/📞[^\n]*/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
     if (!data || data.some((b) => key && b.submit_key === key)) return null; // (this form's own request: found by its key when it is saved)
     const first = data.find((b) => (svcId || ownName ? (b.service_id ?? '') === svcId && (b.own_job ?? '') === ownName : !b.service_id && !b.own_job && words(b.notes) === words(say.words)));
@@ -96,7 +98,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
 
   if (proSlug) {
     // (`read`: a database that does not answer is not "there is none"; the form says that no answer came, lib/careful)
-    const pro = read(await sb.from('pros').select('id, trade, min_job, trip_fee, urgent_ok, urgent_fee, online_until').eq('slug', proSlug).maybeSingle());
+    const pro = read(await sb.from('pros').select('id, trade, min_job, trip_fee, urgent_ok, urgent_fee, online_until, company:companies(id, name, status)').eq('slug', proSlug).maybeSingle());
     if (!pro) return { error: 'This pro is not available.' };
     // One of the pro's own jobs, as it stands in the list now (the database reads its price the same way, 0105).
     const own = ownName ? read(await sb.from('pro_custom_services').select('name, price').eq('pro_id', pro.id).eq('needs_approval', false).eq('name', ownName).order('id').limit(1).maybeSingle()) : null;
@@ -118,12 +120,12 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
       redirect(`/messages/${r.conv}?sent=estimate${r.same ? '&same=1' : ''}`);
     }
     const min = { minJob: Number(pro.min_job ?? 0) };
-    let price: number | null = own?.price != null ? Number(own.price) : null, named = atLeast(min, price, null); // `named`: the pro's own price as the form shows it, null when they set none
+    let price: number | null = own?.price != null ? Number(own.price) : null, named = atLeast(min, price, null), per = ''; // `named`: the pro's own price as the form shows it, null when they set none; `per`: what it is for
     if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) { price = Number(refPhoto.price); named = atLeast(min, price, null); } // the price the pro showed for that job
     else if (svc) {
       const ps = read(await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).eq('active', true).maybeSingle());
       price = ps?.price != null ? Number(ps.price) : roundPrice(marketMid(svc)); // the pro's own price exactly, as the page shows it
-      named = atLeast(min, ps?.price != null ? price : null, svc.id);
+      named = atLeast(min, ps?.price != null ? price : null, svc.id); per = priceUnit(svc) ?? '';
     }
     // California: without a CSLB license only jobs under $1,000 with no permit (the same rule as search and the booking page).
     // A license NovaFides checked: the pro's own, or the company's once the company is checked (same function as the database rule).
@@ -133,14 +135,17 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     const least = svc ? Math.max(price ?? marketMid(svc), Number(pro.min_job ?? 0)) : Math.max(price ?? 0, Number(pro.min_job ?? 0));
     if (!licensed && (svc ? licenseNeeded(svc, least) || (refPhoto?.service_id === svc.id && refPhoto.permit) : least >= 1000))
       return { error: 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.' };
+    // The pro joined a company, or left theirs, while the form stood open: its office reads the visits of its people (booking_before_insert), and the
+    // client had not been told so. The company the form named goes along (`office`; an older page has none, then nothing is compared).
+    const firm = (pro as unknown as { company: { id: string; name: string; status: string } | null }).company, team = firm?.status === 'verified' ? firm : null, moved = form.has('office') && get('office') !== (team?.id ?? '');
     // Dearer now than the form said when it was opened, or asked for already: said first, and the page takes the new numbers. Nothing is sent.
     const day = (x: string | number) => { const p = pacificParts(new Date(x)); return `${p.y}-${p.m}-${p.d}`; }, said = costsRead(get('costs'));
-    const rise = said ? dearer(said, { job: get('svc'), t, price: named, fee: pro.trip_fee == null ? null : Number(pro.trip_fee), least: Number(pro.min_job ?? 0) || null,
+    const rise = said ? dearer(said, { job: get('svc'), t, price: named, per, fee: pro.trip_fee == null ? null : Number(pro.trip_fee), least: Number(pro.min_job ?? 0) || null,
       today: pro.urgent_ok && Number(pro.urgent_fee) > 0 && Date.parse(pro.online_until ?? '') > Date.now() && t && day(t) === day(Date.now()) ? Number(pro.urgent_fee) : null }) : [];
     const again = await twice('pro_id', pro.id);
-    if (rise.length || again) {
+    if (moved || rise.length || again) {
       const first = await made(); if (first) return first; if (first === undefined) return { error: LOST };
-      revalidatePath('/book'); return { ...(rise.length ? { dearer: rise } : {}), ...(again ? { twice: again } : {}) };
+      revalidatePath('/book'); return { ...(moved ? { office: team?.name ?? '' } : {}), ...(rise.length ? { dearer: rise } : {}), ...(again ? { twice: again } : {}) };
     }
     const { id, no } = await save({ own_job: own?.name ?? null, pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) });
     // the calendar of the page is read again, so a time somebody took meanwhile is no longer offered (not while the database is

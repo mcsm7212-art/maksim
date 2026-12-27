@@ -93,7 +93,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   const lengths = Object.fromEntries([...QUEUE_KEYS, 'removed', 'journal'].map((k) => [k, sp[k]]));
   const More = ({ k, more, n, shown }: { k: string; more: boolean; n: number; shown: number }) => <MoreLink href={`${moreHref('/admin', { ...lengths, [k]: undefined }, n, k)}`} more={more} n={shown} list={`${k}-list`} />;
   /** What was just decided, under the heading of its queue: the line comes into view by itself (the redirect of a form loses its "#"). */
-  const DidLine = ({ at }: { at: Queue }) => did?.at === at ? <p className="adm-did"><Said key={sp.t} ok={!did.alarm} text={did.text} drop="did at t who kind n b q c on" /></p> : null;
+  const DidLine = ({ at }: { at: Queue }) => did?.at === at ? <p className="adm-did"><Said key={sp.t} ok={!did.alarm} text={did.text} drop="did at t who kind n b q c on h" /></p> : null;
   const Section = ({ k, title = QUEUES[k], count = w[k] }: { k: Queue; title?: string; count?: number }) => (
     <section id={k} className="adm-q" aria-labelledby={`${k}-h`}>
       <h2 className="h3" id={`${k}-h`}>{tr(title)} ({count})</h2>

@@ -30,7 +30,7 @@ export function ReplyForm({ review, words, waitUntil }: { review: string; /** th
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
       <input type="hidden" name="review" value={review} />
-      <textarea className="inp" name="body" maxLength={600} value={text} onChange={(e) => change(e.target.value)} aria-label={tt('Your reply')} placeholder={tt('Thank the client, explain briefly what happened, say what you will do. One reply only.')} />
+      <textarea className="inp" name="body" maxLength={600} value={text} disabled={pending} onChange={(e) => change(e.target.value)} aria-label={tt('Your reply')} placeholder={tt('Thank the client, explain briefly what happened, say what you will do. One reply only.')} />
       <span className="mu xs">{text.length}/600 {hint && <span className="err"> · {tt(hint)}</span>}</span>
       {notEnglish(text) && !notEnglish(words) && <span className="note sm" role="status">{tt(READS_ENGLISH)} {tt('A reply cannot be changed later.')}</span>}
       <FormError error={state?.error} className="err" />
@@ -46,6 +46,7 @@ export function ReportForm({ review }: { review: string }) {
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>{tt('Report review')}</button>;
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
+      <fieldset disabled={pending} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
       <input type="hidden" name="review" value={review} />
       <select className="inp" name="reason" value={why} onChange={(e) => setWhy(e.target.value)} required aria-label={tt('Why does it break the rules?')}>
         <option value="" disabled>{tt('Why does it break the rules?')}</option>
@@ -57,6 +58,7 @@ export function ReportForm({ review }: { review: string }) {
         <option value="other">{tt('Other')}</option>
       </select>
       <textarea className="inp" name="details" maxLength={1000} required={why === 'other'} minLength={why === 'other' ? 5 : undefined} aria-label={tt('Explain for the moderator (not public)')} placeholder={tt('Explain for the moderator (not public)')} />
+      </fieldset>
       <KeepForm id={draft} />
       <FormError error={state?.error} className="err" />
       <span className="mu xs">{tt('A review is not removed for being negative. Only rule-breaking reviews are hidden.')}</span>

@@ -49,10 +49,11 @@ function backTo(f: FormData, say: string, tab: 'friends' | 'helpers' = 'friends'
 /** Ask a pro to be friends, or say yes to the one who asked: friends are two pros who added each other. */
 async function addFriend(f: FormData): Promise<S> {
   if (!isLive()) return; const { me, sb } = await pro(f, 'friend');
-  const id = String(f.get('id')); const was = (await friendKinds()).get(id);
+  const id = String(f.get('id'));
   const { error } = await sb.from('pro_contacts').insert({ pro_id: me.id, colleague_id: id });
   const m = error?.message ?? ''; if (silent(error)) return silent(error);
-  backTo(f, !error || error.code === '23505' ? (was && was !== 'outgoing' ? 'friends' : 'sent')
+  // (read after it: a request the other one took back a moment before this "Accept" is not there any more, and this is a request of one's own then)
+  backTo(f, !error || error.code === '23505' ? ((await friendKinds()).get(id) === 'friend' ? 'friends' : 'sent')
     : m.includes('only checked pros') ? 'checked' : m.includes('pick a checked pro') ? 'unchecked' : m.includes('you blocked') ? 'blocked' : m.includes('not taking') ? 'closed' : m.includes('friend limit') ? 'limit' : 'error');
 }
 /** "Decline": the request leaves my list; the sender is not told. */

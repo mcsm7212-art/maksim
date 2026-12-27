@@ -310,12 +310,16 @@ grant execute on function public.mark_notes_read(text, bigint[], int[]) to authe
 
 -- 6. The client hears that a promised helper does not come ----------------------------------------------------------------------------------
 -- also while the visit they moved still waits for the pro's "Confirm"
+-- `why` = 'license': the one who invited has no confirmed contractor license any more, and without one nobody may work for them (invites_need_license).
+-- 'stopped': NovaFides stopped the page of the one who invited (invites_end below).
+alter table public.job_invites add column if not exists closed_why text;
+drop function if exists public.close_invite(public.job_invites, uuid, text);
 -- (last text: 0103)
-create or replace function public.close_invite(v public.job_invites, who uuid, words text) returns void
+create or replace function public.close_invite(v public.job_invites, who uuid, words text, why text default null) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   update public.job_invites set status = case when v.status = 'yes' then 'cancelled' when who = v.to_id then 'no' else 'withdrawn' end,
-         closed_at = now(), closed_by = who, close_note = left(btrim(coalesce(words, '')), 300) where id = v.id;
+         closed_at = now(), closed_by = who, closed_why = why, close_note = left(btrim(coalesce(words, '')), 300) where id = v.id;
   -- the note that still waits (after the quiet hours it would go out by email) speaks of a job that is not there any more
   delete from public.notifications where user_id in (v.to_id, v.from_id) and link = '/friends/job/' || v.id and read_at is null;
   if who is not distinct from v.to_id then
@@ -323,7 +327,10 @@ begin
       || case when v.status = 'yes' then ' after all.' else '.' end, '/friends/job/' || v.id);
   elsif v.status = 'yes' or v.was_yes then -- a promised job is always told about, also when it was moved since
     -- (nobody of the two closed it: the client cancelled the visit, say. The colleague who invited did not call anything off.)
-    perform public.notify(v.to_id, case when who is null then format('You do not need to come to the job with %s on %s: the visit was cancelled or changed.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
+    perform public.notify(v.to_id, case
+      when why = 'license' then format('You do not need to come to the job with %s on %s: this pro has no confirmed contractor license now, and without one nobody may work for them.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
+      when why = 'stopped' then format('You do not need to come to the job with %s on %s: NovaFides stopped their page.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
+      when who is null then format('You do not need to come to the job with %s on %s: the visit was cancelled or changed.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
       else public.public_name(v.from_id) || ' called off the job on ' || public.pacific_stamp(v.starts_at) || '.' end, '/friends/job/' || v.id);
   end if;
   -- the client of a visit was told that a second person comes: now they hear that this one does not
@@ -331,11 +338,70 @@ begin
     perform public.notify(b.client_id, case when b.status = 'requested' -- the pro has not said yes to the new time: nothing is promised
           then format('%s will come without %s if the visit on %s is confirmed.', public.public_name(v.from_id), public.public_name(v.to_id), public.pacific_stamp(b.starts_at))
           else format('%s will come to your visit on %s without %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(v.to_id)) end, '/orders/' || b.id)
-      from public.bookings b where b.id = v.booking_id and b.pro_id = v.from_id and b.starts_at > now() and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress');
+      from public.bookings b where b.id = v.booking_id and b.pro_id = v.from_id and b.starts_at > now() and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress')
+        -- (the job itself needs the license that ended, or the page is stopped: its client reads that the pro cannot come at all, license_visits_told in
+        -- 0112 and stop_visits in 0109)
+        and coalesce(why, '') <> 'stopped' and not (coalesce(why, '') = 'license' and public.booking_job_needs_license(v.from_id, b));
   end if;
 end;
 $$;
-revoke all on function public.close_invite(public.job_invites, uuid, text) from public, anon, authenticated;
+revoke all on function public.close_invite(public.job_invites, uuid, text, text) from public, anon, authenticated;
+
+-- The invites of a page that NovaFides stopped: the colleague read "called off the job", which the pro had not done, and the client of the visit read
+-- first that the pro comes without a helper, and then that the pro does not come. (last text: 0097)
+create or replace function public.invites_end() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v public.job_invites; a uuid; z uuid; stopped boolean := false;
+begin
+  if tg_table_name = 'user_blocks' then
+    a := new.user_id; z := new.blocked_id;
+    for v in select i.* from public.job_invites i join public.bookings b on b.id = i.booking_id
+               where i.status in ('asked', 'yes') and i.starts_at + make_interval(hours => i.hours) > now()
+                 and ((b.client_id = a and i.to_id = z) or (b.client_id = z and i.to_id = a)) order by i.id for update of i loop
+      perform public.close_invite(v, case when v.to_id = a then a end, '');
+      if v.to_id <> a then
+        perform public.notify(v.from_id, public.public_name(v.to_id) || ' cannot come to the job on ' || public.pacific_stamp(v.starts_at)
+          || case when v.status = 'yes' then ' after all.' else '.' end, '/friends/job/' || v.id);
+      end if;
+    end loop;
+  else a := new.id; stopped := new.status = 'suspended';
+  end if;
+  for v in select * from public.job_invites where status in ('asked', 'yes') and starts_at + make_interval(hours => hours) > now()
+             and ((from_id = a and (z is null or to_id = z)) or (to_id = a and (z is null or from_id = z))) order by id for update loop
+    if stopped and v.from_id = a then perform public.close_invite(v, null, '', 'stopped'); else perform public.close_invite(v, a, ''); end if;
+  end loop;
+  return null;
+end;
+$$;
+revoke all on function public.invites_end() from public, anon, authenticated;
+
+-- May somebody still come to work for the one who invited: to a visit of their own under their own license, else also under the one of a company they
+-- run. Also "yes" while NovaFides is checking a new number: nobody has said that there is no license. (Whether a colleague can say yes now: may_hire.)
+create or replace function public.invite_licensed(v public.job_invites) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.pros p where p.id = v.from_id and p.license_status in ('verified', 'pending') and regexp_replace(coalesce(p.license_no, ''), '\s', '', 'g') ~ '^[0-9]{5,8}$')
+      or (v.booking_id is null and exists (select 1 from public.company_members m join public.companies c on c.id = m.company_id
+            where m.profile_id = v.from_id and m.role in ('owner', 'manager') and c.status in ('verified', 'pending') and regexp_replace(coalesce(c.license_no, ''), '\s', '', 'g') ~ '^[0-9]{5,8}$'));
+$$;
+revoke all on function public.invite_licensed(public.job_invites) from public, anon, authenticated;
+
+-- The license ended: whoever was invited does not come any more. They kept the job, the street and the time in their calendar, and the client went on
+-- reading that a helper comes. Work that is going on now stays as it is. Returns how many invites were closed.
+create or replace function public.invites_need_license(who uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare v public.job_invites; n int := 0;
+begin
+  -- the visits first, then their invites: a visit that is being moved takes them in this order too
+  perform 1 from public.bookings b where b.id in (select i.booking_id from public.job_invites i where i.from_id = who and i.status in ('asked', 'yes') and i.starts_at > now()) order by b.id for share;
+  for v in select * from public.job_invites i where i.from_id = who and i.status in ('asked', 'yes') and i.starts_at > now() order by i.id for update loop
+    if public.invite_licensed(v) then continue; end if;
+    perform public.close_invite(v, null, '', 'license');
+    n := n + 1;
+  end loop;
+  return n;
+end;
+$$;
+revoke all on function public.invites_need_license(uuid) from public, anon, authenticated;
 
 -- Since when an invite waits for its answer: a visit that moved asks anew, and "waiting 2 days" stood beside a question of a minute ago (null: since it
 -- was sent). And the word "has not answered yet" to the one who invited leaves the colleague half an hour from that moment.
@@ -362,10 +428,16 @@ end;
 $$;
 revoke all on function public.invites_follow_visit() from public, anon, authenticated;
 -- (last text: 0103)
+-- And whoever lost the license on another way than by a decision about it (a manager who left the office of a licensed company, say): their invites are
+-- closed here, and they read why.
 create or replace function public.invites_silent() returns int
 language plpgsql security definer set search_path = public as $$
-declare v public.job_invites; n int := 0;
+declare v public.job_invites; n int := 0; who uuid; shut int;
 begin
+  for who in select distinct i.from_id from public.job_invites i where i.status in ('asked', 'yes') and i.starts_at > now() and not public.invite_licensed(i) order by 1 loop
+    shut := public.invites_need_license(who);
+    if shut > 0 then perform public.notify(who, format('Invites to colleagues closed: %s. Without an active contractor license nobody may work for you.', shut), '/friends?tab=friends#jobs'); end if;
+  end loop;
   for v in select * from public.job_invites where status = 'asked' and silent_told is null and starts_at > now() and starts_at <= now() + interval '2 hours'
              and coalesce(asked_at, created_at) < now() - interval '30 minutes' order by id for update skip locked loop
     update public.job_invites set silent_told = now() where id = v.id;
@@ -378,9 +450,12 @@ $$;
 revoke all on function public.invites_silent() from public, anon, authenticated;
 
 -- "I can't come after all" and "Call off the job" are about the time that stood on the page (`seen`). The visit moved meanwhile: the site said that the
--- invite was closed already, while it waited for a new answer, and the colleague heard nothing. (last text: 0097)
+-- invite was closed already, while it waited for a new answer, and the colleague heard nothing.
+-- And about the answer that stood there (`was`): "Take the invite back" says that nobody gets a note; answered with a yes meanwhile, it is a promise
+-- that is called off, and the colleague and the client hear it. (last text: 0097)
 drop function if exists public.close_job_invite(uuid, text);
-create or replace function public.close_job_invite(i uuid, words text default '', seen timestamptz default null) returns void
+drop function if exists public.close_job_invite(uuid, text, timestamptz);
+create or replace function public.close_job_invite(i uuid, words text default '', seen timestamptz default null, was text default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.job_invites; me uuid := auth.uid();
 begin
@@ -389,21 +464,71 @@ begin
   if v.status not in ('asked', 'yes') then raise exception 'invite: already closed'; end if;
   if (v.status = 'asked' and v.to_id = me and v.moved) or (seen is not null and seen <> v.starts_at) then raise exception 'invite: changed'; end if;
   if v.status = 'asked' and v.to_id = me then raise exception 'invite: not found'; end if; -- (never answered: a "no" is the answer)
+  if was is not null and was <> v.status then raise exception '%', case when v.status = 'yes' then 'invite: answered meanwhile' else 'invite: changed' end; end if;
   if v.starts_at + make_interval(hours => v.hours) <= now() then raise exception 'invite: too late'; end if;
   perform public.close_invite(v, me, words);
 end;
 $$;
-revoke all on function public.close_job_invite(uuid, text, timestamptz) from public, anon;
-grant execute on function public.close_job_invite(uuid, text, timestamptz) to authenticated;
+revoke all on function public.close_job_invite(uuid, text, timestamptz, text) from public, anon;
+grant execute on function public.close_job_invite(uuid, text, timestamptz, text) to authenticated;
+
+-- The client hears of a helper at the colleague's yes. While the visit itself still waits for the pro's "Confirm" (the client moved it), nothing is
+-- promised: the note says so, as the one about a helper who does not come has done since 0103. And while the number of the one who invited is being
+-- checked, a yes is not possible yet: the site said "no longer open", and it opens again with the confirmed number.
+-- (last text: 0103)
+create or replace function public.answer_job_invite(i uuid, yes boolean, words text default '', seen timestamptz default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare v public.job_invites; b public.bookings; me uuid := auth.uid(); licensed boolean;
+begin
+  -- the visit is held first, then the invite: a visit that is being moved takes them in this order too
+  select * into b from public.bookings where id = (select x.booking_id from public.job_invites x where x.id = i and x.to_id = me) for share;
+  select * into v from public.job_invites where id = i and to_id = me for update;
+  if v.id is null then raise exception 'invite: not found'; end if;
+  if v.status <> 'asked' then raise exception 'invite: already %', case when v.status in ('withdrawn', 'cancelled') then 'closed' else 'answered' end; end if;
+  if seen is not null and seen <> v.starts_at then raise exception 'invite: changed'; end if;
+  if v.starts_at <= now() then raise exception 'invite: too late'; end if;
+  if yes and (not public.is_verified_pro(me) or not public.is_verified_pro(v.from_id)) then raise exception 'invite: only checked pros'; end if;
+  -- the visit is over (one that just moved may still wait for its pro's "Confirm"), or the inviter's license ended meanwhile
+  if yes and v.booking_id is not null and (b.id is null or b.status in ('cancelled', 'done') or public.blocked_between(b.client_id, me)) then raise exception 'invite: no longer open'; end if;
+  licensed := public.may_hire(v.from_id) and (v.booking_id is null or public.job_license_no(v.from_id, b) is not null);
+  if yes and not licensed then raise exception '%', case when public.invite_licensed(v) then 'invite: their license is being checked' else 'invite: no longer open' end; end if;
+  update public.job_invites set status = case when yes then 'yes' else 'no' end, answer_note = left(btrim(coalesce(words, '')), 300), answered_at = now(), was_yes = false where id = i;
+  perform public.notify(v.from_id, public.public_name(me) || case when yes then ' will come to the job on ' else ' cannot come to the job on ' end
+    || public.pacific_stamp(v.starts_at) || '.', '/friends/job/' || i);
+  -- a second person comes to the client's home: the client hears who, before the day
+  if yes and b.starts_at is not null then
+    perform public.notify(b.client_id, case when b.status = 'requested'
+      then format('%s will bring a helper if the visit on %s is confirmed: %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(me))
+      else format('%s will bring a helper to your visit on %s: %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(me)) end, '/orders/' || b.id);
+  -- the visit moved, and the helper the client was told about cannot come any more
+  elsif not yes and v.was_yes and b.starts_at > now() and b.pro_id = v.from_id and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress') then
+    perform public.notify(b.client_id, case when b.status = 'requested'
+      then format('%s will come without %s if the visit on %s is confirmed.', public.public_name(v.from_id), public.public_name(me), public.pacific_stamp(b.starts_at))
+      else format('%s will come to your visit on %s without %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(me)) end, '/orders/' || b.id);
+  end if;
+end;
+$$;
+revoke all on function public.answer_job_invite(uuid, boolean, text, timestamptz) from public, anon;
+grant execute on function public.answer_job_invite(uuid, boolean, text, timestamptz) to authenticated;
+
+-- One step at a time between two pros. "Take back" and "Accept" of the same moment each read the list as it was before the other: the friendship nobody
+-- wanted to end was over, or one of the two stood on the other's list alone.
+create or replace function public.friend_pair(a uuid, b uuid) returns void
+language sql security definer set search_path = public as $$
+  select pg_advisory_xact_lock(hashtextextended('nf_friend_pair:' || least(a, b)::text || ':' || greatest(a, b)::text, 0));
+$$;
+revoke all on function public.friend_pair(uuid, uuid) from public, anon, authenticated;
 
 -- "Take back" is about a request. Accepted meanwhile, the same press ended a friendship nobody wanted to end, and the other one heard nothing of it.
 -- `asked`: the button spoke of a request. (last text: 0093)
 drop function if exists public.remove_friend(uuid);
 create or replace function public.remove_friend(other uuid, asked boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
-declare friends boolean := exists (select 1 from public.pro_contacts where pro_id = other and colleague_id = auth.uid());
+declare friends boolean;
 begin
   if auth.uid() is null then raise exception 'not signed in'; end if;
+  perform public.friend_pair(auth.uid(), other);
+  friends := exists (select 1 from public.pro_contacts where pro_id = other and colleague_id = auth.uid());
   if not exists (select 1 from public.pro_contacts where pro_id = auth.uid() and colleague_id = other) then return; end if;
   if asked and friends then raise exception 'friends: accepted meanwhile'; end if;
   delete from public.pro_contacts where (pro_id = auth.uid() and colleague_id = other) or (pro_id = other and colleague_id = auth.uid());
@@ -419,6 +544,46 @@ end;
 $$;
 revoke all on function public.remove_friend(uuid, boolean) from public, anon;
 grant execute on function public.remove_friend(uuid, boolean) to authenticated;
+
+-- (last text: 0093)
+create or replace function public.pro_contacts_before() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  -- what the site itself brings (no person, or the other side of an answered invitation) is not a request
+  if auth.uid() is distinct from new.pro_id then return new; end if;
+  if not public.is_verified_pro(new.pro_id) then raise exception 'friends: only checked pros'; end if;
+  if not public.is_verified_pro(new.colleague_id) then raise exception 'friends: pick a checked pro'; end if;
+  if exists (select 1 from public.user_blocks where user_id = new.pro_id and blocked_id = new.colleague_id) then raise exception 'friends: you blocked this person'; end if;
+  if public.blocked_between(new.pro_id, new.colleague_id) then raise exception 'friends: not taking requests'; end if;
+  perform public.friend_pair(new.pro_id, new.colleague_id);
+  -- an answer to their request
+  if exists (select 1 from public.pro_contacts where pro_id = new.colleague_id and colleague_id = new.pro_id) then return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_friends:' || new.pro_id::text, 0));
+  if (select count(*) from public.friend_asks a where a.from_id = new.pro_id and a.to_id <> new.colleague_id and a.asked_at > now() - interval '1 day') >= 20 then
+    raise exception 'friend limit: 20 per day';
+  end if;
+  insert into public.friend_asks (from_id, to_id) values (new.pro_id, new.colleague_id)
+    on conflict (from_id, to_id) do update set asked_at = now();
+  return new;
+end;
+$$;
+revoke all on function public.pro_contacts_before() from public, anon, authenticated;
+
+-- (last text: 0093)
+create or replace function public.decline_friend(other uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  perform public.friend_pair(auth.uid(), other);
+  if not exists (select 1 from public.pro_contacts where pro_id = other and colleague_id = auth.uid())
+     or exists (select 1 from public.pro_contacts where pro_id = auth.uid() and colleague_id = other) then return; end if;
+  insert into public.friend_asks (from_id, to_id, asked_at, told_at, declined_at) values (other, auth.uid(), now() - interval '1 day', now(), now())
+    on conflict (from_id, to_id) do update set declined_at = now();
+  update public.notifications set read_at = now() where user_id = auth.uid() and read_at is null and link = '/friends?tab=friends#r-' || other;
+end;
+$$;
+revoke all on function public.decline_friend(uuid) from public, anon;
+grant execute on function public.decline_friend(uuid) to authenticated;
 
 -- 7. Example profiles are nobody's colleagues -------------------------------------------------------------------------------------------------
 -- "Pros I need" took an example profile, showed it there without its mark and offered to invite it to a job.

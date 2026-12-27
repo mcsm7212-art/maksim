@@ -41,7 +41,9 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
     }).catch(() => { /* no connection: the pro picks the job from the list */ });
   };
   return (
-    <form action={act} onSubmit={(e) => sendKeeping(e, act)} className="pd-form">
+    <form action={act} onSubmit={(e) => sendKeeping(e, act)} className="pd-form" aria-busy={busy}>
+      {/* (from the press to its answer nothing is changed: what is typed then would be forgotten with what was saved) */}
+      <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
       <input type="hidden" name="id" value={p.id} />
       <p className="mu xs" style={{ margin: 0 }}>✎ {t('Write in English: clients read your profile in English. Everything here is optional.')}</p>
       <label className="f" htmlFor={id('title')}>{t('What was done')}
@@ -84,6 +86,7 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
       <label className="f" htmlFor={id('caption')}>{t('Description')}
         <textarea id={id('caption')} className="inp" name="caption" rows={4} maxLength={600} defaultValue={p.caption ?? ''}
           placeholder={t('What was wrong, what you did, and anything a client should know.')} /></label>
+      </fieldset>
       <KeepForm id={`photo_${p.id}`} say />
       <div className="chips" style={{ alignItems: 'center' }}>
         <button className="btn sm" disabled={busy}>{t(busy ? 'Saving…' : 'Save details')}</button>

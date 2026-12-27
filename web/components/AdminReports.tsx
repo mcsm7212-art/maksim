@@ -55,14 +55,21 @@ export async function openReports(ask?: string): Promise<OpenReports> {
   const [about, cos] = await Promise.all([people([...list.map((g) => g.authorId), ...talk.list.map((r) => r.target_id)]), offices(talk.list.map((r) => (officeOf(r) ? r.chat.company.id : null)))]);
   return { groups: { list, more: more || talk.more, n }, chats: talk.list, about, cos };
 }
+/** What a removed comment, answer or reply stands under, by its link (thing, 0101). When that was removed too, nobody sees the record, also after it
+ *  was put back. (A recommendation names its question only in some links: the answer to the press says it then, decide_removed in 0112.) */
+const OVER: Partial<Record<Thing, [string, RegExp]>> = { comment: ['posts', /^\/feed\/([0-9a-f-]{36})/], answer: ['questions', /^\/questions\/([0-9a-f-]{36})/], reply: ['lounge_posts', /^\/lounge\?id=([0-9a-f-]{36})/], rec: ['neighbor_asks', /^\/neighbors\/([0-9a-f-]{36})/] };
+const overId = (r: any): string | undefined => OVER[r.what as Thing]?.[1].exec(r.link ?? '')?.[1];
 /** Removed records: the ones whose writer asks to look again, or all of them, the newest first. */
 export async function removedThings(which: 'again' | 'all', ask?: string): Promise<Cards<any>> {
   const n = howMany(ask), sb = await supabaseServer(); const q = sb.from('removed_things').select(REMOVED);
   const got = cut((read(which === 'again' ? await q.not('objection', 'is', null).is('decision', null).order('objected_at').limit(n + 1) : await q.or('objection.is.null,decision.not.is.null').order('created_at', { ascending: false }).limit(n + 1)) ?? []) as any[], n);
   // whose writer has closed the account: nobody would answer for it any more, so it is not put back (decide_removed, 0112)
   const ids = [...new Set(got.list.map((r) => r.author_id as string | null).filter((x): x is string => Boolean(x)))];
-  const closed = new Set(ids.length ? (extra(await sb.rpc('closed_people', { ids })) as string[] | null) ?? [] : []);
-  for (const r of got.list) r.closed = closed.has(r.author_id);
+  const kinds = (Object.keys(OVER) as Thing[]).map((k) => ({ k, over: [...new Set(got.list.filter((r) => r.what === k).map(overId).filter((x): x is string => Boolean(x)))] })).filter((x) => x.over.length);
+  const [shut, ...stand] = await Promise.all([ids.length ? sb.rpc('closed_people', { ids }).then((r) => extra(r) as string[] | null) : null,
+    ...kinds.map(({ k, over }) => sb.from(OVER[k]![0]).select('id').in('id', over).then((r) => extra(r) as { id: string }[] | null))]);
+  const closed = new Set(shut ?? []), there = new Map(kinds.map(({ k }, i) => [k, stand[i] && new Set(stand[i]!.map((x) => x.id))]));
+  for (const r of got.list) { const of = there.get(r.what), over = overId(r); r.closed = closed.has(r.author_id); r.under = Boolean(of && over && !of.has(over)); } // (not read: nothing is said)
   return { ...got, n };
 }
 
@@ -72,6 +79,8 @@ type Say = { tr: T; lang: Lang };
 /** (closed photos: it was a post for friends; without photos nothing says who read it) */
 const Head = ({ r, tr, lang }: { r: any } & Say) => <span><b>{tr(isThing(r.what) ? thingSay(r.what, (r.photos ?? []).some((u: string) => u.startsWith(CLOSED)) || undefined).name : 'A post or a comment')}</b> · {shownName(r.author?.full_name, tr, '—')} <span className="mu xs">· {dateLabel(r.created_at, lang)}</span></span>;
 
+/** Before the press: putting it back shows it to nobody as long as what it stood under is removed. */
+const UnderSay = ({ tr }: { tr: T }) => <span className="mu sm">{tr('What this stood under is removed too. Put back, it is seen only when that is back as well.')}</span>;
 /** "Reports from people" on /admin: chats and records, each with what can be decided about it. */
 export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
   return (<>
@@ -110,6 +119,7 @@ export function Again({ list, tr, lang }: { list: any[] } & Say) {
       <span className="note sm"><b>{tr('The writer says:')}</b> <span className="rep-text">{r.objection}</span></span>
       {!r.closed && <ActionForm action={putBack} draft={`adm_back_${r.id}`} className="list" keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value="none" />
         <label className="f">{tr('Your answer to the writer (optional)')}<textarea className="inp" name="words" maxLength={500} style={{ minHeight: 56 }} /></label>
+        {r.under && <UnderSay tr={tr} />}
         <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Put it back on the site')}</button></ActionForm>}
       <ActionForm action={staysRemoved} draft={`adm_stays_${r.id}`} className="list" keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value="none" />
         <label className="f">{tr('Why it stays removed (the writer will see it)')}<textarea className="inp" name="words" maxLength={500} required style={{ minHeight: 56 }} /></label>
@@ -124,7 +134,7 @@ export function Removed({ list, tr, lang }: { list: any[] } & Say) {
       <Head r={r} tr={tr} lang={lang} />
       {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
       <span className="sm"><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <> <span className="rep-text">“{r.words}”</span></>}</span>
-      {r.decision === 'back' ? <span className="badge ok">{tr('Back on the site')}</span> : r.closed ? <span className="mu sm">{tr('The writer’s account is closed, so it cannot be put back: nobody would answer for it.')}</span>
-        : <ActionForm action={putBack} keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value={r.decision ?? 'none'} /><button className="btn ghost sm">{tr('Put it back on the site')}</button></ActionForm>}
+      {r.decision === 'back' ? r.under ? <span className="mu sm">{tr('Allowed again, but nobody sees it now: what it stood under is removed.')}</span> : <span className="badge ok">{tr('Back on the site')}</span> : r.closed ? <span className="mu sm">{tr('The writer’s account is closed, so it cannot be put back: nobody would answer for it.')}</span>
+        : <ActionForm action={putBack} keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value={r.decision ?? 'none'} />{r.under && <UnderSay tr={tr} />}<button className="btn ghost sm">{tr('Put it back on the site')}</button></ActionForm>}
     </article>))}</>);
 }

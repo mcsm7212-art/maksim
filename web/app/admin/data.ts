@@ -57,19 +57,19 @@ export const adminWaiting = cache(async (): Promise<Record<Queue, number>> => {
 /** All of it as one number. */
 export const adminWaitingCount = async (): Promise<number> => Object.values(await adminWaiting()).reduce((a, b) => a + b, 0);
 
-/** What stopping a page does to its visits (database: stop_visits, 0103): how many are closed, how many of a technician go back to the
- *  office of the company, and how many are under way and go on; and the pro's quotes nobody has answered yet, which close too. By the id of the
- *  pro or the company. */
+/** What stopping a page does to its visits (database: stop_visits, 0109): how many are closed, how many of a technician go back to the
+ *  office of the company, and how many are under way and go on; and the pro's quotes nobody has answered yet, which close too, but not the one
+ *  of a job under way. By the id of the pro or the company. */
 export type Visits = { closes: number; back: number; on: number; quotes: number };
 export async function openVisits(pros: string[], cos: string[] = []): Promise<Map<string, Visits>> {
   const m = new Map<string, Visits>([...pros, ...cos].map((id) => [id, { closes: 0, back: 0, on: 0, quotes: 0 }])); if (!m.size) return m;
   const or = [pros.length ? `pro_id.in.(${pros.join(',')})` : '', cos.length ? `company_id.in.(${cos.join(',')})` : ''].filter(Boolean).join(',');
   const sb = await supabaseServer();
-  const [jobs, sent] = await Promise.all([sb.from('bookings').select('pro_id, company_id, status, last_day').not('status', 'in', '(done,cancelled)').or(or).limit(1000),
-    // (a quote for a visit goes with that visit, and one that has run out is no news: stop_visits, 0109)
-    pros.length ? sb.from('quotes').select('pro_id, valid_until').in('pro_id', pros).eq('status', 'sent').is('booking_id', null).limit(1000) : null]);
-  const rows = (read(jobs) ?? []) as any[];
-  for (const q of (sent ? read(sent) ?? [] : []) as any[]) { const v = m.get(q.pro_id); if (v && (!q.valid_until || q.valid_until >= pacificToday())) v.quotes += 1; }
+  const [jobs, sent] = await Promise.all([sb.from('bookings').select('id, pro_id, company_id, status, last_day').not('status', 'in', '(done,cancelled)').or(or).limit(1000),
+    // (one that has run out is no news: stop_visits, 0109)
+    pros.length ? sb.from('quotes').select('pro_id, booking_id, valid_until').in('pro_id', pros).eq('status', 'sent').limit(1000) : null]);
+  const rows = (read(jobs) ?? []) as any[]; const going = new Set(rows.filter((b) => b.status === 'in_progress').map((b) => `${b.id} ${b.pro_id}`));
+  for (const q of (sent ? read(sent) ?? [] : []) as any[]) { const v = m.get(q.pro_id); if (v && (!q.valid_until || q.valid_until >= pacificToday()) && !going.has(`${q.booking_id} ${q.pro_id}`)) v.quotes += 1; }
   const today = dayStart();
   for (const b of rows) for (const id of [b.pro_id, b.company_id]) {
     const v = id && m.get(id); if (!v) continue;
@@ -172,7 +172,7 @@ const DID = {
   hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: DECIDED,
   counted: 'The review counts in full now.', reduced: 'The review stays, and counts less in the rating.', 'hidden-own': 'The review is hidden. The one who wrote it got a note.',
   removed: 'It is removed. The writer got a note with your reason and may ask once to look again.', 'removed-gone': 'It is removed. The writer’s account is closed, so nobody gets a note.', stays: 'It stays on the site. The reports are closed, and the people who sent them got a note.', gone: 'The reports are closed, and the people who sent them got a note.',
-  back: 'It is back on the site. The writer got a note.', 'stays-removed': 'It stays removed. The writer got a note with your answer.', 'stays-removed-gone': 'It stays removed. The writer’s account is closed, so nobody gets a note.',
+  back: 'It is back on the site. The writer got a note.', 'back-under': 'It may stand on the site again, but what it stood under is removed, so nobody sees it now. The writer got a note that says so.', 'stays-removed': 'It stays removed. The writer got a note with your answer.', 'stays-removed-gone': 'It stays removed. The writer’s account is closed, so nobody gets a note.',
   chat: 'The report is closed, and your answer is sent.', answered: 'Your answer is sent.',
 } as const;
 export type Did = keyof typeof DID;
@@ -185,11 +185,12 @@ export async function didSay(sp: Record<string, string | undefined>, tr: T): Pro
     else { const p = read<any>(await sb.from('pros').select('display_name, company:companies(name, status)').eq('id', sp.who!).maybeSingle()); name = p?.display_name ?? ''; company = (p?.company?.status === 'verified' && p.company.name) || ''; }
     if (!name || (words.includes('{company}') && !company)) return null;
   }
-  const num = (x?: string) => (/^\d{1,4}$/.test(x ?? '') ? Number(x) : 0); const n = num(sp.n), back = num(sp.b), quotes = num(sp.q), need = num(sp.c), on = num(sp.on);
+  const num = (x?: string) => (/^\d{1,4}$/.test(x ?? '') ? Number(x) : 0); const n = num(sp.n), back = num(sp.b), quotes = num(sp.q), need = num(sp.c), on = num(sp.on), helpers = num(sp.h);
   return { at, alarm: ['before', 'changed', 'renamed', 'links-changed', 'face-changed', 'card-changed', 'asked'].includes(did), text: [tr(words, { name, company }),
     n > 0 ? tr('Open visits closed: {n}. The clients got a note.', { n }) : '',
     back > 0 && company ? tr('Open visits given back to the office of {company}: {n}. The clients got a note.', { company, n: back }) : '',
     quotes > 0 ? tr('Open quotes closed: {n}. The clients got a note.', { n: quotes }) : '',
     need > 0 ? tr('Open visits that need this license: {n}. They cannot start now, and the clients got a note.', { n: need }) : '',
+    helpers > 0 ? tr('Invites to colleagues closed: {n}. The helpers got a note.', { n: helpers }) : '',
     on > 0 ? tr('Under way right now: {n}. These visits go on.', { n: on }) : ''].filter(Boolean).join(' ') };
 }

@@ -1,6 +1,7 @@
 // A sign-in code that is on its way. The person goes to the mail program for it, and the phone may load the page again meanwhile:
 // the field for the code must still be there. Kept in this tab only, for as long as a code works; the code itself never is.
 import { CODE_LIFE, CODE_WAIT } from './code-msg';
+import { afterOut } from './drafts';
 
 /** `place`: the form that asked for it ("login", or the address of a request form), `n`: how many went to this email. */
 export type SentCode = { place: string; email: string; at: number; n: number; name?: string };
@@ -10,6 +11,7 @@ export const keepSent = (x: SentCode) => { try { sessionStorage.setItem(KEY, JSO
 /** After the sign-in, or when the person wants another email. */
 export const dropSent = () => { try { sessionStorage.removeItem(KEY); } catch { /* storage off */ } };
 export function keptSent(place: string): SentCode | null {
+  afterOut(); // (a code of somebody who has signed out in another tab since is not this person's)
   try {
     const x = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as SentCode | null;
     return x && x.place === place && typeof x.email === 'string' && x.email.includes('@') && Date.now() - x.at < CODE_LIFE * 60_000 ? x : null;

@@ -1,10 +1,13 @@
+import { fingerprint } from './fingerprint';
 import { signedInUid } from './today-offline';
 
 /** Unsent texts kept in this browser: chat messages, quotes and profile forms (keys nf_msg_*, nf_quote_*, nf_draft_*), and
  * the list of a chat's quote sends of the last 2 minutes (nf_qsent_*: keys and fingerprints, no text). */
 export const DRAFT_KEY = /^nf_(draft|msg|quote|qsent)_/;
-/** The booking form's unsent request in this tab (sessionStorage nf_book_<pro|company>…: job, notes, address, phone, name, photos). */
-export const BOOK_KEY = /^nf_book_/;
+/** Everything this tab keeps of what somebody typed here (sessionStorage): requests that are not sent yet, with job, notes, address, phone, name and
+ *  photos (nf_book_<pro|company>…, nf_book_ask and the like), the guest's name and email, a guest's comment (components/CommentForm), the email a
+ *  sign-in code went to (lib/code-kept), the picture of a search by photo. */
+const TAB_KEY = /^nf_(book_|say_|code$|photo$)/;
 /** The draft of one booking form (`who`: the slug of the pro or of the company; a pro and a company may have the same one), and beside it its
  *  photos (components/PhotoPicker). `from`: the order it follows ("Pick another time", "Book again"): the words, answers and photos of that
  *  one never come into the request after another. */
@@ -12,6 +15,13 @@ export const bookKey = (who: { pro?: string; company?: string }, estimate: boole
 export const picsKey = (draft: string) => `${draft}_pics`;
 /** Where the photos stay that were picked in a form which keeps its words under this name (components/KeepForm): in this tab, until it is sent. */
 export const formPics = (id: string) => picsKey(`nf_book_form_${id}`);
+/** What a booking request and an estimate request to the same pro have in common, the job, the words, the quick answers and the photos, as a short
+ *  print. It stands in the draft of the booking (`_went`) once they went along into the estimate: the same ones do not go a second time, and what
+ *  the client changes after that is new (components/CarryDraft, app/book/BookForm). '' when there is nothing of the kind. */
+export function carryPrint(d: Record<string, string> | null, p: { urls?: string[]; pics?: string[] } | null): string {
+  const words = [d?.svc, d?.qa, d?.notes].map((x) => (typeof x === 'string' ? x.trim() : '')), shots = [...(p?.urls ?? []), ...(p?.pics ?? []).map((x) => String(x.length))];
+  return words.some(Boolean) || shots.length ? fingerprint(JSON.stringify([words, shots])) : '';
+}
 /** Marks in this tab that "Sign out" was pressed here, until the next page (components/SignOut, components/DraftOwner). */
 export const LEFT = 'nf_left';
 /** Whose account this browser is in: '' for a guest, and still the account after a sign-in that only ran out (components/DraftOwner,
@@ -21,6 +31,7 @@ export const draftOwner = (): string => { try { return localStorage.getItem('nf_
  *  belongs to whoever signs in next). Somebody else is here now, signed in in another tab maybe: the draft and its photos are
  *  forgotten, and the answer is true. */
 export function dropForeign(key: string): boolean {
+  afterOut();
   try {
     const d = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { _uid?: string } | null; if (!d?._uid || d._uid === draftOwner()) return false;
     sessionStorage.removeItem(key); sessionStorage.removeItem(picsKey(key)); return true;
@@ -98,5 +109,14 @@ export const newKey = (): string => {
  *  them: the form of a bill in another tab keeps what it says (app/invoice/new/kept.ts stay), but not for an account that has left. */
 export function forgetDrafts() {
   try { for (const k of Object.keys(localStorage)) if (DRAFT_KEY.test(k)) localStorage.removeItem(k); } catch { /* storage off */ }
-  try { for (const k of Object.keys(sessionStorage)) if (BOOK_KEY.test(k)) sessionStorage.removeItem(k); } catch { /* storage off */ }
+  forgetTab();
+  try { const x = newKey(); localStorage.setItem(OUT, x); sessionStorage.setItem(OUT, x); } catch { /* storage off */ } // (for the other tabs: afterOut)
+}
+/** The last time this browser forgot (a new value each time), and in a tab the one it knows of. */
+const OUT = 'nf_out';
+const forgetTab = () => { try { for (const k of Object.keys(sessionStorage)) if (TAB_KEY.test(k)) sessionStorage.removeItem(k); } catch { /* storage off */ } };
+/** Somebody signed out in another tab of this browser, or another account came in there, since this tab looked last. What it keeps goes too, before
+ *  anything reads it: the words, the name and the email of a guest carry no account, so nothing else tells them from the next person's. */
+export function afterOut() {
+  try { const x = localStorage.getItem(OUT); if (!x || sessionStorage.getItem(OUT) === x) return; forgetTab(); sessionStorage.setItem(OUT, x); } catch { /* storage off */ }
 }

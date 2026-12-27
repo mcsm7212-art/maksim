@@ -169,19 +169,106 @@ begin
 end;
 $$;
 
--- Who leaves, whatever their part in the team, keeps no notes they cannot open any more. (last text: 0080, only owners and managers)
-create or replace function public.member_left_tidy_notes() returns trigger
+-- The notes a person cannot open any more leave the bell, and the emails that were to carry them.
+create or replace function public.tidy_notes(who uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare cut bigint[];
 begin
-  -- one at a time with the person marking their notes read (mark_notes_read, the same lock on the person)
-  perform pg_advisory_xact_lock(hashtextextended('nf_notes:' || old.profile_id::text, 0));
-  with gone as (delete from public.notifications n where n.user_id = old.profile_id and not public.note_reader_ok(n) returning n.email_req)
+  -- one at a time with the person marking their notes read (mark_notes_read, the same lock on the person). A visit is always held before this lock,
+  -- never after it (company_remove_member below).
+  perform pg_advisory_xact_lock(hashtextextended('nf_notes:' || who::text, 0));
+  with gone as (delete from public.notifications n where n.user_id = who and not public.note_reader_ok(n) returning n.email_req)
   select coalesce(array_agg(distinct email_req) filter (where email_req is not null), '{}') into cut from gone;
   -- the emails that carried them are not sent again without them (email_cut, 0080); a statement of its own, so it sees an email sent again by
   -- the upkeep that this step waited for
-  update public.notifications set email_cut = true, email_redo = false where user_id = old.profile_id and email_req = any(cut);
+  update public.notifications set email_cut = true, email_redo = false where user_id = who and email_req = any(cut);
+end;
+$$;
+revoke all on function public.tidy_notes(uuid) from public, anon, authenticated;
+-- Who leaves, whatever their part in the team, keeps no notes they cannot open any more. (last text: 0080, only owners and managers)
+create or replace function public.member_left_tidy_notes() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.tidy_notes(old.profile_id);
   return old;
+end;
+$$;
+-- And the notes about the one visit they kept, because they were on the way or at work when they left: its page closes when it is done or given back.
+-- The same for a technician whose visit the office gave to somebody else.
+create or replace function public.job_left_tidy_notes() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.pro_id is distinct from new.pro_id or not public.open_to_tech(new.company_id, new.status, old.pro_id) then perform public.tidy_notes(old.pro_id); end if;
+  return null;
+end;
+$$;
+revoke all on function public.job_left_tidy_notes() from public, anon, authenticated;
+drop trigger if exists bookings_tech_notes on public.bookings;
+create trigger bookings_tech_notes after update of pro_id, status on public.bookings for each row
+  when (old.pro_id is not null and old.company_id is not null and (old.pro_id is distinct from new.pro_id or old.status is distinct from new.status))
+  execute function public.job_left_tidy_notes();
+
+-- (last text: 0107) Their open visits are held before their place in the team goes: with it the notes are tidied, and whoever holds a visit may be
+-- about to tidy the same notes.
+
+create or replace function public.company_remove_member(cid uuid, member uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare my_role text; their_role text; cname text; who text; r record; back int := 0;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  -- The technician's row first, before their membership row (as accept_invite takes it before it calls this): an owner
+  -- removing them at the moment they accept another team's link waits for the move, or the move for the removal. In
+  -- the other order each held the row the other one needed and PostgreSQL cancelled one of the two.
+  perform 1 from public.pros where id = member for no key update;
+  -- Their team row is held from here on, so the role checked below is the role removed: an owner making a waiting
+  -- technician a manager (answer_manager) at this moment waits for the removal, or the removal reads the new role.
+  select role into their_role from public.company_members where company_id = cid and profile_id = member for update;
+  if their_role is null then return; end if;
+  if their_role = 'owner' then raise exception 'The owner cannot leave or be removed.'; end if;
+  if member <> auth.uid() then
+    select role into my_role from public.company_members where company_id = cid and profile_id = auth.uid();
+    if my_role is null or my_role = 'technician' or (my_role = 'manager' and their_role <> 'technician') then
+      raise exception 'not allowed';
+    end if;
+  end if;
+  select name into cname from public.companies where id = cid;
+  select coalesce(p.display_name, nullif(pr.full_name, ''), 'A team member') into who
+    from public.profiles pr left join public.pros p on p.id = pr.id where pr.id = member;
+
+  -- Their open visits and the proposals of them are locked after their row (office_assign and answer_swap take the
+  -- technician's row before the visit too, so one waits for the other), all in one go and in a fixed order: two people
+  -- leaving at once never each hold a visit the other needs. A job the client cancels at this moment stays cancelled.
+  perform 1 from public.bookings where company_id = cid
+     and ((pro_id = member and status in ('assigning', 'needs_time', 'requested', 'confirmed')) or swap_proposed_pro = member)
+   order by id for update;
+  delete from public.company_members where company_id = cid and profile_id = member;
+  update public.pros set company_id = null where id = member and company_id = cid;
+  for r in select id, client_id, status, starts_at from public.bookings
+           where company_id = cid and pro_id = member and status in ('assigning', 'needs_time', 'requested', 'confirmed') for update loop
+    if r.status = 'requested' and r.starts_at is not null and r.starts_at <= now() + interval '1 hour' then
+      update public.bookings set status = 'cancelled', swap_proposed_pro = null where id = r.id;
+      insert into public.booking_events (booking_id, actor_id, type, payload) values (r.id, null, 'expired', jsonb_build_object('starts_at', r.starts_at));
+      perform public.notify(r.client_id, format('%s did not confirm the visit for %s in time, so the request was closed. You can pick another time or another pro.',
+        coalesce(public.public_name(member), 'The pro'), public.pacific_stamp(r.starts_at)), '/orders/' || r.id);
+      continue;
+    end if;
+    update public.bookings set pro_id = null, status = 'assigning', chosen_by = 'office', swap_proposed_pro = null where id = r.id;
+    insert into public.booking_events (booking_id, actor_id, type, payload)
+      values (r.id, auth.uid(), 'tech_left', jsonb_build_object('from', member));
+    back := back + 1;
+    perform public.notify(r.client_id, format('Your technician is no longer with %s. The office will assign another one and confirm the time with you. You can also cancel the visit.', cname), '/orders/' || r.id);
+  end loop;
+  update public.bookings set swap_proposed_pro = null where company_id = cid and swap_proposed_pro = member;
+
+  if member = auth.uid() then
+    perform public.notify(m.profile_id, format(case when back > 0 then '%s left the %s team. Their open visits are back in Open jobs to reassign.' else '%s left the %s team.' end, who, cname),
+        case when back > 0 then '/business#jobs' else '/business/team' end)
+      from public.company_members m where m.company_id = cid and m.role in ('owner', 'manager');
+  else
+    perform public.notify(member, format(case when exists (select 1 from public.pros where id = member)
+        then 'You are no longer on the %s team. Company jobs and office chats are closed to you. Your profile, reviews and job count stay yours.'
+        else 'You are no longer on the %s team. Company jobs and office chats are closed to you.' end, cname), '/account');
+  end if;
 end;
 $$;
 
@@ -596,10 +683,26 @@ create trigger b_own_files before insert or update of photos on public.client_pr
 
 -- The parts installed on a visit (0017, 0087): the rule let everybody read them, also without signing in, with the visit, the number of the
 -- part and its photo, for every pro who is checked. They belong to the job: the pro who did it, the client, the office of the company and
--- the administrator read them (whoever may read the visit itself).
+-- the administrator read them (whoever may read the visit itself: a technician who has left the company since does not, and takes none of it away).
 drop policy if exists job_parts_read on public.job_parts;
 create policy job_parts_read on public.job_parts for select to authenticated using (
-  pro_id = auth.uid() or public.is_admin() or exists (select 1 from public.bookings b where b.id = job_parts.booking_id));
+  public.is_admin() or exists (select 1 from public.bookings b where b.id = job_parts.booking_id));
+drop policy if exists job_parts_delete on public.job_parts;
+create policy job_parts_delete on public.job_parts for delete to authenticated using (
+  public.is_admin() or (pro_id = auth.uid() and exists (select 1 from public.bookings b where b.id = job_parts.booking_id)));
+-- The same for the photos "before" and "after" of a job: they show the home of a client of the company. (The ones the client agreed to show, and that
+-- stand on the page of who did the work, stay readable for everybody.)
+drop policy if exists pro_photos_read on public.pro_photos;
+create policy pro_photos_read on public.pro_photos for select using (
+  (pro_id = auth.uid() and (booking_id is null or kind = 'portfolio')) or public.is_admin()
+  or ((kind = 'portfolio' or public) and exists (select 1 from public.pros p where p.id = pro_photos.pro_id and p.status in ('verified', 'pending')))
+  or (booking_id is not null and exists (select 1 from public.bookings b where b.id = pro_photos.booking_id)));
+drop policy if exists pro_photos_delete on public.pro_photos;
+create policy pro_photos_delete on public.pro_photos for delete using (
+  public.is_admin() or (pro_id = auth.uid() and (booking_id is null or kind = 'portfolio' or exists (select 1 from public.bookings b where b.id = pro_photos.booking_id))));
+drop policy if exists pro_photos_update on public.pro_photos;
+create policy pro_photos_update on public.pro_photos for update using (
+  pro_id = auth.uid() and (booking_id is null or kind = 'portfolio' or exists (select 1 from public.bookings b where b.id = pro_photos.booking_id))) with check (pro_id = auth.uid());
 
 -- (last text: 0017) Who installed this part before: the pro and how often, for whoever looks for the part. Not the photo of it any more: it was
 -- taken in the home of a client, and nobody asked them. (The column stays, empty.)
@@ -1019,7 +1122,9 @@ $$;
 -- (office_requests_settle ends it when the technician sets off again).
 -- Somebody who has left the team keeps the visit they are on the way to, and only that one. When they turn back it is not theirs any more: it goes
 -- to the office and waits for another technician, as their other visits did on the day they left (company_remove_member). It would have stayed with
--- somebody who cannot open it, and the office could have pressed "Keep the technician".
+-- somebody who cannot open it, and the office could have pressed "Keep the technician". Their words to the office are written after that: a visit that
+-- changes its technician closes the asks that stood on it, and the office never read why the visit came back.
+-- (`told` in the event: a visit whose day had passed is not told to its client, and the office does not read that it was.)
 drop function if exists public.cant_make_it(uuid, text);
 drop function if exists public.cant_make_it(uuid, text, timestamptz);
 
@@ -1039,7 +1144,6 @@ begin
   if exists (select 1 from public.office_requests r where r.booking_id = b_id and r.kind = 'cant_make' and r.closed_at is null) then
     perform public.office_words(b_id, 'cant_make', words); return;
   end if;
-  insert into public.office_requests (booking_id, company_id, kind, author_id, note) values (b_id, b.company_id, 'cant_make', auth.uid(), words);
   who := coalesce(public.public_name(auth.uid()), 'The technician');
   -- the day of the visit has passed: the technician says that it did not take place (0102)
   missed := b.status in ('confirmed', 'on_the_way') and public.visit_day_passed(public.visit_last_day(b.starts_at, b.hours));
@@ -1050,7 +1154,7 @@ begin
       else format('%s can''t make it to the visit for %s. Give it to another technician or cancel it.', who, public.pacific_stamp(b.starts_at)) end, '/business#jobs')
     from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager') and m.profile_id is distinct from auth.uid();
   if b.status = 'on_the_way' then
-    insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'turned_back', jsonb_build_object('from', b.pro_id));
+    insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'turned_back', jsonb_build_object('from', b.pro_id, 'told', not missed));
     if missed or public.open_to_tech(b.company_id, 'confirmed') then
       update public.bookings set status = 'confirmed', eta_at = null, on_way_at = null where id = b_id;
     else
@@ -1062,6 +1166,7 @@ begin
         (select c.name from public.companies c where c.id = b.company_id)), '/orders/' || b_id);
     end if;
   end if;
+  insert into public.office_requests (booking_id, company_id, kind, author_id, note) values (b_id, b.company_id, 'cant_make', auth.uid(), words);
 end;
 $$;
 
@@ -1282,13 +1387,40 @@ begin
 end;
 $$;
 
+-- (last text: 0078) A helper comes with the pro, and the license has ended or a new number is still being checked: without a confirmed contractor license
+-- nobody may work for them, however small the job is. The pro calls the helper off, or waits for the check. (The visits of a company are staffed by its
+-- office, no helper is invited to them.)
+
+create or replace function public.booking_job_license() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.pro_id is not null
+     and (new.pro_id is distinct from old.pro_id or new.price_estimate is distinct from old.price_estimate
+          or new.service_id is distinct from old.service_id or new.quote_id is distinct from old.quote_id
+          or (new.status in ('requested', 'confirmed', 'on_the_way', 'in_progress')
+              and (new.status is distinct from old.status or new.starts_at is distinct from old.starts_at)))
+     and not public.job_licensed(new.pro_id, new)
+     and public.booking_job_needs_license(new.pro_id, new) then
+    raise exception 'license needed: this pro has no valid CSLB license for this job now';
+  end if;
+  if new.status in ('on_the_way', 'in_progress') and new.status is distinct from old.status and new.pro_id is not null and new.company_id is null
+     and public.job_license_no(new.pro_id, new) is null
+     and exists (select 1 from public.job_invites i where i.booking_id = new.id and i.from_id = new.pro_id and i.status = 'yes') then
+    raise exception 'license needed: a helper comes with you, and nobody may work for you without a confirmed license';
+  end if;
+  return new;
+end;
+$$;
+
 create or replace function public.stop_visits(p uuid, c uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings; nm text; co text; n int := 0; under int := 0; back int := 0; quotes_n int := 0; url text; q record;
+declare b public.bookings; nm text; co text; n int := 0; under int := 0; back int := 0; quotes_n int; url text; q record;
 begin
   nm := case when p is not null then (select display_name from public.pros where id = p) else (select name from public.companies where id = c) end;
   perform 1 from public.bookings x where (x.pro_id = p or x.company_id = c or x.swap_proposed_pro = p) and x.status not in ('done', 'cancelled') order by x.id for update;
   update public.bookings set swap_proposed_pro = null where swap_proposed_pro = p and status not in ('done', 'cancelled');
+  select count(*)::int into quotes_n from public.quotes x where x.pro_id = p and x.status = 'sent' and (x.valid_until is null or x.valid_until >= (now() at time zone 'America/Los_Angeles')::date)
+     and not exists (select 1 from public.bookings k where k.id = x.booking_id and k.pro_id = p and k.status = 'in_progress');
   for b in select * from public.bookings x where (x.pro_id = p or x.company_id = c) and x.status not in ('done', 'cancelled') order by x.id loop
     if b.status = 'in_progress' then under := under + 1; continue; end if;
     if public.visit_day_passed(public.visit_last_day(b.starts_at, b.hours)) then continue; end if;
@@ -1317,9 +1449,8 @@ begin
   -- day has passed is no news for anybody, and is not counted.
   for q in with shut as (update public.quotes x set status = 'closed', decided_at = now() where x.pro_id = p and x.status = 'sent'
       and not exists (select 1 from public.bookings k where k.id = x.booking_id and k.pro_id = p and k.status = 'in_progress') returning x.conversation_id, x.client_id, x.booking_id, x.valid_until)
-    select s.conversation_id, s.client_id, count(*)::int as many, bool_or(s.booking_id is null or exists (select 1 from public.bookings k where k.id = s.booking_id and k.pro_id = p and k.status <> 'cancelled')) as say
+    select s.conversation_id, s.client_id, bool_or(s.booking_id is null or exists (select 1 from public.bookings k where k.id = s.booking_id and k.pro_id = p and k.status <> 'cancelled')) as say
       from shut s where s.valid_until is null or s.valid_until >= (now() at time zone 'America/Los_Angeles')::date group by 1, 2 loop
-    quotes_n := quotes_n + q.many;
     if q.say then perform public.notify(q.client_id, format('%s cannot take your job: NovaFides stopped their page. Their quote is closed. You can pick another pro.', nm), '/messages/' || q.conversation_id); end if;
   end loop;
   return jsonb_build_object('closed', n, 'back', back, 'quotes', quotes_n, 'under_way', under);

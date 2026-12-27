@@ -113,8 +113,12 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const orphanAsks = reqs.filter((r) => !jobOf.has(r.booking_id));
   // A technician who had set off and could not make it: the client was told so at once and waits for word from the office (0109).
   const cant = reqs.filter((r) => r.kind === 'cant_make').map((r) => r.booking_id);
-  const turned = cant.length ? ((extra(await sb.from('booking_events').select('booking_id, created_at').eq('type', 'turned_back').in('booking_id', cant)) ?? []) as { booking_id: string; created_at: string }[]) : [];
-  const cantWords = (r: { booking_id: string; created_at: string }, name: string) => (turned.some((e) => e.booking_id === r.booking_id && Date.parse(e.created_at) >= Date.parse(r.created_at))
+  const turned = cant.length ? ((extra(await sb.from('booking_events').select('booking_id, created_at, payload').eq('type', 'turned_back').in('booking_id', cant)) ?? []) as { booking_id: string; created_at: string; payload: { told?: boolean } | null }[]) : [];
+  // Who asked: a technician of now, or one who has left the team since and whose words still wait here with the visit (0109).
+  const away1 = [...new Set(reqs.map((r) => r.author_id).filter((x): x is string => Boolean(x) && !nameOf.has(x!)))];
+  const gone = new Map((away1.length ? ((extra(await sb.from('pros').select('id, display_name').in('id', away1)) ?? []) as { id: string; display_name: string }[]) : []).map((p) => [p.id, p.display_name]));
+  const whoSaid = (r: { author_id: string | null }) => nameOf.get(r.author_id ?? '') ?? gone.get(r.author_id ?? '') ?? tr('A technician');
+  const cantWords = (r: { booking_id: string; created_at: string }, name: string) => (turned.some((e) => e.booking_id === r.booking_id && e.payload?.told !== false && Date.parse(e.created_at) >= Date.parse(r.created_at))
     ? `${tr('The client knows that {name} turned back, and waits for word from your office.', { name })} ${tr('To cancel the visit, open it.')}` : tr('The client does not see this note. To cancel the visit, open it.'));
   // the page is closed to clients, or it is open and nobody of the team can be booked: clients see it, so the owner must too
   const nobody = co.status === 'verified' && !(await officeBookable(sb, co.id)) ? whyNobody(plan) : null;
@@ -190,14 +194,14 @@ export default async function Business({ searchParams }: { searchParams: Promise
         <div className="list">
           {orphanAsks.map((r) => (
             <div key={r.id} className="card formcard office-ask">
-              <span><b>{r.kind === 'cant_make' ? tr('{name} can’t make it to a visit', { name: nameOf.get(r.author_id ?? '') ?? tr('A technician') }) : tr('{name} asks for another technician', { name: tr('The client') })}</b>
+              <span><b>{r.kind === 'cant_make' ? tr('{name} can’t make it to a visit', { name: whoSaid(r) }) : tr('{name} asks for another technician', { name: tr('The client') })}</b>
                 <span className="mu xs"> · {inlineSlot(r.created_at, tr, lang)}</span></span>
               {r.note && <span className="sm">“{r.note}”</span>}
               <span className="chips">
                 <Link className="btn ghost sm" href={`/orders/${r.booking_id}`}>{tr('Open the visit')}</Link>
-                {keep(r)}
+                {!r.author_id || nameOf.has(r.author_id) || r.kind === 'other_tech' ? keep(r) : null}
               </span>
-              <span className="mu xs">{r.kind === 'cant_make' ? cantWords(r, nameOf.get(r.author_id ?? '') ?? tr('A technician')) : tr('To cancel the visit, open it.')}</span>
+              <span className="mu xs">{r.kind === 'cant_make' ? cantWords(r, whoSaid(r)) : tr('To cancel the visit, open it.')}</span>
             </div>))}
         </div>
       </>}
@@ -240,16 +244,17 @@ export default async function Business({ searchParams }: { searchParams: Promise
             </div>
             {ended && <Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/orders/${b.id}#how`}>{tr('Say how it went')}</Link>}
             {ask.map((r) => <div key={r.id} className="note sm office-ask" style={{ margin: 0 }}>
-              <span>{r.kind === 'cant_make' ? `🙋 ${tr('The technician can’t make it')}` : `🔄 ${tr(under(b) ? 'The client asks for another technician' : 'The client asks for another technician: your pick applies at once')}`}{r.note ? `: “${r.note}”` : ''} <span className="mu xs">· {inlineSlot(r.created_at, tr, lang)}</span></span>
+              {/* (somebody who is not on this visit any more: they left the team, and the visit waits for another technician) */}
+              <span>{r.kind === 'cant_make' ? `🙋 ${r.author_id === b.pro_id ? tr('The technician can’t make it') : tr('{name} can’t make it to a visit', { name: whoSaid(r) })}` : `🔄 ${tr(under(b) ? 'The client asks for another technician' : 'The client asks for another technician: your pick applies at once')}`}{r.note ? `: “${r.note}”` : ''} <span className="mu xs">· {inlineSlot(r.created_at, tr, lang)}</span></span>
               <span className="chips" style={{ marginTop: 6 }}>
-                {keep(r, b.pro_id)}
+                {b.pro_id && (r.kind === 'other_tech' || r.author_id === b.pro_id) && keep(r, b.pro_id)}
                 <Link className="btn ghost sm" href={`/orders/${r.booking_id}`}>{tr('Open the visit')}</Link>
                 {under(b) && ways(b.pro_id, 'btn ghost sm')?.el}
               </span>
               {/* (a visit the technician set off for keeps its technician: the office calls or writes, or cancels it) */}
               <span className="mu xs" style={{ display: 'block' }}>{under(b) ? tr(way?.phone ? 'The technician is already on the way, so the visit cannot go to someone else now. Call them; to cancel the visit, open it.'
                 : way?.chat ? 'The technician is already on the way, so the visit cannot go to someone else now. Write to them; to cancel the visit, open it.' : 'The technician is already on the way, so the visit cannot go to someone else now. To cancel the visit, open it.')
-                : r.kind === 'cant_make' ? cantWords(r, b.pro?.display_name ?? tr('The technician')) : tr(keepers.has(b.pro_id) ? 'To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
+                : r.kind === 'cant_make' ? cantWords(r, whoSaid(r)) : tr(keepers.has(b.pro_id) ? 'To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
             </div>)}
             {b.proposed && !tm.closed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
             {tm.late && <p className="note sm">{tr(b.quote_id && b.pro ? 'Too late to confirm: less than an hour is left. The agreed price stays, and the client picks another time.' : 'Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}

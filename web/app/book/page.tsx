@@ -149,7 +149,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const onPhoto = (id: string) => photoJob?.id === id && photoJob.price != null;
   const ownOf = (id: string) => (id.startsWith('own:') ? ownJobs.find((c) => ownKey(c) === id) : undefined);
   const price = (id: string) => (!pro ? null : ownOf(id) ? atLeast(pro, ownOf(id)!.price, null) : onPhoto(id) ? atLeast(pro, photoJob!.price, null) : atLeast(pro, proPrice(pro, id), id));
-  const per = (id: string) => { const u = onPhoto(id) ? null : priceUnit(serviceById(id)); return u ? ` ${tr(u)}` : ''; };
+  const unit = (id: string) => (onPhoto(id) ? '' : priceUnit(serviceById(id)) ?? ''), per = (id: string) => (unit(id) ? ` ${tr(unit(id))}` : '');
   const priced = svcOptions.filter((s) => price(s.id) != null).map((s) => s.id);
   // Under the client's words: "it needs a contractor license, so {name} can't take it" (components/LicenseNote), by the
   // prices the pro set, also for the jobs left out of the list (it is their $1,200 that asks for a license). Not when the
@@ -238,7 +238,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           <Link className="btn sm wrapbtn" href={`/search?${new URLSearchParams(lookFor ? { svc: lookFor.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
           <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(lookFor ? { svc: lookFor.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...(follows ? { after: follows } : {}) })}`}>{tr(paused ? 'Ask for an estimate: they answer when they are back' : 'Ask for estimate')}</Link>
         </div>
-        <CarrySaid from={bookKey({ pro: pro!.slug }, false, follows)} />
+        <CarrySaid from={bookKey({ pro: pro!.slug }, false, follows)} to={bookKey({ pro: pro!.slug }, true)} />
       </div>}
       {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: first, job: svcName(asked, lang) })} <Link href={`/search?svc=${asked.id}`}>{tr('Find another pro for this job')} →</Link></div>}
       {ownAsked && !own && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('That job is not in the list of {name} any more. Choose another one below, or describe yours.', { name: first })}</div>}
@@ -258,11 +258,11 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {!noForm && estimate && <CarryDraft key={`carry ${here}`} from={bookKey({ pro: pro!.slug }, false, /^[0-9a-f-]{36}$/i.test(sp.after ?? '') ? sp.after : '')} to={bookKey({ pro: pro!.slug }, true, follows)} link={chosen ?? ''} jobs={options.map((o) => o.id)} />}
       {/* (`key`: another address is another form. The browser's Back from "an estimate instead" showed the time and the address of before in the summary, over empty fields.) */}
       {!noForm && <BookForm key={here} off={Boolean(demo)} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
-        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(follows ? { from: follows } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), ...(meNow ? { as: meNow.id } : {}), key: randomUUID() }}
+        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : pro ? { office: pro.company?.id ?? '' } : {}), ...(follows ? { from: follows } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), ...(meNow ? { as: meNow.id } : {}), key: randomUUID() }}
         summary={{ mode, to: name, office: pro?.company?.name, own: tr(ownPriceWords('client', Boolean(pro?.company))), svc: chosen, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
           costs: pro && !estimate ? { fee: pro.tripFee ?? null, least: pro.minJob ?? null } : undefined,
           urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, sum: pro.urgentFee, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
-          services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per }])),
+          services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per, unit: unit(o.id) }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])), ...(pro ? {} : { days: Object.fromEntries(askDays.map(([v]) => [v, prefLabel(v, new Date().toISOString(), tr)])) }) }}
         guest={guest} askName={askName} lastPhone={lastPhone} lastAddress={againAddr} lastWords={before.words} keepsPhone={Boolean(accPhone)} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>

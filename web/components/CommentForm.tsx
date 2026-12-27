@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { addComment } from '@/app/social/actions';
-import { keepInTab } from '@/lib/drafts';
+import { afterOut, keepInTab } from '@/lib/drafts';
 import ActionForm from './ActionForm';
 import { useT } from './I18n';
 import OpenText from './OpenText';
@@ -11,6 +11,7 @@ import OpenText from './OpenText';
 export default function CommentForm({ post, path, guest }: { post: string; path: string; guest?: boolean }) {
   const t = useT(); const key = `nf_say_${post}`; const line = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    afterOut();
     try {
       const was = sessionStorage.getItem(key); if (!guest) sessionStorage.removeItem(key);
       if (was && line.current && !line.current.value) { line.current.value = was; line.current.dispatchEvent(new Event('input', { bubbles: true })); }

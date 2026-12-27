@@ -25,7 +25,7 @@ import PageOf from '@/components/PageOf';
 import Phrase from '@/components/Phrase';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
-type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; /** the company of the technician: its office reads a visit too (an estimate request is a chat with the technician only) */ office?: string; /** "pro’s own price", as the orders name it */ own: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; /** a company is asked for a day: each choice in the words of the order page ("This week" is the next seven days) */ days?: Record<string, string>; trip: string;
+type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; /** the company of the technician: its office reads a visit too (an estimate request is a chat with the technician only) */ office?: string; /** "pro’s own price", as the orders name it */ own: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string; /** the same as a key ("per hour", '' for the whole job): lib/book-costs */ unit?: string }>; slots: Record<string, string>; /** a company is asked for a day: each choice in the words of the order page ("This week" is the next seven days) */ days?: Record<string, string>; trip: string;
   /** the extra for an urgent visit: only for a visit of today (`slots`: today's times), as the database counts it */ urgent?: { fee: string; sum: number; slots: string[] };
   /** the visit fee and the smallest job of the pro as numbers: they go along with the request (lib/book-costs) */ costs?: { fee: number | null; least: number | null } };
 const RISE: Record<Rise['k'], string> = { price: 'Price', fee: 'Visit fee', today: 'Urgent visit', least: 'Smallest job' };
@@ -130,12 +130,13 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // An empty job choice is kept too (a client who cleared the link's job on purpose does not get it back on reload),
   // and so are the emptied fields the page had filled in.
   // `_sent`: this very request went out under its key, and no answer came. `_uid`: whose page this is (lib/drafts).
-  const owner = useRef(''), late = useRef('');
+  // `_went`: these words went along into an estimate request (components/CarryDraft): kept as it was, so they do not go a second time.
+  const owner = useRef(''), late = useRef(''), went = useRef('');
   const typedNow = (f: HTMLFormElement): Record<string, string> => { const fd = new FormData(f); return Object.fromEntries(KEEP.map((k) => [k, held(f, fd, k) || (k === 't' ? late.current : '')])); };
   const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const there = (k: string) => Boolean(f.querySelector(`[name="${k}"]`));
     const kept = Object.fromEntries(Object.entries(typedNow(f)).filter(([k, x]) => x || (['svc', 'qa', ...PREFILL].includes(k) && there(k))));
     try { keepInTab(draftKey, JSON.stringify({ ...kept, _uid: owner.current,
-      _link: linkSvc(), _key: key.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
+      _link: linkSvc(), _key: key.current, ...(went.current ? { _went: went.current } : {}), ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
       ...(linkTime() !== undefined ? { _base_t: linkTime() } : {}) })); } catch { /* storage off */ } };
   useEffect(() => onCameIn((uid) => { owner.current = uid; saveDraft(); }), []); // eslint-disable-line react-hooks/exhaustive-deps -- a guest who confirmed a code here
   // The time: its day is opened first, then the time is ticked if the calendar still offers it. While the calendar is not asked
@@ -200,7 +201,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const f = ref.current; if (!f) return; let left = false;
     owner.current = writer(); dropForeign(draftKey); // (what another account wrote here is forgotten)
     let d: Record<string, string> = {}; try { d = JSON.parse(sessionStorage.getItem(draftKey) ?? '{}'); } catch { /* none */ }
-    if (!d || typeof d !== 'object') d = {};
+    if (!d || typeof d !== 'object') d = {}; went.current = typeof d._went === 'string' ? d._went : '';
     // The same request goes on under its key; the job of another link is another request.
     const here = (d._link ?? '') === linkSvc(), old = here ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
     if (d._key && d._sent) void findSent(f, d, here, () => left);
@@ -343,6 +344,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   };
   const verify = async (code: string) => {
     if (lock.current) return;
+    // What is missing is said before the code is used up, and the box "I agree" can be unticked while it is on its way. (The email stays as it was.)
+    const missing = check().filter((m) => !m.sel.includes('g_email')); mark(missing);
+    if (missing.length) { setMsg(null); setInfo(null); setTries((n) => n + 1); return; }
     lock.current = true; setBusy(true); setMsg(null); setInfo(null);
     const sb = supabaseBrowser();
     const { data, error } = await sb.auth.verifyOtp({ email: codeTo, token: code, type: 'email' });
@@ -363,11 +367,14 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const at = (readOnce ? v.t : summary.t) ?? '';
   const urgent = mode === 'book' && summary.urgent && (at ? summary.urgent.slots.includes(at) : summary.urgent.slots.length > 0) ? summary.urgent.fee : null;
   // What this page names as the cost right now: when the pro has raised it since, the site says so before anything is sent.
-  const costs: Costs | null = mode === 'book' && summary.costs ? { job: v.svc ?? summary.svc ?? '', t: at, price: svc?.price ?? null, ...summary.costs, today: at && urgent ? summary.urgent!.sum : null } : null;
+  const costs: Costs | null = mode === 'book' && summary.costs ? { job: v.svc ?? summary.svc ?? '', t: at, price: svc?.price ?? null, per: svc?.unit ?? '', ...summary.costs, today: at && urgent ? summary.urgent!.sum : null } : null;
   const money = (n: number | null, k: Rise['k']) => (n == null ? t(k === 'price' ? 'comes in the quote' : k === 'fee' ? 'not set' : 'none') : `${k === 'today' ? '+' : ''}$${n.toLocaleString('en-US')}`);
+  /** What a price is for ("per hour"), when the old and the new one are not both for the whole job. */
+  const forWhat = (n: number | null, i: 0 | 1, per: Rise['per']) => (n == null || !per ? '' : ` ${t(per[i] || 'for the whole job')}`);
+  const sameJob = asked.current === (v.svc ?? summary.svc ?? ''), dear = sameJob && state?.dearer, twice = sameJob && state?.twice, office = state?.office;
 
   // Back to this very link: under it the draft in this tab brings back everything the client chose and typed.
-  const signIn = <a className="nobr" href={`/login?next=${encodeURIComponent(`/book?${new URLSearchParams({ ...Object.fromEntries(Object.entries(hidden).filter(([k]) => k !== 'key')), ...(summary.svc ? { svc: summary.svc } : {}), ...(summary.t ? { t: summary.t } : {}) })}`)}`}
+  const signIn = <a className="nobr" href={`/login?next=${encodeURIComponent(`/book?${new URLSearchParams({ ...Object.fromEntries(Object.entries(hidden).filter(([k]) => k !== 'key' && k !== 'office')), ...(summary.svc ? { svc: summary.svc } : {}), ...(summary.t ? { t: summary.t } : {}) })}`)}`}
     onClick={(e) => { saveDraft(); e.currentTarget.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; }}>{t('Already have an account? Sign in')} →</a>;
 
   return (
@@ -432,11 +439,13 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       </div>}
       <FormError error={state?.error} className="err" />
       {state?.off && !pending && <div className="note" role="alert">{t('The request you sent from this page before was declined or cancelled. What you send now is a new request.')} <Link href={`/orders/${state.off}`}>{t('Open that request')} →</Link></div>}
-      {!pending && (state?.dearer || state?.twice) && asked.current === (v.svc ?? summary.svc ?? '') && <div className="note" role="alert">
-        {state.dearer && <><b>{t('Not sent yet: the price has changed since you opened this page.')}</b>
-          <ul style={{ margin: '4px 0', paddingLeft: 18 }}>{state.dearer.map((x) => <li key={x.k}>{t(RISE[x.k])}: {money(x.was, x.k)} → <b className="num">{money(x.now, x.k)}</b></li>)}</ul></>}
-        {state.twice && <><b>{t(state.dearer ? 'You already have an open request to {name} for this job.' : 'Not sent yet: you already have an open request to {name} for this job.', { name: summary.to })}</b> <Link href={`/orders/${state.twice}`}>{t('Open that request')} →</Link><br /></>}
-        {t(state.dearer ? 'If this suits you, press the button again.' : 'If you want one more visit, press the button again.')}</div>}
+      {!pending && (office !== undefined || dear || twice) && <div className="note" role="alert">
+        {office !== undefined && <><b>{office ? t('Not sent yet: {name} works for {company} now, so its office will read this request too.', { name: summary.to, company: office })
+          : t('Not sent yet: {name} does not work for a company any more, so this request goes to {name} alone.', { name: summary.to })}</b><br /></>}
+        {dear && <><b>{t('Not sent yet: the price has changed since you opened this page.')}</b>
+          <ul style={{ margin: '4px 0', paddingLeft: 18 }}>{dear.map((x) => <li key={x.k}>{t(RISE[x.k])}: {money(x.was, x.k)}{forWhat(x.was, 0, x.per)} → <b className="num">{money(x.now, x.k)}{forWhat(x.now, 1, x.per)}</b></li>)}</ul></>}
+        {twice && <><b>{t(dear || office !== undefined ? 'You already have an open request to {name} for this job.' : 'Not sent yet: you already have an open request to {name} for this job.', { name: summary.to })}</b> <Link href={`/orders/${twice}`}>{t('Open that request')} →</Link><br /></>}
+        {t(dear || office !== undefined ? 'If this suits you, press the button again.' : 'If you want one more visit, press the button again.')}</div>}
       {!pending && state?.yours && <div className="err" role="alert">{t('Not sent: at that time you already have a visit with {name}. Open it, or pick another time here.', { name: summary.to })} <Link href={`/orders/${state.yours}`}>{t('Open order')} →</Link></div>}
       {msg && step !== 'code' && <div className="err" role="alert">{msg}</div>}
       {state?.demo && <div className="note">{t('Demo mode: the request was not sent. When the database is connected, this creates a real booking.')}</div>}

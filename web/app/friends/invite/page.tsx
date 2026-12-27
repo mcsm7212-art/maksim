@@ -129,7 +129,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     <p className="mu sm" style={{ marginTop: 0 }}>{tr('They answer “Yes” or “Can’t make it”. After a “Yes” the job stands in both calendars, and they see the address and your phone.')}</p>
     {no && !to && <p className="mu sm">{inviteState(old!, true, noName, tr).text}. {tr('Pick somebody else, or another day for the same colleague.')}</p>}
     {asked && !visit && <p className="note sm">{tr('Nobody can be invited to this visit now: it is not confirmed yet, its day has passed, or your company’s office staffs it. You can fill in the day and the address yourself.')}</p>}
-    <ActionForm action={sendInvite} draft={`helper_${visit?.id ?? old?.id ?? uuid(sp.post) ?? ''}`} className="card formcard" keep>
+    <ActionForm action={sendInvite} draft={`helper_${visit?.id ?? old?.id ?? uuid(sp.post) ?? (to ? `to_${to.id}` : '')}`} className="card formcard" keep>
       {to ? <><input type="hidden" name="who" value={to.id} />
           <Person f={to} tr={tr}><Link className="xs" href={keep({ to: null })}>{tr('Pick somebody else')}</Link></Person>
           <LawNote name={callName(to.name)} state={licState(to)} /></>

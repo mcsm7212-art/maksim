@@ -110,7 +110,7 @@ revoke all on function public.same_name(text, text) from public, anon, authentic
 drop function if exists public.license_answer(uuid, text, boolean);
 create or replace function public.license_answer(who uuid, num text, ok boolean, nm text default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare p public.pros; co text;
+declare p public.pros; co text; helpers int; visits int;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   select * into p from public.pros where id = who for no key update;
@@ -123,9 +123,12 @@ begin
     perform public.notify(who, 'Your CSLB license is confirmed. Jobs that need a license are open to you now.', '/account/profile#license');
   else
     perform public.license_off(who); co := public.license_from(who);
+    -- (a confirmed license stood there before this number: visits that need one, and colleagues who promised to come, were agreed under it)
+    helpers := public.invites_need_license(who); visits := public.license_visits_told(who, p.display_name);
     perform public.notify(who, case when co is not null then format('We could not confirm your CSLB license number, so it was removed. The license of %s still covers your jobs.', co)
       else 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit.'
-        || case when p.company_id is null and p.trade <> 'handyman' then ' Check the number and send it again in your account.' else '' end /* (a technician and a handyman have no field for a number) */ end, '/account/profile#license');
+        || case when p.company_id is null and p.trade <> 'handyman' then ' Check the number and send it again in your account.' else '' end /* (a technician and a handyman have no field for a number) */ end
+      || public.license_tail(visits, helpers), '/account/profile#license');
   end if;
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when ok then 'License confirmed' else 'License not confirmed, number removed' end, left(p.display_name, 200), num);
   return case when co is null then 'done' else 'covered' end;
@@ -144,6 +147,28 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.own_license_visits(uuid) from public, anon, authenticated;
 
+-- Their clients read that the pro cannot come for now, and why. How many were told.
+create or replace function public.license_visits_told(who uuid, nm text) returns int
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; n int := 0;
+begin
+  for b in select * from public.own_license_visits(who) x order by x.id loop
+    perform public.notify(b.client_id, case when b.starts_at is null then format('%s cannot do your job for now: it needs a contractor license, and this pro has no confirmed one now. Ask them about it, or pick another pro.', nm)
+      else format('%s cannot come on %s for now: the job needs a contractor license, and this pro has no confirmed one now. Ask them about it, or pick another pro.', nm, public.pacific_stamp(b.starts_at)) end, '/orders/' || b.id);
+    n := n + 1;
+  end loop;
+  return n;
+end;
+$$;
+revoke all on function public.license_visits_told(uuid, text) from public, anon, authenticated;
+-- What the pro reads of both after the decision itself: their clients were told, and the colleagues they had invited do not come (invites_need_license, 0111).
+create or replace function public.license_tail(visits int, helpers int) returns text
+language sql immutable set search_path = public as $$
+  select case when visits > 0 then format(' Your own open visits that need this license: %s. They cannot start now, and their clients know.', visits) else '' end
+      || case when helpers > 0 then format(' Invites to colleagues closed: %s. Without an active contractor license nobody may work for you.', helpers) else '' end;
+$$;
+revoke all on function public.license_tail(int, int) from public, anon, authenticated;
+
 -- An open visit that needs a contractor license while there is none for it now: its client, its pro and the office read it on the visit. It stood there as
 -- "Visit scheduled" until the day came, the site did not let the pro set off, and the client waited at home.
 create or replace function public.license_missing(b_id uuid) returns boolean
@@ -159,7 +184,7 @@ grant execute on function public.license_missing(uuid) to authenticated;
 -- ended, and their clients were told. (The visits stay: the pro may send an active number, and the client may ask or pick somebody else.)
 create or replace function public.license_decide(p_kind text, who uuid, num text, gone boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare nm text; co text; b public.bookings; n int := 0; tail text;
+declare nm text; co text; n int; helpers int;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if p_kind = 'pro' then
@@ -182,16 +207,11 @@ begin
     update public.pro_custom_services set needs_approval = true where pro_id = who and (price >= 1000 or public.permit_name(name));
   end if;
   co := public.license_from(who);
-  for b in select * from public.own_license_visits(who) x order by x.id loop
-    perform public.notify(b.client_id, case when b.starts_at is null then format('%s cannot do your job for now: it needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro.', nm)
-      else format('%s cannot come on %s for now: the job needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro.', nm, public.pacific_stamp(b.starts_at)) end, '/orders/' || b.id);
-    n := n + 1;
-  end loop;
-  tail := case when n > 0 then format(' Your own open visits that need this license: %s. They cannot start now, and their clients know.', n) else '' end;
+  helpers := public.invites_need_license(who); n := public.license_visits_told(who, nm);
   perform public.notify(who, case when co is not null then format('Your CSLB license #%s is not active in the official list. The license of %s still covers your jobs.', num, co)
-    else format('Your CSLB license #%s is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.', num) end || tail, '/account/profile#license');
+    else format('Your CSLB license #%s is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.', num) end || public.license_tail(n, helpers), '/account/profile#license');
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'License ended', left(nm, 200), num);
-  return jsonb_strip_nulls(jsonb_build_object('company', co, 'clients', nullif(n, 0))); -- company: whose license covers the jobs, they stay open
+  return jsonb_strip_nulls(jsonb_build_object('company', co, 'clients', nullif(n, 0), 'helpers', nullif(helpers, 0))); -- company: whose license covers the jobs, they stay open
 end;
 $$;
 
@@ -331,7 +351,7 @@ drop function if exists public.refuse_check(text, uuid, text, text);
 drop function if exists public.refuse_check(text, uuid, text, text, timestamptz, text);
 create or replace function public.refuse_check(p_kind text, who uuid, why text, seen text default null, refused timestamptz default null, asked text default null, card text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; r jsonb; tail text; shut boolean; went boolean; x public.refusals; moved text; now_card text;
+declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; r jsonb; tail text; shut boolean; went boolean; x public.refusals; moved text; now_card text; u record; h int; helpers int := 0;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if char_length(t) < 3 then raise exception 'refusal: say why'; end if;
@@ -348,6 +368,9 @@ begin
   if moved = 'asked' then raise exception 'refusal: asked again'; elsif moved is not null then raise exception 'refusal: decided meanwhile'; end if;
   if card is not null and card is distinct from now_card then raise exception 'refusal: card changed'; end if;
   if p_kind = 'pro' then
+    -- its visits first (stop_visits closes them below), then the invites to them, which the page's status closes by itself: a visit that is being moved
+    -- holds its row and then its invites, and in the other order the two waited for each other
+    perform 1 from public.bookings b where (b.pro_id = who or b.swap_proposed_pro = who) and b.status not in ('done', 'cancelled') order by b.id for update;
     update public.pros set status = 'suspended', online_until = null where id = who;
     insert into public.refusals (pro_id, reason) values (who, t) on conflict (pro_id) do update set reason = excluded.reason, at = now(), again_at = null, again_words = null;
     r := public.stop_visits(who, null);
@@ -359,13 +382,17 @@ begin
   shut := (r ->> 'closed')::int > 0; went := (r ->> 'back')::int > 0;
   tail := case when shut and went then ' Your open visits are closed or went back to your office, and their clients know.' when went then ' Your open visits went back to your office.'
     when shut then ' Your open visits are closed and their clients know.' else '' end;
-  perform public.notify(u.id,
-    case when p_kind = 'pro' and was = 'verified' then format('NovaFides stopped your page: %s.', t)
-         when p_kind = 'pro' then format('Your profile was not approved: %s.', t)
-         when was = 'verified' then format('NovaFides stopped the page of your company: %s.', t)
-         else format('Your company was not approved: %s.', t) end || tail,
-    case when p_kind = 'pro' then '/pro' else '/business' end)
-    from (select who as id where p_kind = 'pro' union all select o.id from public.office_people(who) o where p_kind = 'company') u;
+  for u in select who as id where p_kind = 'pro' union all select o.id from public.office_people(who) o where p_kind = 'company' loop
+    -- the owner and the managers had invited colleagues under the license of the company
+    h := 0; if p_kind = 'company' then h := public.invites_need_license(u.id); helpers := helpers + h; end if;
+    perform public.notify(u.id,
+      case when p_kind = 'pro' and was = 'verified' then format('NovaFides stopped your page: %s.', t)
+           when p_kind = 'pro' then format('Your profile was not approved: %s.', t)
+           when was = 'verified' then format('NovaFides stopped the page of your company: %s.', t)
+           else format('Your company was not approved: %s.', t) end || tail || public.license_tail(0, h),
+      case when p_kind = 'pro' then '/pro' else '/business' end);
+  end loop;
+  if helpers > 0 then r := r || jsonb_build_object('helpers', helpers); end if;
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(),
     case when p_kind = 'pro' then case when was = 'verified' then 'Pro stopped' else 'Pro not approved' end
          else case when was = 'verified' then 'Company stopped' else 'Company not approved' end end, left(nm, 200), t);
@@ -827,10 +854,13 @@ grant execute on function public.keep_thing(text, text, text, bigint[]) to authe
 -- another window, and an old page does not decide against it.
 -- With words of the administrator the note opens the card that shows them, also when the record is back: they stood nowhere the writer was led to. And what
 -- somebody wrote who has closed the account since does not come back: nothing is left of the words that could be read before the decision.
+-- Returns 'under' when it was put back and nobody sees it all the same, because the post or the question it stood under is removed too: the writer read
+-- "is back on the site" with a link that opened "not found". Else null.
 drop function if exists public.decide_removed(uuid, boolean, text);
-create or replace function public.decide_removed(r uuid, back boolean, words text default '', seen text default null) returns void
+drop function if exists public.decide_removed(uuid, boolean, text, text);
+create or replace function public.decide_removed(r uuid, back boolean, words text default '', seen text default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare x public.removed_things; t record; name text; url text := '/account/removed#r-' || r;
+declare x public.removed_things; t record; name text; url text := '/account/removed#r-' || r; under boolean := false;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   select * into x from public.removed_things where id = r for update;
@@ -842,7 +872,8 @@ begin
     select * into t from public.thing(x.what, x.thing_id);
     if t.author is null then raise exception 'thing: not found'; end if;
     if public.account_closed(x.author_id) then raise exception 'thing: writer gone'; end if;
-    if btrim(coalesce(decide_removed.words, '')) = '' then url := t.link; end if; -- where it stands now (a recommendation whose question was deleted stands on the pro's page)
+    under := public.thing_under_removed(x.what, x.thing_id);
+    if btrim(coalesce(decide_removed.words, '')) = '' and not under then url := t.link; end if; -- where it stands now (a recommendation whose question was deleted stands on the pro's page)
     if x.what = 'answer' and exists (select 1 from public.answers a join public.answers b on b.question_id = a.question_id and b.pro_id = a.pro_id and b.hidden_at is null
       where a.id = x.thing_id::bigint and b.id <> a.id) then raise exception 'thing: another answer'; end if;
     if x.what = 'rec' and exists (select 1 from public.neighbor_recs a join public.neighbor_recs b on b.ask_id is not distinct from a.ask_id and b.pro_id = a.pro_id and b.user_id = a.user_id and b.hidden_at is null
@@ -851,12 +882,22 @@ begin
     if x.was_best then update public.questions set best_answer_id = x.thing_id::bigint where best_answer_id is null and id = (select question_id from public.answers where id = x.thing_id::bigint); end if;
   end if;
   update public.removed_things set decision = case when back then 'back' else 'stays' end, answer = left(btrim(coalesce(decide_removed.words, '')), 500), decided_at = now() where id = r;
-  perform public.notify(x.author_id, case when back then format('Your %s is back on the site.', name) else format('We looked again. Your %s stays removed.', name) end, url);
+  perform public.notify(x.author_id, case when under then format('Your %s may stand on the site again, but what it stood under was removed, so nobody sees it now.', name)
+    when back then format('Your %s is back on the site.', name) else format('We looked again. Your %s stays removed.', name) end, url);
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when back then 'Put back: ' else 'Looked again, stays removed: ' end || name, left(public.public_name(x.author_id), 200), nullif(left(btrim(coalesce(words, '')), 500), ''));
+  return case when under then 'under' end;
 end;
 $$;
 revoke all on function public.decide_removed(uuid, boolean, text, text) from public, anon;
 grant execute on function public.decide_removed(uuid, boolean, text, text) to authenticated;
+
+-- My own records that may stand again and are seen by nobody, because what they stood under is removed (the page "Removed records" of their writer).
+create or replace function public.my_removed_under() returns table (id uuid)
+language sql stable security definer set search_path = public as $$
+  select x.id from public.removed_things x where x.author_id = auth.uid() and x.decision = 'back' and public.thing_under_removed(x.what, x.thing_id);
+$$;
+revoke all on function public.my_removed_under() from public, anon;
+grant execute on function public.my_removed_under() to authenticated;
 
 -- 9. Links to a pro's own profiles on other sites ------------------------------------------------------------------------------------
 -- "These are theirs" and "Remove links" about the links that stood on the page (`links`), with the note and the journal in one step.

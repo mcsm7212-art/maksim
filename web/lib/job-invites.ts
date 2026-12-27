@@ -15,14 +15,15 @@ import { blockedSay } from './things';
  *  so many hours and a pay in their own words; the colleague answers "Yes" or "Can't make it". */
 export type InviteStatus = 'asked' | 'yes' | 'no' | 'withdrawn' | 'cancelled';
 export type JobInvite = { id: string; fromId: string; toId: string; startsAt: string; hours: number; city: string; task: string; pay: string; bookingId: string | null;
-  status: InviteStatus; moved: boolean; /** they had said yes, and the visit moved since: a promised job is always told about (0103) */ wasYes: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; /** null: nobody of the two (the visit was cancelled, moved to another pro or is over) */ closedBy: string | null; closeNote: string; createdAt: string; /** when the colleague was last asked: with the invite, or when the visit moved (0111) */ askedAt: string };
+  status: InviteStatus; moved: boolean; /** they had said yes, and the visit moved since: a promised job is always told about (0103) */ wasYes: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; /** null: nobody of the two (the visit was cancelled, moved to another pro or is over) */ closedBy: string | null; closeNote: string; createdAt: string; /** when the colleague was last asked: with the invite, or when the visit moved (0111) */ askedAt: string;
+  /** closed by the site: the inviter has no confirmed license any more, or NovaFides stopped their page (0111) */ closedWhy: 'license' | 'stopped' | null };
 /** The other one of the two, as a list line shows them. */
 export type InviteWith = JobInvite & { mine: boolean; name: string; slug: string | null };
 
-const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, was_yes, answer_note, answered_at, closed_at, closed_by, close_note, created_at, asked_at';
+const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, was_yes, answer_note, answered_at, closed_at, closed_by, close_note, created_at, asked_at, closed_why';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const map = (r: any): JobInvite => ({ id: r.id, fromId: r.from_id, toId: r.to_id, startsAt: r.starts_at, hours: Number(r.hours), city: r.city, task: r.task, pay: r.pay, bookingId: r.booking_id ?? null,
-  status: r.status, moved: Boolean(r.moved), wasYes: Boolean(r.was_yes), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at, askedAt: r.asked_at ?? r.created_at });
+  status: r.status, moved: Boolean(r.moved), wasYes: Boolean(r.was_yes), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at, askedAt: r.asked_at ?? r.created_at, closedWhy: r.closed_why ?? null });
 const WITH = `${COLS}, from:pros!job_invites_from_id_fkey(display_name, slug), to:pros!job_invites_to_id_fkey(display_name, slug)`;
 const withName = (me: string) => (r: any): InviteWith => { const mine = r.from_id === me; const p = mine ? r.to : r.from; return { ...map(r), mine, name: p?.display_name ?? '', slug: p?.slug ?? null }; };
 
@@ -102,6 +103,7 @@ const SAY: [RegExp, string][] = [
   [/invite: only checked pros/, 'Job invites open once your profile is checked.'],
   [/invite: pick a checked pro/, 'Pick who you invite.'],
   [/invite: not taking invites/, 'This pro does not take messages or invites from other pros right now.'],
+  [/invite: their license is being checked/, 'NovaFides is still checking the contractor license of the pro who invites you, and until it is confirmed nobody may work for them. Say “Yes” after the check, or write to them.'],
   [/invite: license/, 'For contractor work: without a contractor license you may do small jobs only, and with no hired helper. Pass the job to a colleague instead.'],
   [/invite: ask the office/, 'Your company’s office decides who comes to its jobs. Write to the office.'],
   [/invite: fill in/, 'Write what to do and the pay, a few words each.'],

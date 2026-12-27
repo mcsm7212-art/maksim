@@ -94,6 +94,7 @@ export function jobStepError(m: string): string {
   // a started job is closed as not done only while no bill stands on it (0109)
   if (/job billed/i.test(m)) return 'A bill for this job is open. Cancel the bill first, or, when the client pays only for the visit, close the job with “Job done”.';
   if (/job paid/i.test(m)) return 'The client has paid a bill for this job: close it with “Job done”.';
+  if (/license needed: a helper comes/i.test(m)) return 'The job did not move: a helper comes with you, and without a confirmed contractor license nobody may work for you. Call the helper off, or wait until NovaFides has confirmed your license.';
   if (/license needed/i.test(m)) return 'The job did not move: it needs a valid CSLB license ($1,000 or more, or a permit), and there is none for it now. Write to the client, or cancel the job.';
   if (/job is closed/i.test(m)) return 'This job is already closed.';
   if (/not picked a time/i.test(m)) return 'The client has not picked a time yet.';

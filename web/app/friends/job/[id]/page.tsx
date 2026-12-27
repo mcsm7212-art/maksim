@@ -65,9 +65,9 @@ export default async function InviteView({ params, searchParams }: { params: Pro
   const note = v.status === 'yes' || v.status === 'no' ? v.answerNote : ''; const byMe = v.closedBy === me.id;
   // Two hours before the job the database tells the one who asked that there is no answer yet (invites_silent, 0103).
   const soon = asked && from.getTime() - Date.now() < 2 * 36e5;
-  // A visit that moved shows only its area until its pro confirms the new time (0102): it is no place to drive to yet.
-  const area = Boolean(v.bookingId && place?.address && (asked || agreed) && ahead && (mine ? (job as any)?.status === 'requested' : v.moved && AREA.test(place.address)));
-  const anew = v.moved && Date.parse(v.askedAt) > Date.parse(v.createdAt); // asked about the new time, and since then
+  // A visit that moved shows only its area until its pro confirms the new time (0102): it is no place to drive to yet, also after the "Yes" to the new time.
+  const since = Date.parse(v.askedAt) > Date.parse(v.createdAt), anew = v.moved && since; // asked about the new time, and since then
+  const area = Boolean(v.bookingId && place?.address && (asked || agreed) && ahead && (mine ? (job as any)?.status === 'requested' : (v.moved || since) && AREA.test(place.address)));
   // Who hears that a promised helper does not come (close_invite, 0103): the other one of the two, and the client of the visit.
   const told = `${tr('They get a notification at once.')}${v.bookingId && from.getTime() > Date.now() ? ` ${tr('The client of the visit is told too.')}` : ''}`;
   return (
@@ -79,6 +79,9 @@ export default async function InviteView({ params, searchParams }: { params: Pro
       <div className="card formcard">
         <span><span className={`badge ${st.tone}`}>{st.text}</span></span>
         {v.moved && asked && <p className="note sm" style={{ margin: 0 }}>🗓 {tr(mine ? 'The visit moved, so {name} is asked about the new time.' : 'The visit moved. This is the new time: can you still come?', { name: first })}</p>}
+        {v.closedWhy && <p className="note sm" style={{ margin: 0 }}>{tr(v.closedWhy === 'stopped'
+          ? mine ? 'NovaFides stopped your page, so your invites are closed. Your colleagues know that they do not need to come.' : 'NovaFides stopped the page of the pro who invited you, so you do not need to come.'
+          : mine ? 'You had no confirmed contractor license any more, and without one nobody may work for you: that is why this invite is closed. Your colleague knows.' : 'The pro who invited you had no confirmed contractor license any more, and without one nobody may work for them. You do not need to come.')}</p>}
         {f && <Person f={f} tr={tr}>
           <ChatButton f={f} closed={noChat} tr={tr} />
           {mine && (asked || agreed) && f.phone && <a className="btn ghost sm" href={`tel:${f.phone.replace(/[^\d+]/g, '')}`} aria-label={`${tr('Call')}: ${name}, ${f.phone}`}>📞 {tr('Call')}</a>}
@@ -112,20 +115,20 @@ export default async function InviteView({ params, searchParams }: { params: Pro
           <span className="mu xs">{tr('After a “Yes” the job stands in your calendar and clients cannot book you for that time.')}{v.bookingId && ` ${tr('The client of the visit gets your name.')}`}</span>
         </>}
         {!mine && agreed && ahead && <>
-          <span className="mu sm">✓ {tr('The job is in your calendar, and clients cannot book you for that time. The address closes 3 days after the job.')}</span>
-          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_${v.id}`} yes={tr('Yes, tell them')} className="btn ghost sm" />
+          <span className="mu sm">✓ {tr(area ? 'The job is in your calendar, and clients cannot book you for that time.' : 'The job is in your calendar, and clients cannot book you for that time. The address closes 3 days after the job.')}</span>
+          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt, was: v.status }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_${v.id}`} yes={tr('Yes, tell them')} className="btn ghost sm" />
         </>}
         {mine && asked && <>
           {soon ? <p className="note sm" role="status" style={{ margin: 0 }}>⏰ {tr(f?.phone ? 'The job starts in less than 2 hours, and {name} has not answered. Call them, or take the invite back and invite somebody else.'
               : 'The job starts in less than 2 hours, and {name} has not answered. Write to them, or take the invite back and invite somebody else.', { name: first })}</p>
             : <span className="mu sm">{tr(anew ? 'The new time was sent {time}. No answer yet.' : 'Sent {time}. No answer yet.', { time: inlineSlot(v.askedAt, tr, lang) })}</span>}
-          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt }} label={tr('Take the invite back')} ask={tr('Take the invite back?')} note={v.wasYes ? `${tr('{name} had said yes before the visit moved.', { name: first })} ${told}` : tr('{name} can no longer answer it and gets no notification.', { name: first })} yes={tr('Yes, take it back')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt, was: v.status }} label={tr('Take the invite back')} ask={tr('Take the invite back?')} note={v.wasYes ? `${tr('{name} had said yes before the visit moved.', { name: first })} ${told}` : tr('{name} can no longer answer it and gets no notification.', { name: first })} yes={tr('Yes, take it back')} className="btn ghost sm" />
         </>}
         {mine && agreed && ahead && <>
           <span className="mu sm">✓ {tr(v.bookingId ? 'The client of this visit knows who comes with you.' : 'The job is in both calendars. Tell your client that a helper comes with you.')}</span>
-          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_${v.id}`} yes={tr('Yes, call it off')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt, was: v.status }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_${v.id}`} yes={tr('Yes, call it off')} className="btn ghost sm" />
         </>}
-        {mine && !asked && !agreed && ahead && staff && <div className="chips"><Link className="btn sm" href={`/friends/invite?again=${v.id}`}>{tr('Invite somebody else')}</Link></div>}
+        {mine && !asked && !agreed && ahead && staff && !v.closedWhy && <div className="chips"><Link className="btn sm" href={`/friends/invite?again=${v.id}`}>{tr('Invite somebody else')}</Link></div>}
         {!mine && v.status === 'cancelled' && !byMe && ahead && <span className="mu sm">{tr('This time is free in your calendar again.')}</span>}
       </div>
     </div></section>

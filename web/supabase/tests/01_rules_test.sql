@@ -1792,7 +1792,8 @@ select pg_temp.ok((select status = 'confirmed' and starts_at = pg_temp.slot(9, 1
     and (select status = 'confirmed' and pro_id = '00000000-0000-0000-0000-0000000001f5' from public.bookings where id = '60000000-0000-0000-0000-00000000020a')
     and (select status = 'requested' and pro_id = '00000000-0000-0000-0000-0000000001f4' and swap_proposed_pro is null from public.bookings where id = '60000000-0000-0000-0000-00000000020d'),
   'the office''s assignments land as asked: new time, assigned, reassigned; the client''s choice untouched (0074)');
-select pg_temp.ok((select count(*) = 2 and count(distinct user_id) = 2 and bool_and(user_id in ('00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4'))
+-- (the technician taken off had the first of these notes too: it went with the visit, whose page is closed to them now, 0109)
+select pg_temp.ok((select count(*) = 1 and bool_and(user_id = '00000000-0000-0000-0000-0000000001f0')
       from public.notifications where link = '/orders/60000000-0000-0000-0000-00000000020c'
       and body like '% set a new arrival time for your visit: ' || public.pacific_stamp(pg_temp.slot(8, 16)) || '.')
     and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000001f0' and link = '/orders/60000000-0000-0000-0000-00000000020a'
@@ -4657,7 +4658,7 @@ select pg_temp.ok((select n from c80h) = 1
   'a failed chat email goes out again when the newer message of the chat was held back by the 15-minute limit (0080)');
 delete from public.app_config where key in ('notify_url', 'notify_secret');
 -- The office gives a job to another technician after the client said "I've paid" to the first one: the note goes on to
--- the new technician and the owner; the first one keeps theirs, nobody gets it twice (0076).
+-- the new technician and the owner, nobody gets it twice (0076). The first one, who cannot open the bill any more, does not keep it (0109).
 set session_replication_role = replica;
 insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at, address) values
  ('70000000-0000-0000-0000-000000000ab7', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1',
@@ -4677,7 +4678,7 @@ select pg_temp.act(null); reset role;
 select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-000000000ab5' from public.bookings where id = '70000000-0000-0000-0000-000000000ab7')
   and (select string_agg(user_id::text || ':' || n, ',' order by user_id) from (select user_id, count(*) as n from public.notifications
          where link = '/invoice/50000000-0000-0000-0000-000000000ab7' and body like '% says they paid invoice %' group by user_id) x)
-      = '00000000-0000-0000-0000-000000000aa1:1,00000000-0000-0000-0000-000000000aa3:1,00000000-0000-0000-0000-000000000ab5:1',
+      = '00000000-0000-0000-0000-000000000aa3:1,00000000-0000-0000-0000-000000000ab5:1',
   'a job given to another technician after "I''ve paid": the note goes on to the new technician and the owner, once each (0076)');
 -- A quote has a hundred versions at most, so the rules that look over all of them see the first one: a heater
 -- version 99 versions back still makes a new version a permit job (0078).
@@ -4706,7 +4707,7 @@ set session_replication_role = origin;
 -- Codex Part 6 review 6 ----------------------------------------------------------------------------------------------
 -- A note's reader marks it read and changes nothing else: its words and link are passed on to the office as they are
 -- (the "I've paid" notes, 0076), and its email columns steer the upkeep (0080).
-select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+select pg_temp.act('00000000-0000-0000-0000-000000000ab5');
 do $$ begin
   update public.notifications set body = 'Client says they paid invoice NF-1 by cash. Call 555-0100 to confirm.' where user_id = auth.uid();
   raise exception 'FAIL: a reader changed the words of a note';
@@ -4717,7 +4718,7 @@ do $$ begin
 exception when insufficient_privilege then null; end $$;
 update public.notifications set read_at = now() where user_id = auth.uid() and link = '/invoice/50000000-0000-0000-0000-000000000ab7';
 select pg_temp.act(null); reset role;
-select pg_temp.ok((select count(*) > 0 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa1'
+select pg_temp.ok((select count(*) > 0 from public.notifications where user_id = '00000000-0000-0000-0000-000000000ab5'
                      and link = '/invoice/50000000-0000-0000-0000-000000000ab7' and read_at is not null)
   and not exists (select 1 from public.notifications where body like '%555-0100%'),
   'a note''s reader marks it read and cannot change its words, link or email marks (0080)');
@@ -9580,7 +9581,7 @@ insert into public.quotes (id, conversation_id, client_id, pro_id, booking_id, t
  (pg_temp.bM(54), pg_temp.bM(65), pg_temp.pM(3), pg_temp.pM(7), pg_temp.bM(19), 'The other faucet', '[]', 210, 'sent');
 delete from public.notifications where user_id in (pg_temp.pM(1), pg_temp.pM(3), pg_temp.pM(9)); update public.pros set status = 'suspended' where id = pg_temp.pM(7); set session_replication_role = origin;
 select public.stop_visits(pg_temp.pM(7), null) as m_s \gset
-select pg_temp.ok(:'m_s'::jsonb = '{"back": 0, "closed": 1, "quotes": 2, "under_way": 1}' and (select string_agg(status, ',' order by id) from public.quotes where id in (pg_temp.bM(51), pg_temp.bM(52), pg_temp.bM(53), pg_temp.bM(54))) = 'closed,closed,sent,closed', 'a stopped page: its open quotes are closed, the one for work under way is not (0109): ' || :'m_s');
+select pg_temp.ok(:'m_s'::jsonb = '{"back": 0, "closed": 1, "quotes": 3, "under_way": 1}' and (select string_agg(status, ',' order by id) from public.quotes where id in (pg_temp.bM(51), pg_temp.bM(52), pg_temp.bM(53), pg_temp.bM(54))) = 'closed,closed,sent,closed', 'a stopped page: its open quotes are closed, the one for work under way is not (0109): ' || :'m_s');
 select pg_temp.ok(pg_temp.notesM(9) = 1 and pg_temp.lastM(9) = 'Fred Friend cannot take your job: NovaFides stopped their page. Their quote is closed. You can pick another pro. /messages/' || pg_temp.bM(63), 'the client of two quotes hears it once, in their chat (0109): ' || pg_temp.lastM(9));
 select pg_temp.ok(pg_temp.notesM(1) = 0 and pg_temp.notesM(3) = 1 and pg_temp.lastM(3) = 'Fred Friend cannot come on DAY: NovaFides stopped their page. The visit is closed. You can pick another pro. /orders/' || pg_temp.bM(19), 'whose visit was closed hears about the visit only; whose work is under way hears nothing (0109): ' || pg_temp.notesM(1) || ' ' || pg_temp.lastM(3));
 select pg_temp.act(pg_temp.pM(1)::text); select public.accept_quote(pg_temp.bM(53)); reset role; select pg_temp.ok((select price_estimate from public.bookings where id = pg_temp.bM(18)) = 200, 'and that quote can still be accepted (0109)');
@@ -9994,7 +9995,7 @@ select pg_temp.ok(not has_function_privilege('anon', 'public.accept_invite(text,
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('accept_invite', 'invite_status', 'ask_neighbors')) = 3, 'one of each, for signed-in people (0111)');
 select pg_temp.ok((select count(*) = 5 and bool_and(not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute')) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('open_team_chat', 'chat_blocked', 'office_unblock', 'my_waiting_links', 'street_plain')), 'the new ones too (0111)');
 select pg_temp.ok(not has_function_privilege('anon', 'public.blocked_people()', 'execute') and not has_function_privilege('anon', 'public.save_calls(text, boolean, jsonb, boolean, boolean)', 'execute') and not has_function_privilege('anon', 'public.replace_week(jsonb, int[])', 'execute')
-  and not has_function_privilege('anon', 'public.mark_notes_read(text, bigint[], int[])', 'execute') and not has_function_privilege('authenticated', 'public.known_name(uuid, uuid)', 'execute') and not has_function_privilege('authenticated', 'public.close_invite(public.job_invites, uuid, text)', 'execute')
+  and not has_function_privilege('anon', 'public.mark_notes_read(text, bigint[], int[])', 'execute') and not has_function_privilege('authenticated', 'public.known_name(uuid, uuid)', 'execute') and not has_function_privilege('authenticated', 'public.close_invite(public.job_invites, uuid, text, text)', 'execute')
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('mark_notes_read', 'replace_week', 'known_name', 'blocked_people', 'save_calls', 'shared_pros')) = 6, 'visitors call none of them, the inner ones nobody does, and no old version stays beside a new one (0111)');
 
 -- 0112: the administrator decides once, by what stood on the page
@@ -10454,9 +10455,12 @@ reset role; select pg_temp.ok(pg_temp.notesN(2) = 0 and pg_temp.notesN(6, 'Walke
 set session_replication_role = replica; update public.bookings set status = 'on_the_way', on_way_at = now(), eta_at = now() + interval '20 minutes', chosen_by = 'client' where id = pg_temp.bN(5); set session_replication_role = origin;
 select pg_temp.act(pg_temp.pN(3)::text); select public.company_remove_member(pg_temp.pN(90), pg_temp.pN(6)); reset role; select pg_temp.ok(pg_temp.jobN(5) = 'on_the_way|-|Tom Tech|false|false', 'the visit they are on the way to stays theirs (0109): ' || pg_temp.jobN(5)); select pg_temp.quietN();
 select pg_temp.act(pg_temp.pN(6)::text); select public.cant_make_it(pg_temp.bN(5), 'No car any more'); select count(*) as n_see from public.bookings where id = pg_temp.bN(5) \gset
-reset role; select pg_temp.ok(pg_temp.jobN(5) = 'assigning|-|nobody|true|true' and :n_see = 0 and (select chosen_by from public.bookings where id = pg_temp.bN(5)) = 'office' and not exists (select 1 from public.office_requests where booking_id = pg_temp.bN(5) and closed_at is null)
-  and (select string_agg(e.type, ' ' order by e.id) from (select * from public.booking_events x where x.booking_id = pg_temp.bN(5) order by x.id desc limit 2) e) = 'turned_back tech_left', 'who left the team and turns back gives the visit to the office (0109): ' || pg_temp.jobN(5));
+reset role; select pg_temp.ok(pg_temp.jobN(5) = 'assigning|-|nobody|true|true' and :n_see = 0 and (select chosen_by from public.bookings where id = pg_temp.bN(5)) = 'office' and (select r.kind || '|' || r.note || '|' || (r.author_id = pg_temp.pN(6)) from public.office_requests r where r.booking_id = pg_temp.bN(5) and r.closed_at is null) = 'cant_make|No car any more|true'
+  and (select e.payload ->> 'told' from public.booking_events e where e.booking_id = pg_temp.bN(5) and e.type = 'turned_back' order by e.id desc limit 1) = 'true'
+  and (select string_agg(e.type, ' ' order by e.id) from (select * from public.booking_events x where x.booking_id = pg_temp.bN(5) order by x.id desc limit 2) e) = 'turned_back tech_left', 'who left the team and turns back gives the visit to the office, with their words (0109): ' || pg_temp.jobN(5));
 select pg_temp.ok(pg_temp.lastN(2) = 'Tom Tech is not on the way to you any more. The office of Walker Plumbing will write to you about the visit. /orders/' || pg_temp.bN(5) and pg_temp.notesN(2) = 1 and pg_temp.lastN(3) like 'Tom Tech can''t make it to the visit for DAY. % /business#jobs', 'the client and the office hear it once (0109): ' || pg_temp.lastN(3));
+select pg_temp.act(pg_temp.pN(4)::text); select public.office_assign(pg_temp.bN(5), pg_temp.pN(13), b.starts_at + interval '4 hours', b.starts_at) from public.bookings b where b.id = pg_temp.bN(5);
+reset role; select pg_temp.ok(pg_temp.jobN(5) = 'confirmed|-|Tia Tech|true|true' and not exists (select 1 from public.office_requests where booking_id = pg_temp.bN(5) and closed_at is null), 'and with another technician on the visit those words are answered (0109): ' || pg_temp.jobN(5));
 set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values (pg_temp.pN(90), pg_temp.pN(6), 'technician'); update public.pros set company_id = pg_temp.pN(90) where id = pg_temp.pN(6);
 update public.bookings set pro_id = pg_temp.pN(6), status = 'on_the_way', chosen_by = 'client' where id = pg_temp.bN(6); update public.bookings set pro_id = pg_temp.pN(6), status = 'confirmed', chosen_by = 'client' where id = pg_temp.bN(7); update public.bookings set pro_id = pg_temp.pN(6), status = 'confirmed' where id = pg_temp.bN(8); set session_replication_role = origin; select pg_temp.quietN();
 
@@ -10550,7 +10554,7 @@ select pg_temp.act(pg_temp.pN(2)::text); select pg_temp.ok(not public.license_mi
 select pg_temp.act(pg_temp.pN(9)::text); select public.license_decide('pro', pg_temp.pN(8), '1120408', true) as n_l1 \gset
 select public.license_decide('pro', pg_temp.pN(6), '1120406', true) as n_l2 \gset
 reset role; select pg_temp.ok(:'n_l1'::jsonb = '{"clients": 1}' and :'n_l2'::jsonb = '{"clients": 1, "company": "Walker Plumbing"}', 'the administrator reads how many clients were told; the visits of the company stay under its license (0112): ' || :'n_l1' || ' ' || :'n_l2');
-select pg_temp.ok(pg_temp.lastN(2) = 'Una Ended cannot come on DAY for now: the job needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro. /orders/' || pg_temp.bN(30) and pg_temp.lastN(12) = 'Tom Tech cannot do your job for now: it needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro. /orders/' || pg_temp.bN(34)
+select pg_temp.ok(pg_temp.lastN(2) = 'Una Ended cannot come on DAY for now: the job needs a contractor license, and this pro has no confirmed one now. Ask them about it, or pick another pro. /orders/' || pg_temp.bN(30) and pg_temp.lastN(12) = 'Tom Tech cannot do your job for now: it needs a contractor license, and this pro has no confirmed one now. Ask them about it, or pick another pro. /orders/' || pg_temp.bN(34)
   and pg_temp.notesN(1) = 0, 'the client of such a visit hears it at once; of a small job, one under way, a past one and a company''s nobody does (0112): ' || coalesce(pg_temp.lastN(2), 'none') || ' ' || coalesce(pg_temp.lastN(12), 'none') || ' ' || pg_temp.notesN(1));
 select pg_temp.ok(pg_temp.lastN(8) like '%until you send an active number. Your own open visits that need this license: 1. They cannot start now, and their clients know. /account/profile#license' and pg_temp.lastN(6) like '%The license of Walker Plumbing still covers your jobs. Your own open visits that need this license: 1. They cannot start now, and their clients know. /account/profile#license', 'the pro hears it too (0112): ' || pg_temp.lastN(8));
 select pg_temp.act(pg_temp.pN(2)::text); select pg_temp.ok(public.license_missing(pg_temp.bN(30)) and not public.license_missing(pg_temp.bN(31)) and (select status from public.bookings where id = pg_temp.bN(30)) = 'confirmed', 'the visit says it while it stands, and stays open for the two to decide (0112)');
@@ -10622,4 +10626,148 @@ set session_replication_role = replica; update public.companies set status = 've
 select pg_temp.ok((select bool_and(not has_function_privilege('anon', p.oid, 'EXECUTE')) and count(*) = 7 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('license_missing', 'own_license_visits', 'office_people', 'thing_under_removed', 'closed_people', 'close_job_invite', 'remove_friend'))
   and (select bool_and(not has_function_privilege('authenticated', p.oid, 'EXECUTE')) and count(*) = 3 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('own_license_visits', 'office_people', 'thing_under_removed')), 'the new ones are not for visitors, the inner ones for nobody, and each is there once (0112)');
 
+-- 0112e: after the second reviewer's look at the repairs for the eight walkers (27 December 2026)
+reset role;
+create function pg_temp.pO(n int) returns uuid language sql immutable as $$ select ('0b500000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bO(n int) returns uuid language sql immutable as $$ select ('0b510000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.lastO(n int, words text default '%') returns text language sql volatile security definer as $$ select regexp_replace(regexp_replace(body, '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}', 'DAY', 'g'), '[0-9]{4}-[0-9]{2}-[0-9]{2}', 'DATE', 'g') || ' ' || coalesce(link, '-') from public.notifications where user_id = pg_temp.pO(n) and body like words order by created_at desc, id desc limit 1 $$;
+create function pg_temp.notesO(n int, words text default '%') returns int language sql volatile security definer as $$ select count(*)::int from public.notifications where user_id = pg_temp.pO(n) and body like words $$;
+create function pg_temp.invO(i int) returns text language sql volatile security definer as $$ select status || '|' || coalesce(closed_why, '-') || '|' || case when closed_at is null then 'open' when closed_by is null then 'site' else 'person' end from public.job_invites where id = pg_temp.bO(i) $$;
+create function pg_temp.quietO() returns void language sql volatile security definer as $$ delete from public.notifications where user_id in (select pg_temp.pO(i) from generate_series(1, 20) i) $$;
+grant execute on function pg_temp.pO(int), pg_temp.bO(int), pg_temp.lastO(int, text), pg_temp.notesO(int, text), pg_temp.invO(int), pg_temp.quietO() to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pO(i), 'g112e-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Ken Testov'), (2, 'Cleo Client'), (3, 'Olga Office'), (4, 'Mila Manager'), (5, 'Tim Tech'), (6, 'Tom Tech'), (7, 'Solo Person'), (8, 'Fred Friend'), (9, 'Nora Newton'), (10, 'Ada Admin'), (11, 'Rita Writer'), (12, 'Paul Poster')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (select pg_temp.pO(i) from unnest(array[4, 5, 6, 7, 8, 9, 12]) i); update public.profiles set role = 'admin' where id = pg_temp.pO(10);
+insert into public.companies (id, slug, name, trade, city, owner_id, status, license_no) values (pg_temp.pO(90), 'g112e-co', 'Second Look Plumbing', 'plumbing', 'San Mateo', pg_temp.pO(3), 'verified', '1120590');
+insert into public.company_members (company_id, profile_id, role) values (pg_temp.pO(90), pg_temp.pO(3), 'owner'), (pg_temp.pO(90), pg_temp.pO(4), 'manager'), (pg_temp.pO(90), pg_temp.pO(5), 'technician'), (pg_temp.pO(90), pg_temp.pO(6), 'technician');
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, license_checked_at, accepting, company_id, area) values
+ (pg_temp.pO(3), 'g112e-olga', 'Olga Office', 'plumbing', 'verified', null, 'none', null, true, pg_temp.pO(90), 'San Mateo'), (pg_temp.pO(4), 'g112e-mila', 'Mila Manager', 'plumbing', 'verified', null, 'none', null, true, null, 'San Mateo'),
+ (pg_temp.pO(5), 'g112e-tim', 'Tim Tech', 'plumbing', 'verified', null, 'none', null, true, pg_temp.pO(90), 'San Mateo'), (pg_temp.pO(6), 'g112e-tom', 'Tom Tech', 'plumbing', 'verified', null, 'none', null, true, pg_temp.pO(90), 'San Mateo'),
+ (pg_temp.pO(7), 'g112e-solo', 'Solo Pro', 'plumbing', 'verified', '1120507', 'verified', now() - interval '40 days', true, null, 'San Mateo'), (pg_temp.pO(8), 'g112e-fred', 'Fred Friend', 'plumbing', 'verified', null, 'none', null, true, null, 'San Mateo'),
+ (pg_temp.pO(9), 'g112e-nora', 'Nora Newton', 'plumbing', 'verified', null, 'none', null, true, null, 'San Mateo'), (pg_temp.pO(12), 'g112e-paul', 'Paul Poster', 'plumbing', 'verified', '1120512', 'verified', now(), true, null, 'San Mateo');
+select pg_temp.hours(pg_temp.pO(i)) from unnest(array[3, 4, 5, 6, 7, 8, 9, 12]) i;
+insert into public.cslb_licenses (license_no, name, status, classes, expires, updated) values ('1120507', 'SOLO PRO', 'SUSPEND', '{C36}', current_date + 300, current_date - 1);
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, address, price_estimate, created_at, done_at, on_way_at, eta_at) values
+ (pg_temp.bO(1), pg_temp.pO(1), pg_temp.pO(7), null, 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(3, 10), '1 Test St, San Mateo, CA 94401', 150, now() - interval '2 days', null, null, null),
+ (pg_temp.bO(2), pg_temp.pO(2), pg_temp.pO(7), null, 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(4, 10), '2 Test St, San Mateo, CA 94401', 1500, now() - interval '2 days', null, null, null),
+ (pg_temp.bO(3), pg_temp.pO(1), pg_temp.pO(7), null, 'faucet-replacement', 'requested', 'client', pg_temp.slot(5, 10), 'San Mateo, CA 94401', 150, now() - interval '2 days', null, null, null),
+ (pg_temp.bO(4), pg_temp.pO(1), pg_temp.pO(7), null, 'faucet-replacement', 'confirmed', 'client', now() + interval '30 minutes', '1 Test St, San Mateo, CA 94401', 150, now() - interval '2 days', null, null, null),
+ (pg_temp.bO(5), pg_temp.pO(1), pg_temp.pO(5), pg_temp.pO(90), 'faucet-replacement', 'in_progress', 'office', now() - interval '1 hour', '1 Test St, San Mateo, CA 94401', 150, now() - interval '6 days', null, null, null),
+ (pg_temp.bO(6), pg_temp.pO(2), pg_temp.pO(5), pg_temp.pO(90), 'faucet-replacement', 'done', 'office', now() - interval '3 days', '2 Test St, San Mateo, CA 94401', 150, now() - interval '6 days', now() - interval '3 days', null, null),
+ (pg_temp.bO(7), pg_temp.pO(2), pg_temp.pO(6), pg_temp.pO(90), 'faucet-replacement', 'confirmed', 'office', pg_temp.slot(6, 10), '2 Test St, San Mateo, CA 94401', 150, now() - interval '2 days', null, null, null),
+ (pg_temp.bO(8), pg_temp.pO(1), pg_temp.pO(6), pg_temp.pO(90), 'faucet-replacement', 'on_the_way', 'office', now() - interval '2 days', '1 Test St, San Mateo, CA 94401', 150, now() - interval '6 days', null, now() - interval '2 days', now() - interval '2 days'),
+ (pg_temp.bO(9), pg_temp.pO(1), pg_temp.pO(12), null, 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(11, 10), '1 Test St, San Mateo, CA 94401', 150, now() - interval '2 days', null, null, null);
+insert into public.job_invites (id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, created_at) values
+ (pg_temp.bO(20), pg_temp.pO(7), pg_temp.pO(8), pg_temp.slot(3, 10), 2, 'San Mateo', 'Hold the sink', '$90', pg_temp.bO(1), 'yes', now() - interval '1 day'),
+ (pg_temp.bO(21), pg_temp.pO(7), pg_temp.pO(8), pg_temp.slot(4, 10), 2, 'San Mateo', 'Hold the tub', '$90', pg_temp.bO(2), 'yes', now() - interval '1 day'),
+ (pg_temp.bO(22), pg_temp.pO(7), pg_temp.pO(9), pg_temp.slot(6, 10), 2, 'San Mateo', 'Carry a boiler', '$90', null, 'asked', now() - interval '1 day'),
+ (pg_temp.bO(23), pg_temp.pO(7), pg_temp.pO(9), now() - interval '1 hour', 4, 'San Mateo', 'Dig a trench', '$190', null, 'yes', now() - interval '1 day'),
+ (pg_temp.bO(24), pg_temp.pO(7), pg_temp.pO(9), pg_temp.slot(5, 10), 2, 'San Mateo', 'Hold the lamp', '$90', pg_temp.bO(3), 'asked', now() - interval '1 day'),
+ (pg_temp.bO(25), pg_temp.pO(7), pg_temp.pO(8), now() + interval '30 minutes', 2, 'San Mateo', 'Hold the ladder', '$90', pg_temp.bO(4), 'yes', now() - interval '1 day'),
+ (pg_temp.bO(27), pg_temp.pO(4), pg_temp.pO(8), pg_temp.slot(9, 10), 2, 'San Mateo', 'Carry a tub', '$90', null, 'yes', now() - interval '1 day'),
+ (pg_temp.bO(28), pg_temp.pO(3), pg_temp.pO(9), pg_temp.slot(10, 10), 2, 'San Mateo', 'Carry a sink', '$90', null, 'yes', now() - interval '1 day'),
+ (pg_temp.bO(29), pg_temp.pO(12), pg_temp.pO(8), pg_temp.slot(11, 10), 2, 'San Mateo', 'Hold a door', '$90', pg_temp.bO(9), 'yes', now() - interval '1 day');
+insert into public.job_parts (booking_id, pro_id, brand, part_no, name) values (pg_temp.bO(6), pg_temp.pO(5), 'Moen', '112E-1', 'Cartridge');
+insert into public.pro_photos (id, pro_id, url, kind, booking_id, public, agreed) values
+ (pg_temp.bO(30), pg_temp.pO(5), pg_temp.pic('e1-hdm-1-a-20x20.jpg', pg_temp.pO(5)), 'before', pg_temp.bO(6), false, false), (pg_temp.bO(31), pg_temp.pO(5), pg_temp.pic('e2-hdm-1-a-20x20.jpg', pg_temp.pO(5)), 'after', pg_temp.bO(6), true, true),
+ (pg_temp.bO(32), pg_temp.pO(5), pg_temp.pic('e3-hdm-1-a-20x20.jpg', pg_temp.pO(5)), 'portfolio', null, false, false), (pg_temp.bO(33), pg_temp.pO(5), pg_temp.pic('e4-hdm-1-a-20x20.jpg', pg_temp.pO(5)), 'before', pg_temp.bO(5), false, false);
+insert into public.job_photo_files (file, booking_id) select public.photo_file(x.url), x.booking_id from public.pro_photos x where x.id in (pg_temp.bO(30), pg_temp.bO(31), pg_temp.bO(33));
+set session_replication_role = origin; select pg_temp.quietO();
+
+-- 1. "Take the invite back" on a page from before the colleague's yes, and the words to the client while the visit itself is not confirmed
+select pg_temp.act(pg_temp.pO(7)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.close_job_invite(pg_temp.bO(20), 'Not needed', null, 'asked')$q$, 'invite: answered meanwhile%') and pg_temp.refused($q$select public.close_job_invite(pg_temp.bO(22), 'Not needed', null, 'yes')$q$, 'invite: changed%')
+  and pg_temp.invO(20) = 'yes|-|open' and pg_temp.invO(22) = 'asked|-|open', 'an invite answered meanwhile is not taken back like an open question (0111): ' || pg_temp.invO(20));
+select pg_temp.act(pg_temp.pO(9)::text); select public.answer_job_invite(pg_temp.bO(24), true, '', pg_temp.slot(5, 10));
+select pg_temp.ok(pg_temp.lastO(1) = 'Solo Pro will bring a helper if the visit on DAY is confirmed: Nora Newton. /orders/' || pg_temp.bO(3) and pg_temp.lastO(7) = 'Nora Newton will come to the job on DAY. /friends/job/' || pg_temp.bO(24), 'nothing is promised about a visit that waits for its "Confirm" (0111): ' || coalesce(pg_temp.lastO(1), 'none'));
+reset role; select pg_temp.ok((select string_agg(right(pro_id::text, 2), ',') from public.pro_busy where invite_id = pg_temp.bO(24)) = '09', 'the yes takes the time of the helper, as before (the visit stands in the calendar of the other one already)'); select pg_temp.quietO();
+
+-- 2. A new number is being checked: promised helpers stay promised, nobody says yes and nobody sets off with a helper before it is confirmed
+reset role; set session_replication_role = replica; update public.pros set license_status = 'pending', license_no = '1120508' where id = pg_temp.pO(7); set session_replication_role = origin;
+select public.invites_silent(); select pg_temp.ok(pg_temp.invO(20) = 'yes|-|open' and pg_temp.invO(22) = 'asked|-|open' and pg_temp.invO(27) = 'yes|-|open' and pg_temp.invO(28) = 'yes|-|open' and pg_temp.notesO(7) = 0, 'while a new number is checked no invite is closed, nor one under the license of a company (0111)');
+select pg_temp.act(pg_temp.pO(9)::text); select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite(pg_temp.bO(22), true)$q$, 'invite: their license is being checked%'), 'a yes waits for the check, and says so (0111)');
+select pg_temp.act(pg_temp.pO(7)::text); select pg_temp.ok(pg_temp.refused($q$select public.set_booking_status(pg_temp.bO(4), 'on_the_way')$q$, 'license needed: a helper comes with you%'), 'nobody sets off with a helper while no license is confirmed (0109)');
+select public.close_job_invite(pg_temp.bO(25), 'I can do it alone', null, 'yes'); select public.set_booking_status(pg_temp.bO(4), 'on_the_way');
+select pg_temp.ok((select status from public.bookings where id = pg_temp.bO(4)) = 'on_the_way' and pg_temp.invO(25) = 'cancelled|-|person', 'alone they do: the job is a small one (0109)');
+reset role; set session_replication_role = replica; update public.pros set license_status = 'none', license_no = null where id = pg_temp.pO(7); set session_replication_role = origin;
+select pg_temp.act(pg_temp.pO(9)::text); select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite(pg_temp.bO(22), true)$q$, 'invite: no longer open%'), 'with no number at all the invite is not open any more (0097)');
+
+-- 3. The license ended: the colleagues, the clients and the pro hear it, each what concerns them
+reset role; set session_replication_role = replica; update public.pros set license_status = 'verified', license_no = '1120507', license_checked_at = now() - interval '40 days' where id = pg_temp.pO(7); set session_replication_role = origin; select pg_temp.quietO();
+select pg_temp.act(pg_temp.pO(10)::text); select public.license_decide('pro', pg_temp.pO(7), '1120507', true) as o_l1 \gset
+reset role; select pg_temp.ok(:'o_l1'::jsonb = '{"clients": 1, "helpers": 4}' and pg_temp.invO(20) = 'cancelled|license|site' and pg_temp.invO(21) = 'cancelled|license|site' and pg_temp.invO(22) = 'withdrawn|license|site' and pg_temp.invO(24) = 'cancelled|license|site' and pg_temp.invO(23) = 'yes|-|open',
+  'the invites of a pro whose license ended are closed, the work of this hour goes on (0112): ' || :'o_l1');
+select pg_temp.ok(pg_temp.notesO(8) = 2 and pg_temp.lastO(8, '%') like 'You do not need to come to the job with Solo Pro on DAY: this pro has no confirmed contractor license now, and without one nobody may work for them. /friends/job/%' and pg_temp.notesO(9, 'You do not need to come%') = 1, 'the colleagues read that they do not need to come, and why (0111): ' || pg_temp.lastO(8));
+select pg_temp.ok(pg_temp.notesO(1) = 2 and pg_temp.lastO(1, 'Solo Pro will come to your visit%') = 'Solo Pro will come to your visit on DAY without Fred Friend. /orders/' || pg_temp.bO(1) and pg_temp.lastO(1, 'Solo Pro will come without%') = 'Solo Pro will come without Nora Newton if the visit on DAY is confirmed. /orders/' || pg_temp.bO(3), 'the clients of small jobs read that the pro comes alone (0111): ' || pg_temp.lastO(1));
+select pg_temp.ok(pg_temp.notesO(2) = 1 and pg_temp.lastO(2) = 'Solo Pro cannot come on DAY for now: the job needs a contractor license, and this pro has no confirmed one now. Ask them about it, or pick another pro. /orders/' || pg_temp.bO(2), 'the client whose job needs the license reads that alone, and not that the pro comes without a helper (0112): ' || pg_temp.lastO(2));
+select pg_temp.ok(pg_temp.lastO(7) = 'Your CSLB license #1120507 is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number. Your own open visits that need this license: 1. They cannot start now, and their clients know. Invites to colleagues closed: 4. Without an active contractor license nobody may work for you. /account/profile#license' and pg_temp.notesO(7) = 1, 'and the pro reads both in one note (0112): ' || pg_temp.lastO(7));
+select pg_temp.ok(not exists (select 1 from public.pro_busy where invite_id = pg_temp.bO(24)), 'the time in the calendars is free again');
+-- a new number that was not confirmed
+set session_replication_role = replica; update public.pros set license_status = 'pending', license_no = '1120509' where id = pg_temp.pO(7);
+insert into public.job_invites (id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, created_at) values (pg_temp.bO(26), pg_temp.pO(7), pg_temp.pO(8), pg_temp.slot(3, 10), 2, 'San Mateo', 'Hold the sink', '$90', pg_temp.bO(1), 'yes', now()); set session_replication_role = origin; select pg_temp.quietO();
+select pg_temp.act(pg_temp.pO(10)::text); select public.license_answer(pg_temp.pO(7), '1120509', false) as o_l2 \gset
+reset role; select pg_temp.ok(:'o_l2' = 'done' and pg_temp.invO(26) = 'cancelled|license|site' and pg_temp.notesO(2, 'Solo Pro cannot come on%') = 1 and pg_temp.notesO(8, 'You do not need to come%') = 1
+  and pg_temp.lastO(7) = 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. Check the number and send it again in your account. Your own open visits that need this license: 1. They cannot start now, and their clients know. Invites to colleagues closed: 1. Without an active contractor license nobody may work for you. /account/profile#license', 'a number that was not confirmed ends it in the same way (0112): ' || pg_temp.lastO(7));
+-- the license was the company's, and the person is not in its office any more: the upkeep finds it, once
+set session_replication_role = replica; delete from public.company_members where profile_id = pg_temp.pO(4); set session_replication_role = origin; select pg_temp.quietO();
+select public.invites_silent(); select public.invites_silent();
+select pg_temp.ok(pg_temp.invO(27) = 'cancelled|license|site' and pg_temp.invO(28) = 'yes|-|open' and pg_temp.notesO(4) = 1 and pg_temp.lastO(4) = 'Invites to colleagues closed: 1. Without an active contractor license nobody may work for you. /friends?tab=friends#jobs' and pg_temp.notesO(8) = 1, 'who left the office of a licensed company hires nobody under its license (0111): ' || coalesce(pg_temp.lastO(4), 'none'));
+-- the company is stopped: the invites of its owner go too
+select pg_temp.quietO(); select pg_temp.act(pg_temp.pO(10)::text); begin; select public.refuse_check('company', pg_temp.pO(90), 'The number belongs to somebody else', 'verified') as o_l3 \gset
+reset role; select pg_temp.ok((:'o_l3'::jsonb ->> 'helpers')::int = 1 and pg_temp.invO(28) = 'cancelled|license|site' and pg_temp.lastO(3) like 'NovaFides stopped the page of your company: The number belongs to somebody else.% Invites to colleagues closed: 1. Without an active contractor license nobody may work for you. /business' and pg_temp.notesO(9, 'You do not need to come%') = 1, 'the invites under the license of a stopped company are closed too (0112): ' || :'o_l3'); rollback;
+
+-- a page is stopped: the helper of its visit reads why, and its client one thing, not two
+select pg_temp.quietO(); select pg_temp.act(pg_temp.pO(10)::text); begin; select public.refuse_check('pro', pg_temp.pO(12), 'The photo is of somebody else', 'verified') as o_l4 \gset
+reset role; select pg_temp.ok(pg_temp.invO(29) = 'cancelled|stopped|site' and pg_temp.notesO(8) = 1 and pg_temp.lastO(8) = 'You do not need to come to the job with Paul Poster on DAY: NovaFides stopped their page. /friends/job/' || pg_temp.bO(29) and pg_temp.notesO(1) = 1
+  and pg_temp.lastO(1) = 'Paul Poster cannot come on DAY: NovaFides stopped their page. The visit is closed. You can pick another pro. /orders/' || pg_temp.bO(9), 'nobody reads that the stopped pro called the job off, or comes without a helper (0111): ' || pg_temp.lastO(8) || ' ' || pg_temp.notesO(1)); rollback;
+
+-- 4. Parts and photos of a job of the company, and who has left it
+select pg_temp.act(pg_temp.pO(5)::text); select pg_temp.ok((select count(*) from public.pro_photos where pro_id = auth.uid()) = 4 and (select count(*) from public.job_parts where pro_id = auth.uid()) = 1, 'on the team a technician has the parts and the photos of their jobs');
+reset role; insert into public.notifications (user_id, body, link, email_req, email_redo) values (pg_temp.pO(5), 'About the visit under way.', '/orders/' || pg_temp.bO(5), 11201, true), (pg_temp.pO(5), 'About the account.', '/account', 11201, true);
+select pg_temp.act(pg_temp.pO(3)::text); select public.company_remove_member(pg_temp.pO(90), pg_temp.pO(5));
+select pg_temp.act(pg_temp.pO(5)::text);
+select pg_temp.ok((select string_agg(right(id::text, 2), ' ' order by id) from public.pro_photos where pro_id = auth.uid()) = '31 32 33' and (select count(*) from public.job_parts where pro_id = auth.uid()) = 0, 'who has left keeps their own photos, the ones the client agreed to show and those of the visit under way (0109): ' || (select string_agg(right(id::text, 2), ' ' order by id) from public.pro_photos where pro_id = auth.uid()));
+delete from public.pro_photos where id in (pg_temp.bO(30), pg_temp.bO(31)); delete from public.job_parts where booking_id = pg_temp.bO(6); update public.pro_photos set public = true where id = pg_temp.bO(30); update public.pro_photos set public = false where id = pg_temp.bO(31);
+reset role; select pg_temp.ok((select string_agg(right(id::text, 2) || public, ' ' order by id) from public.pro_photos where booking_id = pg_temp.bO(6)) = '30false 31true' and (select count(*) from public.job_parts where booking_id = pg_temp.bO(6)) = 1, 'and takes nothing away from the finished job of the company (0109)');
+select pg_temp.act(pg_temp.pO(2)::text); select pg_temp.ok((select count(*) from public.pro_photos where booking_id = pg_temp.bO(6)) = 2 and (select count(*) from public.job_parts where booking_id = pg_temp.bO(6)) = 1, 'its client has them all the same');
+select pg_temp.act(pg_temp.pO(3)::text); select pg_temp.ok((select count(*) from public.pro_photos where booking_id = pg_temp.bO(6)) = 2 and (select count(*) from public.job_parts where booking_id = pg_temp.bO(6)) = 1, 'and its office');
+select pg_temp.act(null); select pg_temp.ok((select string_agg(right(id::text, 2), ' ' order by id) from public.pro_photos where pro_id = pg_temp.pO(5)) = '31 32', 'a visitor sees what is open to everybody, as before');
+-- the visit they were at is done: the notes that lead to it go, and the email that was to carry them is not sent again
+select pg_temp.act(pg_temp.pO(5)::text); select pg_temp.ok((select count(*) from public.notifications where user_id = auth.uid() and link = '/orders/' || pg_temp.bO(5)) >= 1, 'a note about the visit under way opens it'); select public.set_booking_status(pg_temp.bO(5), 'done');
+reset role; select pg_temp.ok(not exists (select 1 from public.notifications where user_id = pg_temp.pO(5) and link like '/orders/%') and (select email_cut and not email_redo from public.notifications where user_id = pg_temp.pO(5) and body = 'About the account.'), 'with the end of that visit no note leads to a page that is closed to them (0109)');
+-- the office gives a visit to somebody else: the same for whoever had it, and for nobody else
+insert into public.notifications (user_id, body, link) values (pg_temp.pO(6), 'About the visit of next week.', '/orders/' || pg_temp.bO(7)), (pg_temp.pO(6), 'About the old visit.', '/orders/' || pg_temp.bO(8)), (pg_temp.pO(2), 'For the client.', '/orders/' || pg_temp.bO(7));
+select pg_temp.act(pg_temp.pO(3)::text); select public.office_assign(pg_temp.bO(7), pg_temp.pO(3), b.starts_at, b.starts_at) from public.bookings b where b.id = pg_temp.bO(7);
+reset role; select pg_temp.ok((select pro_id from public.bookings where id = pg_temp.bO(7)) = pg_temp.pO(3) and pg_temp.notesO(6, 'About the visit of next week.') = 0 and pg_temp.notesO(6, 'About the old visit.') = 1 and pg_temp.notesO(2, 'For the client.') = 1, 'a visit given to another technician takes its notes with it (0109)');
+
+-- 5. "I can't make it" about a visit whose day has passed: the office does not read that the client knows
+select pg_temp.quietO(); select pg_temp.act(pg_temp.pO(6)::text); select public.cant_make_it(pg_temp.bO(8), 'Nobody was at home');
+reset role; select pg_temp.ok((select e.payload ->> 'told' from public.booking_events e where e.booking_id = pg_temp.bO(8) and e.type = 'turned_back') = 'false' and pg_temp.notesO(1) = 0 and pg_temp.lastO(3) like 'Tom Tech says the visit for DAY did not take place.%' and (select note || '|' || (author_id = pg_temp.pO(6)) from public.office_requests where booking_id = pg_temp.bO(8) and closed_at is null) = 'Nobody was at home|true', 'the record says that the client was not told (0109): ' || pg_temp.lastO(3));
+
+-- 6. Put back under a record that is removed itself
+set session_replication_role = replica; insert into public.posts (id, pro_id, body, audience, hidden_at) values (pg_temp.bO(50), pg_temp.pO(12), 'A new boiler', 'public', now());
+insert into public.post_comments (post_id, user_id, author_name, body) values (pg_temp.bO(50), pg_temp.pO(11), 'Rita W.', 'Is it loud?') returning id as o_c1 \gset
+set session_replication_role = origin; select pg_temp.quietO(); select pg_temp.act(pg_temp.pO(10)::text); select public.remove_thing('comment', :'o_c1', 'rude', '') as o_t1 \gset
+select coalesce(public.decide_removed(:'o_t1', true, '', 'none'), 'nothing') as o_d1 \gset
+reset role; select pg_temp.ok(:'o_d1' = 'under' and pg_temp.lastO(11) = 'Your comment may stand on the site again, but what it stood under was removed, so nobody sees it now. /account/removed#r-' || :'o_t1', 'the writer does not read that it is back on the site, and the note opens a page that is there (0112): ' || :'o_d1' || ' ' || pg_temp.lastO(11));
+select pg_temp.act(pg_temp.pO(11)::text); select pg_temp.ok((select string_agg(id::text, ',') from public.my_removed_under()) = :'o_t1', 'their page of removed records knows it (0112)');
+select pg_temp.act(pg_temp.pO(1)::text); select pg_temp.ok(not exists (select 1 from public.my_removed_under()), 'nobody else''s does');
+reset role; set session_replication_role = replica; update public.posts set hidden_at = null where id = pg_temp.bO(50); set session_replication_role = origin;
+select pg_temp.act(pg_temp.pO(11)::text); select pg_temp.ok(not exists (select 1 from public.my_removed_under()) and (select count(*) from public.post_comments where id = :o_c1) = 1, 'and when the post is back the comment stands under it again');
+select pg_temp.act(pg_temp.pO(10)::text); select public.remove_thing('comment', :'o_c1', 'spam', '') as o_t2 \gset
+select coalesce(public.decide_removed(:'o_t2', true, '', 'none'), 'nothing') as o_d2 \gset
+reset role; select pg_temp.ok(:'o_d2' = 'nothing' and pg_temp.lastO(11) = 'Your comment is back on the site. /feed/' || pg_temp.bO(50) || '#c-' || :'o_c1', 'under a post that stands it is back, as before: ' || pg_temp.lastO(11));
+
+-- 7. Accept, take back, turn down
+select pg_temp.act(pg_temp.pO(8)::text); insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.pO(9)); select public.remove_friend(pg_temp.pO(9), true);
+select pg_temp.act(pg_temp.pO(9)::text); insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.pO(8));
+reset role; select pg_temp.ok((select string_agg(right(pro_id::text, 1) || right(colleague_id::text, 1), ',') from public.pro_contacts where pro_id in (pg_temp.pO(8), pg_temp.pO(9))) = '98', '"Accept" on a request that was taken back is a request of one''s own (0111)');
+select pg_temp.act(pg_temp.pO(8)::text); select public.decline_friend(pg_temp.pO(9)); reset role; select pg_temp.ok((select declined_at is not null from public.friend_asks where from_id = pg_temp.pO(9) and to_id = pg_temp.pO(8)), 'and can be turned down as before');
+
+-- 8. Who may call what is new
+select pg_temp.ok((select bool_and(not has_function_privilege('anon', p.oid, 'EXECUTE') and has_function_privilege('authenticated', p.oid, 'EXECUTE')) and count(*) = 6 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+    and p.proname in ('my_removed_under', 'decide_removed', 'close_job_invite', 'answer_job_invite', 'decline_friend', 'company_remove_member'))
+  and (select bool_and(not has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('anon', p.oid, 'EXECUTE')) and count(*) = 10 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+    and p.proname in ('tidy_notes', 'job_left_tidy_notes', 'member_left_tidy_notes', 'friend_pair', 'invite_licensed', 'invites_need_license', 'license_visits_told', 'license_tail', 'close_invite', 'invites_end')), 'the inner ones are for nobody, the others for people who are signed in, and each is there once (0112)');
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

@@ -51,7 +51,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificDayPlus, pacificToday, prefLabel, slotLabel } from '@/lib/time';
 import { callName } from '@/lib/display-name';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
-import { read } from '@/lib/read';
+import { extra, read } from '@/lib/read';
 import { QUOTE_COLS, quoteViews } from '@/lib/quote-views';
 import { wishedDay } from '@/lib/office';
 import { phoneOfNotes } from '@/lib/today-offline';
@@ -101,6 +101,10 @@ export default async function Order({ params, searchParams }: { params: Promise<
     .eq('booking_id', id).is('closed_at', null).order('created_at')) : [];
   const reqs = (reqRows ?? []) as { id: string; kind: 'cant_make' | 'other_tech'; note: string; author_id: string | null; created_at: string }[];
   const myReq = (k: string) => reqs.find((r) => r.kind === k && r.author_id === me.id);
+  // Who told the office "I can't make it": the technician of the visit, or one who has left the team since and whose words still wait here with it (0109).
+  const others = staff ? [...new Set(reqs.filter((r) => r.kind === 'cant_make' && r.author_id && r.author_id !== o.pro_id).map((r) => r.author_id!))] : [];
+  const names = new Map((others.length ? ((extra(await sb.from('pros').select('id, display_name').in('id', others)) ?? []) as { id: string; display_name: string }[]) : []).map((p) => [p.id, p.display_name]));
+  const whoSaid = (r: { author_id: string | null }): string => (r.author_id && r.author_id !== o.pro_id ? names.get(r.author_id) : o.pro?.display_name) ?? tr('The technician');
   // The technician opened a visit given to them: the office sees "seen" (once; 0088).
   if (role === 'pro' && o.pro_id === me.id && !o.tech_seen_at && !['done', 'cancelled'].includes(o.status)) await sb.rpc('visit_seen', { b_id: id });
   // The phone the client gave with the request: a Call button for the pro and the office, from the yes to the visit on (the client reads
@@ -161,7 +165,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const eta = o.eta_at && ['confirmed', 'on_the_way'].includes(o.status) && new Date(o.eta_at).getTime() > Date.now() - 3 * 36e5 ? o.eta_at : null;
   const etaOver = eta != null && new Date(eta).getTime() < Date.now() - 10 * 6e4; // (ten minutes: as the office's board counts it)
   // The technician had set off and could not make it (0109): until something new is said about the visit, that is what its client reads.
-  const turned = o.status === 'confirmed' && !unclosed && events.filter((e) => ['turned_back', 'tech_kept', 'assigned', 'reassigned', 'swap_accepted', 'office_time', 'rescheduled', 'late', 'status'].includes(e.type)).pop()?.type === 'turned_back';
+  const lastWord = events.filter((e) => ['turned_back', 'tech_kept', 'assigned', 'reassigned', 'swap_accepted', 'office_time', 'rescheduled', 'late', 'status'].includes(e.type)).pop();
+  const turned = o.status === 'confirmed' && !unclosed && lastWord?.type === 'turned_back' && lastWord.payload?.told !== false;
   // The work photo the client started from ("Ask for a job like this").
   const refPhoto: any = o.ref_photo_id ? read(await sb.from('pro_photos').select('id, url, title, price').eq('id', o.ref_photo_id).maybeSingle()) : null;
   o.photo = refPhoto; // what the photo costs: tells a price per hour from the price of the job on the photo (lib/order-price)
@@ -343,14 +348,15 @@ export default async function Order({ params, searchParams }: { params: Promise<
       <div className="card" style={{ padding: 18, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <span className={`ostatus ${ph.tone}`}>{tr(ph.text)}</span>
         {staff && reqs.map((r) => <div key={r.id} className="note office-ask" role="status" style={{ margin: 0 }}>
-          <b>{r.kind === 'cant_make' ? tr(visitPassed(o, 0, new Date(r.created_at).getTime()) ? '{name} says this visit did not take place' : '{name} can’t make it to this visit', { name: o.pro?.display_name ?? tr('The technician') }) : tr('{name} asks for another technician', { name: clientName || tr('The client') })}</b>
+          <b>{r.kind === 'cant_make' ? tr(visitPassed(o, 0, new Date(r.created_at).getTime()) ? '{name} says this visit did not take place' : '{name} can’t make it to this visit', { name: whoSaid(r) }) : tr('{name} asks for another technician', { name: clientName || tr('The client') })}</b>
           <span className="mu xs"> · {inlineSlot(r.created_at, tr, lang)}</span>
           {r.note && <div className="sm">“{r.note}”</div>}
-          {r.kind === 'cant_make' && turned && <div className="sm">{tr('The client knows that {name} turned back, and waits for word from your office.', { name: o.pro?.display_name ?? tr('The technician') })}</div>}
+          {r.kind === 'cant_make' && (turned || (!o.pro_id && events.some((e) => e.type === 'turned_back' && e.payload?.told !== false && Date.parse(e.created_at) >= Date.parse(r.created_at)))) && <div className="sm">{tr('The client knows that {name} turned back, and waits for word from your office.', { name: whoSaid(r) })}</div>}
           <div className="chips" style={{ marginTop: 8 }}>
             <Link className="btn sm" href={assignHref}>{tr('Give it to another technician')}</Link>
-            <ActionForm action={closeOfficeRequest}><input type="hidden" name="req" value={r.id} /><input type="hidden" name="back" value={`/orders/${id}`} />
-              <button className="btn ghost sm">{tr('Keep the technician')}</button></ActionForm>
+            {/* (somebody who is not on this visit any more cannot be kept on it) */}
+            {o.pro_id && (r.kind === 'other_tech' || r.author_id === o.pro_id) && <ActionForm action={closeOfficeRequest}><input type="hidden" name="req" value={r.id} /><input type="hidden" name="back" value={`/orders/${id}`} />
+              <button className="btn ghost sm">{tr('Keep the technician')}</button></ActionForm>}
           </div>
           <span className="mu xs">{tr(r.kind === 'cant_make' ? 'Or cancel the visit below. The client does not see this note.' : proInOffice ? 'Or cancel the visit below.' : 'Or cancel the visit below. The technician does not see this note.')}</span>
         </div>)}

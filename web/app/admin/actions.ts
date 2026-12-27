@@ -97,7 +97,7 @@ export async function licenseEnded(_p: S, f: FormData): Promise<S> {
     if (silent) return NOT_SAVED;
     return done(!now?.license_no || now.license_no === lic ? 'before' : 'changed', 'lapsed', { kind, who: id });
   }
-  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way, c: data?.clients });
+  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way, c: data?.clients, h: data?.helpers });
 }
 
 /** "Profiles on other sites": the admin opened the links and decides about the ones shown on the page (the hidden "links" field). The
@@ -166,7 +166,7 @@ export async function refusePage(_p: S, f: FormData): Promise<S> {
   // (the card is drawn again with the new request, and what was typed stays)
   if (error?.message.includes('asked again')) { revalidatePath('/admin'); return { error: 'There is a new request to look again since you opened this page: it stands on the card now. Read it, then press the button again: your words are still here.' }; }
   if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? GONE : notSaved(error, f);
-  return done('stopped', at, { kind, who: id, n: data?.closed, b: data?.back, q: data?.quotes, on: data?.under_way });
+  return done('stopped', at, { kind, who: id, n: data?.closed, b: data?.back, q: data?.quotes, on: data?.under_way, h: data?.helpers });
 }
 /** "For the NovaFides team" on the page of a pro (TeamBox): the marks of a page that is open already, for the name and the photo that stand
  *  in the box. The marks, the note to the pro and the journal are one step of the database (admin_marks, 0112). */
@@ -332,11 +332,12 @@ export async function keepThing(_p: S, f: FormData): Promise<S> {
 async function decideRemoved(f: FormData, back: boolean): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
   // (`was`: the decision the card showed. Another one stands there now: decided in another window)
-  const { error } = await sb.rpc('decide_removed', { r: s(f, 'id'), back, words: words(f), seen: s(f, 'was') || null });
+  const { data, error } = await sb.rpc('decide_removed', { r: s(f, 'id'), back, words: words(f), seen: s(f, 'was') || null });
   if (error?.message.includes('decided meanwhile')) return done('before', 'again');
   if (error) return { error: thingError(error, f) };
   refreshOpen();
-  return done(back ? 'back' : await writerGone(sb, s(f, 'id')) ? 'stays-removed-gone' : 'stays-removed', 'again');
+  // ('under': the post or the question it stood under is removed too, so nobody sees it yet)
+  return done(back ? data === 'under' ? 'back-under' : 'back' : await writerGone(sb, s(f, 'id')) ? 'stays-removed-gone' : 'stays-removed', 'again');
 }
 export async function putBack(_p: S, f: FormData): Promise<S> { return decideRemoved(f, true); }
 export async function staysRemoved(_p: S, f: FormData): Promise<S> { return decideRemoved(f, false); }

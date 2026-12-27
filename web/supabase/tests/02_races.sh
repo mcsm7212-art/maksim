@@ -1798,3 +1798,72 @@ grep -q 'may go: false, another: true, closed: false, another: true' "$T/z" || f
 grep -q 'posts_submit_key' "$T/x" || fail "the second press was not refused: $(cat "$T/x")"
 [ "$(q "select count(*) || ',' || max(audience) from public.posts where pro_id = '$MIKE'")" = '1,public' ] || fail "the post does not stand once: $(q "select count(*), string_agg(audience, ';') from public.posts where pro_id = '$MIKE'")"
 echo "ok  the form of a post pressed twice at the same moment, once for everybody and once for friends: one post, and its photo stays (0109)"
+# 60) one pro takes a friend request back at the moment the other one accepts it: the second waits for the first. Accepted first, "Take back" is
+# refused and the two are friends; taken back first, "Accept" is a request of its own. Before, each read the list as it was before the other, and a
+# friendship nobody wanted to end was over, or one of the two stood on the other's list alone (0111)
+F60="'$MIKE', '$HOST'"
+friends60() { q "select coalesce(string_agg(case when pro_id = '$MIKE' then 'asked' else 'accepted' end, ' ' order by pro_id = '$MIKE' desc), 'none') from public.pro_contacts where pro_id in ($F60) and colleague_id in ($F60)"; }
+ask60() { q "set session_replication_role = replica; update public.pros set status = 'verified' where id in ($F60); delete from public.pro_contacts where pro_id in ($F60) and colleague_id in ($F60); delete from public.friend_asks where from_id in ($F60) and to_id in ($F60); delete from public.user_blocks where user_id in ($F60) and blocked_id in ($F60); insert into public.pro_contacts (pro_id, colleague_id) values ('$MIKE', '$HOST'); insert into public.friend_asks (from_id, to_id) values ('$MIKE', '$HOST');" >/dev/null; }
+YES60="insert into public.pro_contacts (pro_id, colleague_id) values ('$HOST', '$MIKE');" BACK60="select public.remove_friend('$HOST', true);"
+rm -f "${T:?}"/*.pid; ask60
+{ me a; as "$HOST"; echo "begin; $YES60 select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$MIKE"; echo "$BACK60"; } | $P >/dev/null 2>"$T/x" &
+waited a b "\"Take back\" did not wait for the \"Accept\":" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the \"Accept\" failed: $(cat "$T/w")"
+grep -q 'friends: accepted meanwhile' "$T/x" || fail "an accepted request was taken back: $(cat "$T/x")"
+[ "$(friends60)" = 'asked accepted' ] || fail "the two are not friends: $(friends60)"
+rm -f "${T:?}"/*.pid; ask60
+{ me a; as "$MIKE"; echo "begin; $BACK60 select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$HOST"; echo "$YES60"; } | $P >/dev/null 2>"$T/x" &
+waited a b "\"Accept\" did not wait for the \"Take back\":" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "one of the two failed: $(cat "$T/w" "$T/x")"
+[ "$(friends60),$(q "select count(*) from public.friend_asks where from_id = '$HOST' and to_id = '$MIKE'")" = 'accepted,1' ] || fail "the \"Accept\" behind a \"Take back\" is not a request of its own: $(friends60)"
+q "set session_replication_role = replica; delete from public.pro_contacts where pro_id in ($F60) and colleague_id in ($F60); delete from public.friend_asks where from_id in ($F60) and to_id in ($F60);" >/dev/null
+echo "ok  \"Take back\" and \"Accept\" of a friend request at the same moment: one waits for the other, and both lists say the same (0111)"
+
+# 61) the administrator stops a pro's page at the moment the client moves a visit a helper comes to. The move holds the visit and then asks the helper
+# anew; the stop held the invites first and then wanted the visit, so the database cancelled one of the two as a deadlock. The first session holds the
+# visit alone, as the first step of the move does, and moves it only when the stop is already waiting (0112)
+rm -f "${T:?}"/*.pid
+q "set session_replication_role = replica; update public.pros set status = 'verified', license_status = 'verified', license_no = '1000044' where id = '$MIKE'; delete from public.refusals where pro_id = '$MIKE'; delete from public.bookings where pro_id = '$MIKE' and starts_at > now() and status <> 'done'; delete from public.job_invites where from_id = '$MIKE';" >/dev/null
+B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$MIKE', 'faucet-replacement', 'confirmed', 'client', 350, '61 Race St, San Mateo, CA 94401', $(at 6 10)) returning id;")
+I=$(q "set session_replication_role = replica; insert into public.job_invites (from_id, to_id, starts_at, hours, city, task, pay, booking_id, status) values ('$MIKE', '$HOST', $(at 6 10), 2, 'San Mateo', 'Help with a heater', '\$100', '$B', 'yes') returning id;")
+[ -n "$B" ] && [ -n "$I" ] || fail "could not make the visit and the invite for case 61"
+{ me a; echo "begin; select 1 from public.bookings where id = '$B' for update; select pg_sleep(3);"; as "$UC"; echo "select public.reschedule_booking('$B', $(at 7 12)); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$UE"; echo "select public.refuse_check('pro', '$MIKE', 'The photo is of somebody else', 'verified');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the stop did not wait for the move of the visit:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled the move or the stop as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the move or the stop failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select (select status from public.bookings where id = '$B') || ',' || (select status || ',' || coalesce(closed_why, '-') from public.job_invites where id = '$I') || ',' || (select status from public.pros where id = '$MIKE')")" = 'cancelled,withdrawn,stopped,suspended' ] \
+  || fail "the visit, the invite or the page is not closed: $(q "select (select status from public.bookings where id = '$B') || ',' || (select status || ',' || coalesce(closed_why, '-') from public.job_invites where id = '$I') || ',' || (select status from public.pros where id = '$MIKE')")"
+q "set session_replication_role = replica; update public.pros set status = 'verified' where id = '$MIKE'; delete from public.refusals where pro_id = '$MIKE';" >/dev/null
+echo "ok  the administrator stops a page at the moment a client moves a visit with a helper: the stop waits, then closes the visit and the invite, no deadlock (0112)"
+
+# 62) the owner takes a technician off the team at the moment a manager gives that technician's visit to somebody else. Both tidy the notes the
+# technician cannot open any more; the removal did so before it asked for the visits, and the two waited for each other (0109). The first session holds
+# the visit alone, as "Assign" does, and gives it away only when the removal is already waiting
+rm -f "${T:?}"/*.pid; onteam
+q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO', '$TECH2', 'technician') on conflict do nothing; update public.pros set company_id = '$CO', status = 'verified' where id = '$TECH2'; delete from public.bookings where pro_id in ('$TECH', '$TECH2') and starts_at > now() and status <> 'done';" >/dev/null
+B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, company_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UD', '$CO', '$TECH', 'faucet-replacement', 'confirmed', 'office', 350, '62 Race St, San Mateo, CA 94401', $(at 8 10)) returning id;")
+[ -n "$B" ] || fail "could not make the visit for case 62"
+q "insert into public.notifications (user_id, body, link) values ('$TECH', 'About the visit of case 62', '/orders/$B');" >/dev/null
+{ me a; echo "begin; select 1 from public.pros where id = '$TECH2' for share; select 1 from public.bookings where id = '$B' for update; select pg_sleep(3);"; as "$OWNER"; echo "select public.office_assign('$B', '$TECH2', null, $(at 8 10)); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$OWNER"; echo "select public.company_remove_member('$CO', '$TECH');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the removal did not wait for the visit:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled \"Assign\" or the removal as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "\"Assign\" or the removal failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select (select status || ',' || (pro_id = '$TECH2') from public.bookings where id = '$B') || ',' || (select count(*) from public.company_members where company_id = '$CO' and profile_id = '$TECH') || ',' || (select count(*) from public.notifications where user_id = '$TECH' and link = '/orders/$B')")" = 'confirmed,true,0,0' ] \
+  || fail "the visit, the team or the notes are not as they should be: $(q "select (select status || ',' || coalesce(pro_id::text, 'nobody') from public.bookings where id = '$B') || ',' || (select count(*) from public.company_members where company_id = '$CO' and profile_id = '$TECH') || ',' || (select count(*) from public.notifications where user_id = '$TECH' and link = '/orders/$B')")"
+echo "ok  a technician is taken off the team at the moment their visit goes to somebody else: the removal waits, both finish, and no note leads to that visit (0109)"

@@ -45,9 +45,12 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^(.+) comes about (\\d+) min later than the client was told: around ${S}\\. The visit is at ${S}\\.$`), '{a} comes about {b} min later than the client was told: around {c}. The visit is at {d}.'],
   [/^(.+) will come after all: the office of (.+) kept them on your visit\.$/, '{a} will come after all: the office of {b} kept them on your visit.'],
   [/^NovaFides checked (.+): the office can give them visits now\.$/, 'NovaFides checked {a}: the office can give them visits now.'],
-  // The clients of a pro whose license ended: the visit stays open, they decide (0112).
-  [new RegExp(`^(.+) cannot come on ${S} for now: the job needs a contractor license, and the license of this pro is not active in the official list\\. Ask them about it, or pick another pro\\.$`), '{a} cannot come on {b} for now: the job needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro.'],
-  [/^(.+) cannot do your job for now: it needs a contractor license, and the license of this pro is not active in the official list\. Ask them about it, or pick another pro\.$/, '{a} cannot do your job for now: it needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro.'],
+  // The clients of a pro who has no confirmed license any more: the visit stays open, they decide (0112).
+  [new RegExp(`^(.+) cannot come on ${S} for now: the job needs a contractor license, and this pro has no confirmed one now\\. Ask them about it, or pick another pro\\.$`), '{a} cannot come on {b} for now: the job needs a contractor license, and this pro has no confirmed one now. Ask them about it, or pick another pro.'],
+  [/^(.+) cannot do your job for now: it needs a contractor license, and this pro has no confirmed one now\. Ask them about it, or pick another pro\.$/, '{a} cannot do your job for now: it needs a contractor license, and this pro has no confirmed one now. Ask them about it, or pick another pro.'],
+  // What stands behind the news about a license or a stopped page (TAIL below), or alone (0111, 0112).
+  [/^Your own open visits that need this license: (\d+)\. They cannot start now, and their clients know\.$/, 'Your own open visits that need this license: {a}. They cannot start now, and their clients know.'],
+  [/^Invites to colleagues closed: (\d+)\. Without an active contractor license nobody may work for you\.$/, 'Invites to colleagues closed: {a}. Without an active contractor license nobody may work for you.'],
   // How long a visit takes (0104).
   [new RegExp(`^The job with (.+) takes ${L} by your quote, but your next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by your quote, but your next visit starts at {c}. Move one of the two visits.'],
   [new RegExp(`^The job with (.+) takes ${L} by the quote of (.+), but their next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by the quote of {c}, but their next visit starts at {d}. Move one of the two visits.'],
@@ -94,8 +97,6 @@ const PATTERNS: [RegExp, string][] = [
   [/^NovaFides stopped your page: ([^]+)\.$/, 'NovaFides stopped your page: {a}.'],
   [/^NovaFides stopped the page of your company: ([^]+)\.$/, 'NovaFides stopped the page of your company: {a}.'],
   [/^A warning from NovaFides: ([^]+)\.$/, 'A warning from NovaFides: {a}.'],
-  [/^Your CSLB license #(\S+) is not active in the official list\. Jobs of \$1,000 or more and jobs with a permit are closed until you send an active number\. Your own open visits that need this license: (\d+)\. They cannot start now, and their clients know\.$/, 'Your CSLB license #{a} is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number. Your own open visits that need this license: {b}. They cannot start now, and their clients know.'],
-  [/^Your CSLB license #(\S+) is not active in the official list\. The license of (.+) still covers your jobs\. Your own open visits that need this license: (\d+)\. They cannot start now, and their clients know\.$/, 'Your CSLB license #{a} is not active in the official list. The license of {b} still covers your jobs. Your own open visits that need this license: {c}. They cannot start now, and their clients know.'],
   [/^We checked your page again: it is open, and clients can ask you for visits\. We could not confirm your CSLB license number, so it was removed\. The license of (.+) still covers your jobs\.$/, 'We checked your page again: it is open, and clients can ask you for visits. We could not confirm your CSLB license number, so it was removed. The license of {a} still covers your jobs.'],
   [/^Your CSLB license #(\S+) is not active in the official list\. Jobs of \$1,000 or more and jobs with a permit are closed until you send an active number\.$/, 'Your CSLB license #{a} is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.'],
   [/^Your CSLB license #(\S+) is not active in the official list\. The license of (.+) still covers your jobs\.$/, 'Your CSLB license #{a} is not active in the official list. The license of {b} still covers your jobs.'],
@@ -195,10 +196,13 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^(.+) cannot come to the job on ${S} after all\\.$`), '{a} cannot come to the job on {b} after all.'],
   [new RegExp(`^(.+) called off the job on ${S}\\.$`), '{a} called off the job on {b}.'],
   [new RegExp(`^You do not need to come to the job with (.+) on ${S}: the visit was cancelled or changed\\.$`), 'You do not need to come to the job with {a} on {b}: the visit was cancelled or changed.'],
+  [new RegExp(`^You do not need to come to the job with (.+) on ${S}: this pro has no confirmed contractor license now, and without one nobody may work for them\\.$`), 'You do not need to come to the job with {a} on {b}: this pro has no confirmed contractor license now, and without one nobody may work for them.'],
+  [new RegExp(`^You do not need to come to the job with (.+) on ${S}: NovaFides stopped their page\\.$`), 'You do not need to come to the job with {a} on {b}: NovaFides stopped their page.'],
   [new RegExp(`^(.+) moved the job to ${S}\\. Can you still come\\?$`), '{a} moved the job to {b}. Can you still come?'],
   [new RegExp(`^(.+) will bring a helper to your visit on ${S}: (.+)\\.$`), '{a} will bring a helper to your visit on {b}: {c}.'],
   [new RegExp(`^(.+) will come to your visit on ${S} without (.+)\\.$`), '{a} will come to your visit on {b} without {c}.'],
   [new RegExp(`^(.+) will come without (.+) if the visit on ${S} is confirmed\\.$`), '{a} will come without {b} if the visit on {c} is confirmed.'],
+  [new RegExp(`^(.+) will bring a helper if the visit on ${S} is confirmed: (.+)\\.$`), '{a} will bring a helper if the visit on {b} is confirmed: {c}.'],
   // A job passed to a colleague (0052, 0093): the client is asked, then both sides hear the answer.
   [/^(.+) cannot take your job and suggests (.+)\. Your answer is needed\.$/, '{a} cannot take your job and suggests {b}. Your answer is needed.'],
   [/^(.+) agreed: the job goes to (.+)\.$/, '{a} agreed: the job goes to {b}.'],
@@ -309,9 +313,13 @@ const COUNTS: [RegExp, Forms][] = [
 ];
 // A day the database writes as "YYYY-MM-DD" (the day a review goes public), in words in the reader's language.
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Behind the news of a license that ended, or of a stopped page, stands what it closed, each in a sentence of its own (0112: license_tail, refuse_check).
+ *  They are worded one by one, so the news in front needs no second form for every one of them. */
+const TAIL = / (?:Your own open visits that need this license: \d+\. They cannot start now, and their clients know\.|Invites to colleagues closed: \d+\. Without an active contractor license nobody may work for you\.)$/;
 export function noteText(body: string, tr: T, lang: Lang = 'en'): string {
   const direct = tr(body);
   if (direct !== body) return direct;
+  const tail = TAIL.exec(body); if (tail) return `${noteText(body.slice(0, tail.index), tr, lang)} ${noteText(tail[0].slice(1), tr, lang)}`;
   for (const [re, f] of COUNTS) { const m = body.match(re); if (m) return nForm(Number(m[1]), lang, f); }
   const long = (x: string) => { const m = x.match(LEN); return m ? nForm(Number(m[1]), lang, m[2] === 'day' ? FORMS.days : FORMS.hours) : x; };
   const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x && DAY.test(x) ? dayWords(x, lang) : nameInText(long(x ?? ''), tr, lang));

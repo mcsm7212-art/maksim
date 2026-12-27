@@ -4,7 +4,7 @@ import type { Piece } from './book-made';
  * A request of the booking form had arrived with the first press, only the answer was lost, and by the next one the form said
  * something else. That order opens, and what it does not hold must not be gone: it waits in this tab for the order page, which
  * shows it with a button to take it into the chat (components/LaterWords). It goes with the other drafts at a sign-out, or when
- * another account signs in (lib/drafts BOOK_KEY).
+ * another account signs in (lib/drafts TAB_KEY).
  */
 export type Later = { _uid: string; at: number; /** the job by its name */ job: string; t: string; day: string; notes: string; qa: string; address: string; phone: string; photos: string[]; /** photos added after it did not come back with the page */ lost?: boolean };
 export const laterKey = (order: string) => `nf_book_later_${order}`;
