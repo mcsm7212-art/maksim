@@ -32,13 +32,15 @@ const SOME_PIPES = /\b(one|two|three|some|few|couple|pieces?|parts?|sections?|un
 const PANEL_DOOR = /\b(doors?|locks?|puertas?|puertit[ao]s?|cerraduras?|chapas?)\b|(^|[^\p{L}])(двер|замок|замк|замоч)/iu;
 /** A panel that has nothing to do with electricity: of a fence, a cabinet, a wall, a shower. */
 const PLAIN_PANEL = /\b(fenc\p{L}*|gates?|cabinets?|cupboards?|closets?|furniture|dressers?|drywall|sheetrock|plywood|wood(en)?|glass|showers?|tubs?|bath\p{L}*|toilets?|windows?|skylights?|siding|ceilings?|roofs?|acoustic|dishwashers?|fridges?|refrigerators?|ovens?|access panels?|wall panels?|panel(l)?ing|cercas?|vallas?|bardas?|rejas?|gabinetes?|alacenas?|muebles?|tablaroca|yeso|madera|vidrio|duchas?|regaderas?|ventanas?|techos?|lavavajillas|refrigerador|horno|paneles? de pared)\b|(^|[^\p{L}])(забор|калитк|ворот|шкаф|мебел|кухонн|гипсокартон|фанер|дерев|стекл|душев|душа|ванн|туалет|окн|окон|сайдинг|потол|стенов|декоратив|пластиков|фасад|посудомо|холодильник|духов)/iu;
+/** "Upgrade my panel for a new oven", "panel upgrade for a hot tub": the oven is why the electrical panel grows. */
+const BIGGER_PANEL = /\bupgrad\p{L}*\s+((my|our|the|a|an|main|old|existing|service|home|house)\s+)*panels?\s.*\b(for|because|to|so)\b|(^|\b(main|service|my|our|the|a|need|want|new|do)\s+)panel upgrades?\b|\b(bigger|larger)\s+(main\s+)?panel\b|\b(ampli|actualiz|aument)\p{L}*\s+((el|mi|un|nuestro)\s+)?(panel|tablero)\b|\b(panel|tablero)\s+m[aá]s\s+(grande|potente)\b/iu;
 const ELECTRIC = /electr|breakers?\b|\bfuses?\b|\bamps?\b|\d ?a(mp)?\b|circuit|electric|fusible|pastilla|эл[еи]ктр|щит|автомат|ампер|\d ?а(?!\p{L})/iu;
 // Jobs whose name says more than their thing: the note waits for words that mean it. One pipe is no repipe of the whole house.
 const MEANS: Record<string, (s: string) => boolean> = {
   'whole-house-repipe-pex-copper': (s) => /repip|\b(whole|entire|all|every|throughout)\b|(^|[^\p{L}])(вс[еёюя]|весь|всех|всего|целиком|полностью)(?!\p{L})|разводк|\b(tod[ao]s?|enter[ao]|complet[ao])\b/iu.test(s)
     || (/\bpipes\b.*\b(house|home)\b|труб(ы|ах)?(?!\p{L}).*\sдом|tuber[ií]as.*\bcasa\b/iu.test(s) && !SOME_PIPES.test(s)),
   'new-fence-installation': (s) => /\bnew\b|\binstall|\bbuild|нов(ый|ого|ую|ая|ой)(?!\p{L})|постав|постро|установ|nuev|instal|construir/iu.test(s) || !/\b(panel(es|s)?|pickets?|boards?|posts?|sections?|slats?|tablas?|postes?|seccion(es)?)\b|(^|[^\p{L}])(панел|секци|доск|досок|столб|штакет)/iu.test(s),
-  'panel-upgrade-100a-to-200a': (s) => !PANEL_DOOR.test(s) && (ELECTRIC.test(s) || !PLAIN_PANEL.test(s)),
+  'panel-upgrade-100a-to-200a': (s) => !PANEL_DOOR.test(s) && (ELECTRIC.test(s) || BIGGER_PANEL.test(s) || !PLAIN_PANEL.test(s)),
 };
 const without = (s: string, no: RegExp) => s.split(/\s+/).filter((w) => !no.test(w.replace(/[^\p{L}]/gu, ''))).join(' ');
 /** The words ask for a new thing or a change; "we have a new heater" only says so. */

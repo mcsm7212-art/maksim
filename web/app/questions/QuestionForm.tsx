@@ -10,10 +10,10 @@ import OpenText from '@/components/OpenText';
 import PageOf from '@/components/PageOf';
 import PhotoPicker from '@/components/PhotoPicker';
 import { useAnswer } from '@/components/useAnswer';
-import { formPics, unsent } from '@/lib/drafts';
+import { unsent } from '@/lib/drafts';
 import { fingerprint } from '@/lib/fingerprint';
 import { sendKeeping } from '@/lib/keep-form';
-import { firstOf, forgetPress, keyOf, PRESSED_BEFORE } from '@/lib/kept-words';
+import { firstOf, forgetKept, forgetPress, inTab, keepTab, keyOf, mine, ours, PRESSED_BEFORE } from '@/lib/kept-words';
 import TradePick from './TradePick';
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -34,7 +34,7 @@ export default function QuestionForm({ uid, start, trade, at, trades, cities }: 
   const live = useRef(false), hand = useRef(false), photos = useRef<string[]>([]); // `live`: the draft has been put back, now it is written
   // Forgotten once it was sent: the words of this tab. Another tab's own question that was written down there since has not been sent, and stays.
   const text = useRef<string | null>(null), shots = `${NAME}${start && `_${fingerprint(start)}`}`; // (`shots`: the photos of this tab; a new link's words never come with the photos of an older question)
-  const forget = () => { live.current = false; try { if (unsent.getItem(KEY) === text.current) unsent.removeItem(KEY); sessionStorage.removeItem(formPics(shots)); } catch { /* storage off */ } };
+  const forget = () => { live.current = false; try { if (unsent.getItem(KEY) === text.current) unsent.removeItem(KEY); } catch { /* storage off */ } forgetKept(shots); };
   const [state, run, pending] = useAnswer(askQuestion, at, forget, NAME);
   const [sent] = useState(state?.keep), early = Boolean(sent) && state?.keep === sent; const first = sent?.title ?? start, firstTrade = sent?.trade ?? trade;
   const [title, setTitle] = useState(first), [picked, setPicked] = useState<string | null>(null), [back, setBack] = useState(false), [before, setBefore] = useState(false), [pics, setPics] = useState<string[]>([]);
@@ -45,6 +45,8 @@ export default function QuestionForm({ uid, start, trade, at, trades, cities }: 
     setTitle(d.title!); setPicked(d.trade ?? null);
     const any = d.title !== start || Boolean(d.body || d.city || d.trade || photos.current.length);
     try { if (any) unsent.setItem(KEY, text.current = JSON.stringify(d)); else unsent.removeItem(KEY); } catch { /* storage full or off */ }
+    // beside the photos of this tab: a question written in another tab meanwhile does not come to stand beside them
+    mine.set(keyOf(shots), (any && text.current) || ''); const { photos: up, ...words } = d; void up; keepTab(shots, any ? (words as Record<string, string>) : {});
     // the address says from now on that the form is open: so it is after Back, a reload or a change of the language
     const u = new URL(location.href); if (any && u.searchParams.get('ask') !== '1') { u.searchParams.set('ask', '1'); history.replaceState(null, '', u); }
   };
@@ -52,7 +54,7 @@ export default function QuestionForm({ uid, start, trade, at, trades, cities }: 
     // Typed before this script was there (or brought by the answer): that is newer than any draft.
     const was: Record<string, string> = { title: first, body: sent?.body ?? '', city: sent?.city ?? '', trade: firstTrade }, typed = Object.keys(was).filter((k) => val(k) !== was[k]);
     if (typed.includes('trade')) hand.current = true;
-    let d: Draft = {}; try { d = JSON.parse((text.current = unsent.getItem(KEY)) ?? '{}') ?? {}; } catch { /* none, or storage off */ }
+    const tab = inTab(shots); let d: Draft = tab?.w ?? {}; try { const raw = unsent.getItem(KEY); if (raw && ours(raw, tab)) text.current = raw; if (!tab) d = JSON.parse(raw ?? '{}') ?? {}; } catch { /* none, or storage off */ }
     if (!sent && typeof d.title === 'string' && (!start || d._q === start)) {
       for (const k of ['title', 'body', 'city', 'trade'] as const) { const v = d[k], f = el(k); if (typeof v === 'string' && f && f.value !== v && !typed.includes(k)) put(f, v); }
       if (typeof d.trade === 'string') hand.current = true;

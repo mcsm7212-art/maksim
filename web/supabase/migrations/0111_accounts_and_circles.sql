@@ -315,6 +315,15 @@ grant execute on function public.mark_notes_read(text, bigint[], int[]) to authe
 alter table public.job_invites add column if not exists closed_why text;
 -- The visit ended while its helper was there (or on the way): the invite stays a "yes", but nothing is left to call off, and the hours are free again.
 alter table public.job_invites add column if not exists over_at timestamptz;
+-- (last text: 0097) The address and the phone for the day: the helper keeps them until three days after the job, as the page says; after one that ended early they
+-- stood open until three days after the hours that were planned.
+create or replace function public.invite_place(i uuid) returns table (address text, phone text)
+language sql stable security definer set search_path = public as $$
+  select coalesce(case when b.pro_id = v.from_id and b.status <> 'cancelled' then b.address end, p.address), p.phone
+    from public.job_invites v join public.job_invite_place p on p.invite_id = v.id left join public.bookings b on b.id = v.booking_id
+   where v.id = i and (v.from_id = auth.uid()
+      or (v.to_id = auth.uid() and v.status = 'yes' and coalesce(v.over_at, v.starts_at + make_interval(hours => v.hours)) > now() - interval '3 days'));
+$$;
 -- (last text: 0105) The calendar an app reads by its secret address: not the visits of a team the pro has left, and what ended early takes its hours no longer. The site
 -- called them free, and the phone of the helper went on showing them taken.
 create or replace function public.calendar_feed(token text)
@@ -337,7 +346,7 @@ language sql stable security definer set search_path = public as $$
     and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress', 'done')
   union all
   select v.id, v.starts_at, 'confirmed', null,
-         case when v.from_id = pp.pro_id or v.starts_at + make_interval(hours => v.hours) > now() - interval '3 days'
+         case when v.from_id = pp.pro_id or coalesce(v.over_at, v.starts_at + make_interval(hours => v.hours)) > now() - interval '3 days'
               then coalesce(case when b.pro_id = v.from_id and b.status <> 'cancelled' then b.address end, l.address) end,
          v.task || E'\n' || v.pay, public.public_name(case when v.to_id = pp.pro_id then v.from_id else v.to_id end), v.created_at,
          case when v.over_at is null then v.hours::int else least(v.hours::int, greatest(1, ceil(extract(epoch from v.over_at - v.starts_at) / 3600)::int)) end, case when v.to_id = pp.pro_id then 'help' else 'host' end, null

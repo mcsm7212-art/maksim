@@ -1985,3 +1985,38 @@ grep -q 'ERROR' "$T/w" && fail "the yes failed: $(cat "$T/w")"
 grep -q 'account: open orders' "$T/x" || fail "an account was closed over a visit that had just been agreed: $(cat "$T/x")"
 q "set session_replication_role = replica; update public.bookings set status = 'cancelled' where client_id = '$Y67';" >/dev/null
 echo "ok  an account closed in one tab and a yes, a request or a new quote in another at the same moment: one waits for the other, and nobody who is gone has an open order (0109)"
+
+# 68) a pro sends a bill at the moment its client closes the account in another tab. The closing had looked for unpaid bills before the bill was there, and it
+# stood unpaid, sent to somebody who was gone, while the office read that it went out (0109). The bill first: the closing waits, finds it and is refused; the
+# closing first: the bill waits, is issued, and the office reads that nothing went out
+X68=00000000-0000-0000-0000-000000000c68; Y68=00000000-0000-0000-0000-000000000d68; BX68=50000000-0000-0000-0000-000000000c68; BY68=50000000-0000-0000-0000-000000000d68
+IX68=60000000-0000-0000-0000-000000000c68; IY68=60000000-0000-0000-0000-000000000d68
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$X68', 'x68@t.co', '{\"full_name\":\"Xen Bill\"}'), ('$Y68', 'y68@t.co', '{\"full_name\":\"Yan Bill\"}') on conflict do nothing;" >/dev/null
+onteam "$TECH"
+q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, started_at, done_at, hours, address) values
+ ('$BX68', '$X68', '$TECH', '$CO', 'faucet-replacement', 'done', 'client', now() - interval '2 days', now() - interval '2 days', now() - interval '47 hours', 2, '68 Race St, San Mateo, CA 94401'),
+ ('$BY68', '$Y68', '$TECH', '$CO', 'faucet-replacement', 'done', 'client', now() - interval '2 days', now() - interval '2 days', now() - interval '47 hours', 2, '68 Race St, San Mateo, CA 94401') on conflict do nothing;" >/dev/null
+draft68() { { as "$TECH"; echo "insert into public.invoices (id, booking_id, created_by, status, items) values ('$1', '$2', auth.uid(), 'draft', '[{\"kind\": \"labor\", \"description\": \"Faucet\", \"qty\": 1, \"price\": 120}]');"; } | $P >/dev/null 2>"$T/x" || fail "could not write the bill for case 68: $(cat "$T/x")"; }
+draft68 "$IX68" "$BX68"; draft68 "$IY68" "$BY68"
+q "delete from public.notifications where user_id = '$OWNER';" >/dev/null
+rm -f "${T:?}"/*.pid
+{ me a; as "$X68"; echo "begin; select public.delete_my_account(); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$TECH"; echo "update public.invoices set status = 'sent' where id = '$IX68';"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the bill did not wait for the account that is being closed:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the closing or the bill failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select (select status from public.invoices where id = '$IX68') || ',' || (select count(*) from public.notifications where user_id = '$X68') || ',' || (select count(*) from public.notifications where user_id = '$OWNER' and body like '% issued invoice % so nothing went out%') || ',' || (select count(*) from public.notifications where user_id = '$OWNER' and body like '% sent invoice %')")" = 'sent,0,1,0' ] \
+  || fail "the office read that a bill went to a closed account: $(q "select string_agg(body, ' / ') from public.notifications where user_id = '$OWNER'")"
+rm -f "${T:?}"/*.pid
+{ me a; as "$TECH"; echo "begin; update public.invoices set status = 'sent' where id = '$IY68'; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$Y68"; echo "select public.delete_my_account();"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the closing did not wait for the bill:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the bill failed: $(cat "$T/w")"
+grep -q 'account: unpaid bills' "$T/x" || fail "an account was closed over a bill that had just been sent: $(cat "$T/x")"
+q "set session_replication_role = replica; delete from public.invoices where booking_id in ('$BX68', '$BY68'); delete from public.notifications where user_id in ('$OWNER', '$Y68'); delete from public.bookings where id in ('$BX68', '$BY68');" >/dev/null
+echo "ok  a bill sent at the moment its client closes the account: the closing waits and is refused, or the bill waits and the office reads that nothing went out (0109)"

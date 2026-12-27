@@ -11332,4 +11332,58 @@ select pg_temp.ok((select count(*) from public.client_projects where client_id =
 -- 11. Who may call what is new
 reset role; select pg_temp.ok((select bool_and(not has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('anon', p.oid, 'EXECUTE')) and count(*) = 3 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     and p.proname in ('firm_of', 'firm_changed', 'firm_moved')), 'the inner ones are for nobody (0109)');
+
+-- 0112j: one yes is one note, a bill of somebody who is gone, a helper after an early end (27 December 2026)
+reset role;
+create function pg_temp.pT(n int) returns uuid language sql immutable as $$ select ('0ba00000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bT(n int) returns uuid language sql immutable as $$ select ('0ba10000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.notesT(n int, words text default '%') returns int language sql volatile security definer as $$ select count(*)::int from public.notifications where user_id = pg_temp.pT(n) and body like words $$;
+create function pg_temp.allT(n int) returns text language sql volatile security definer as $$ select coalesce(string_agg(body, ' / ' order by created_at, id), 'none') from public.notifications where user_id = pg_temp.pT(n) $$;
+create function pg_temp.quietT() returns void language sql volatile security definer as $$ delete from public.notifications where user_id in (select pg_temp.pT(i) from generate_series(1, 30) i) $$;
+create function pg_temp.feedT(who int) returns text language sql volatile security definer as $$ select coalesce(string_agg(coalesce(nullif(f.address, ''), 'closed'), ' | ' order by f.starts_at, f.id), 'none') from public.calendar_feed('token-of-the-block-0112j-' || who) f $$;
+grant execute on function pg_temp.pT(int), pg_temp.bT(int), pg_temp.notesT(int, text), pg_temp.allT(int), pg_temp.quietT(), pg_temp.feedT(int) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pT(i), 'g112j-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Kim Client'), (2, 'Cora Client'), (3, 'Olga Owner'), (4, 'Mila Manager'), (6, 'Tim Tech'), (8, 'Fred Friend'), (9, 'Lena Licensed')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (select pg_temp.pT(i) from unnest(array[6, 8, 9]) i); update public.profiles set role = 'company' where id in (pg_temp.pT(3), pg_temp.pT(4));
+insert into public.companies (id, slug, name, trade, city, owner_id, status, license_no) values (pg_temp.pT(90), 'g112j-co', 'Eighth Look Plumbing', 'plumbing', 'San Mateo', pg_temp.pT(3), 'verified', '1120890');
+insert into public.company_members (company_id, profile_id, role, created_at) values (pg_temp.pT(90), pg_temp.pT(3), 'owner', now() - interval '90 days'), (pg_temp.pT(90), pg_temp.pT(4), 'manager', now() - interval '90 days'), (pg_temp.pT(90), pg_temp.pT(6), 'technician', now() - interval '20 days');
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, license_checked_at, accepting, company_id, area) values
+ (pg_temp.pT(6), 'g112j-tim', 'Tim Tech', 'plumbing', 'verified', null, 'none', null, true, pg_temp.pT(90), 'San Mateo'),
+ (pg_temp.pT(8), 'g112j-fred', 'Fred Friend', 'plumbing', 'verified', null, 'none', null, true, null, 'San Mateo'), (pg_temp.pT(9), 'g112j-lena', 'Lena Licensed', 'plumbing', 'verified', '1120809', 'verified', now() - interval '60 days', true, null, 'San Mateo');
+insert into public.conversations (id, client_id, pro_id) values (pg_temp.bT(60), pg_temp.pT(1), pg_temp.pT(6));
+insert into public.pro_private (pro_id, calendar_token) values (pg_temp.pT(8), 'token-of-the-block-0112j-8'), (pg_temp.pT(9), 'token-of-the-block-0112j-9') on conflict (pro_id) do update set calendar_token = excluded.calendar_token;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, started_at, done_at, hours, address, created_at) values
+ (pg_temp.bT(1), pg_temp.pT(2), pg_temp.pT(6), pg_temp.pT(90), 'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '9 days', now() - interval '9 days', 2, '2 Test St, San Mateo, CA 94401', now() - interval '12 days');
+set session_replication_role = origin; select pg_temp.hours(pg_temp.pT(i)) from unnest(array[6, 8, 9]) i;
+
+-- 1. The client says yes: the office reads it once, with the sum; a visit booked without a quote is told as before
+select pg_temp.act(pg_temp.pT(6)::text); select public.send_quote(pg_temp.bT(60), 'A tap', '[{"kind": "labor", "label": "A tap", "amount": 140}]') as t_q \gset
+select pg_temp.quietT(); select pg_temp.act(pg_temp.pT(1)::text); select public.accept_quote(:'t_q') as t_b \gset
+select pg_temp.ok((select company_id = pg_temp.pT(90) from public.bookings where id = :'t_b') and pg_temp.allT(3) = 'Kim C. accepted the quote of Tim Tech ($140.00).' and pg_temp.allT(4) = pg_temp.allT(3) and pg_temp.notesT(6, 'Kim C. accepted your quote%') = 1,
+  'one yes to a quote is one note for the owner and one for the manager (0109): ' || pg_temp.allT(3) || ' | ' || pg_temp.allT(4));
+select pg_temp.quietT(); insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, starts_at, address) values (auth.uid(), pg_temp.pT(6), 'toilet-installation-replacement', 'requested', 'client', pg_temp.slot(4, 10), '1 Test St, San Mateo, CA 94401');
+select pg_temp.ok(pg_temp.notesT(3, 'New booking from Kim C. for Tim Tech on %') = 1 and pg_temp.notesT(3) = 1, 'a visit booked without a quote: the office hears it as before: ' || pg_temp.allT(3));
+
+-- 2. A bill for a client who has closed the account; then a manager leaves: that note goes with the others about the company's bills
+select pg_temp.act(pg_temp.pT(2)::text); select public.delete_my_account(); select pg_temp.quietT();
+select pg_temp.act(pg_temp.pT(6)::text); insert into public.invoices (id, booking_id, created_by, status, items) values (pg_temp.bT(41), pg_temp.bT(1), auth.uid(), 'draft', '[{"kind": "labor", "description": "Faucet", "qty": 1, "price": 120}]'); update public.invoices set status = 'sent' where id = pg_temp.bT(41);
+select pg_temp.ok(pg_temp.notesT(3, 'Tim Tech issued invoice % nothing went out: %') = 1 and pg_temp.notesT(4) = 1, 'both of the office read that the bill went nowhere: ' || pg_temp.allT(4));
+select pg_temp.act(pg_temp.pT(3)::text); select public.company_remove_member(pg_temp.pT(90), pg_temp.pT(4));
+select pg_temp.ok(pg_temp.notesT(4, '%invoice%') = 0 and pg_temp.notesT(3, 'Tim Tech issued invoice %') = 1, 'who is not in the office any more keeps no note about its bill (0109): ' || pg_temp.allT(4));
+
+-- 3. The address of a helper closes three days after the job, also when it ended before its hours
+reset role; set session_replication_role = replica;
+insert into public.job_invites (id, from_id, to_id, starts_at, hours, city, task, pay, status, was_yes, moved, over_at, created_at) values
+ (pg_temp.bT(20), pg_temp.pT(9), pg_temp.pT(8), now() - interval '77 hours', 8, 'San Mateo', 'Hold the sink', '$90', 'yes', false, false, now() - interval '75 hours', now() - interval '5 days'),
+ (pg_temp.bT(21), pg_temp.pT(9), pg_temp.pT(8), now() - interval '76 hours', 8, 'San Mateo', 'Hold a lamp', '$90', 'yes', false, false, null, now() - interval '5 days'),
+ (pg_temp.bT(22), pg_temp.pT(9), pg_temp.pT(8), now() - interval '75 hours', 8, 'San Mateo', 'Hold a door', '$90', 'yes', false, false, now() - interval '70 hours', now() - interval '5 days'),
+ (pg_temp.bT(23), pg_temp.pT(9), pg_temp.pT(8), now() - interval '81 hours', 8, 'San Mateo', 'Hold a pipe', '$90', 'yes', false, false, null, now() - interval '5 days');
+insert into public.job_invite_place (invite_id, address, phone) values (pg_temp.bT(20), '20 Test St', '650'), (pg_temp.bT(21), '21 Test St', '650'), (pg_temp.bT(22), '22 Test St', '650'), (pg_temp.bT(23), '23 Test St', '650'); set session_replication_role = origin;
+create function pg_temp.placeT(n int) returns text language sql stable as $$ select coalesce((select address || ' ' || phone from public.invite_place(pg_temp.bT(n))), 'closed') $$; grant execute on function pg_temp.placeT(int) to authenticated;
+select pg_temp.act(pg_temp.pT(8)::text); select pg_temp.ok(pg_temp.placeT(20) = 'closed' and pg_temp.placeT(21) = '21 Test St 650' and pg_temp.placeT(22) = '22 Test St 650' and pg_temp.placeT(23) = 'closed',
+  'three days are counted from the end of the work, not from the hours that were planned (0111): ' || pg_temp.placeT(20) || ', ' || pg_temp.placeT(21) || ', ' || pg_temp.placeT(22) || ', ' || pg_temp.placeT(23));
+select pg_temp.ok(pg_temp.feedT(8) = 'closed | closed | 21 Test St | 22 Test St' and pg_temp.feedT(9) = '23 Test St | 20 Test St | 21 Test St | 22 Test St', 'the calendar of a phone says the same, and the one who invited keeps it all (0111): ' || pg_temp.feedT(8) || ' // ' || pg_temp.feedT(9));
+select pg_temp.act(pg_temp.pT(9)::text); select pg_temp.ok(pg_temp.placeT(20) = '20 Test St 650', 'who invited reads it on the page too'); select pg_temp.act(pg_temp.pT(1)::text); select pg_temp.ok(pg_temp.placeT(21) = 'closed', 'and nobody else');
+reset role; select pg_temp.ok(has_function_privilege('authenticated', 'public.invite_place(uuid)', 'EXECUTE') and not has_function_privilege('anon', 'public.invite_place(uuid)', 'EXECUTE'), 'its rights are as they were');
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

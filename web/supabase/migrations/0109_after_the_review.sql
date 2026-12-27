@@ -2007,6 +2007,11 @@ begin
          and coalesce(current_setting('nf.client_paid', true), '') <> '1') then
     raise exception 'only the client records their payment';
   end if;
+  -- (0109) The client is closing the account in another tab at this very moment: the closing waits for this bill and finds it unpaid, or the bill waits for the
+  -- closing, and the office reads that nothing went out (invoice_after). Neither saw the other: a bill stood unpaid, sent to somebody who is gone.
+  if new.status in ('sent', 'paid') and (tg_op = 'INSERT' or old.status = 'draft') then
+    perform public.hold_accounts(array[(select k.client_id from public.bookings k where k.id = new.booking_id)]);
+  end if;
   -- One invoice of a job at a time: two invoices sent at once cannot both pass the $1,000 check below.
   select * into b from public.bookings where id = new.booking_id for update;
   -- The writer may still bill the job as it is now (its row is locked here): a technician taken off the job while their
@@ -2765,7 +2770,7 @@ language sql stable security definer set search_path = public as $$
                 select 1 from public.company_members m where m.profile_id = nt.user_id and m.company_id = nt.company_id
                    and m.role in ('owner', 'manager'))
               when nt.link ~ '^/invoice/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                   and (nt.body like '% says they paid invoice %' or nt.body ~ ' (sent|cancelled|marked) invoice [^ ]+ to ') and nt.body not like 'New invoice %'
+                   and (nt.body like '% says they paid invoice %' or nt.body ~ ' (sent|cancelled|marked) invoice [^ ]+ to ' or nt.body ~ ' issued invoice [^ ]+ \(') and nt.body not like 'New invoice %'
                    and nt.body not like 'Reminder: invoice %' then exists (
                 select 1 from public.invoices i join public.bookings b on b.id = i.booking_id
                  where i.id = substr(nt.link, 10)::uuid
@@ -3741,6 +3746,38 @@ begin
   perform public.notify(r.client_id, format('Reminder: invoice %s from %s ($%s) is waiting for payment.', r.number,
     public.invoice_from_name(r), to_char(r.total, 'FM999G999G990D00')), '/invoice/' || r.id);
   return now();
+end;
+$$;
+
+-- (last text: 0103) A client says yes to a quote for a new job: the office read it twice, "New job from Kim T. for Tim Tech." and "Kim T. accepted the quote of
+-- Tim Tech ($140.00)." (accept_quote), and both opened the same order. The second one says it all.
+
+create or replace function public.booking_after_insert() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare co text;
+begin
+  insert into public.booking_events (booking_id, actor_id, type) values (new.id, new.client_id, 'created');
+  if new.pro_id is not null and new.status = 'requested' then
+    perform public.notify(new.pro_id, case when new.starts_at is null then 'New booking request.'
+      else format('New booking request from %s for %s.', public.public_name(new.client_id), public.pacific_stamp(new.starts_at)) end,
+      '/orders/' || new.id);
+  end if;
+  if new.company_id is not null and new.quote_id is null then
+    perform public.notify(m.profile_id, case
+        when new.pro_id is null then format('New visit request from %s: choose a technician.', public.public_name(new.client_id))
+        when new.starts_at is null then format('New job from %s for %s.', public.public_name(new.client_id), public.public_name(new.pro_id))
+        else format('New booking from %s for %s on %s.', public.public_name(new.client_id), public.public_name(new.pro_id), public.pacific_stamp(new.starts_at)) end, '/orders/' || new.id)
+      from public.company_members m where m.company_id = new.company_id and m.role in ('owner', 'manager') and m.profile_id is distinct from new.pro_id;
+  end if;
+  -- The client's receipt: what went where. For a guest it is also the way back to the order.
+  if new.status = 'requested' and new.pro_id is not null and new.starts_at is not null then
+    perform public.notify(new.client_id, format('Request sent to %s for %s. It is not confirmed yet: you will get a notification when they confirm.',
+      public.public_name(new.pro_id), public.pacific_stamp(new.starts_at)), '/orders/' || new.id);
+  elsif new.status = 'assigning' and new.company_id is not null then
+    select name into co from public.companies where id = new.company_id;
+    perform public.notify(new.client_id, format('Request sent to %s. The office will choose your technician.', coalesce(co, 'the company')), '/orders/' || new.id);
+  end if;
+  return new;
 end;
 $$;
 

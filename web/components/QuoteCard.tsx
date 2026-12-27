@@ -21,6 +21,8 @@ export type QuoteView = { id: string; conv: string; title: string; lines: QuoteL
    *  them for one since; the client closed the account.
    *  null: with its job (finished, cancelled, given to somebody else), or before this was kept. */
   closedWhy?: 'stopped' | 'company' | 'left' | 'joined' | 'account' | null;
+  /** A quote for a new job of a pro who works for a checked company: the job would be the company's, and its office gets the order. */
+  firm?: string | null;
   /** Its job goes on with the same pro: a closed quote was not closed with the job (the page of the pro was stopped, or another technician had the job for a while). */
   jobStays?: boolean;
   /** Its title and lines that are the exact name of a catalog job, with the names in the other languages (quoteViews). */
@@ -104,6 +106,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
       {open && q.licenseGone
         ? <div className="sm qwarn">{t(role === 'client' ? 'The license this quote names (CSLB #{no}) has ended or changed. Ask the pro before you accept.' : 'The license this quote names (CSLB #{no}) has ended or changed, and the client reads that here too: send a new quote.', { no: q.license ?? '' })}</div>
         : <LicenseTag license={q.license} tr={t} className="lic-tag xs" />}
+      {open && q.firm && <div className="sm">🏢 {t('This quote is from {company}: their office gets the order.', { company: q.firm })}</div>}
       {d && q.prev && (d.added.length + d.removed.length + d.changed.length > 0 || q.prev.total !== q.total) && <div className="qdiff sm">
         <div><b>{t('Changes since version {n}', { n: q.prev.version })}:</b> {t('total')} {usd(q.prev.total)} → <b>{total}</b></div>
         {d.added.length > 0 && <div>+ {t('Added')}: {d.added.map((l) => `${say(l.label)} ${usd(signed(l))}`).join('; ')}</div>}
@@ -133,7 +136,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
       {open && role === 'client' && (step === 'accept'
         ? <div className="qstep" role="group" aria-label={t('Accept quote')}>
             <b>{t(first ? 'Accept {total} as the price of this job?' : change ? 'Accept {total} as the new price of this job?' : 'Accept {total}?', { total })}{ver}</b>
-            <span className="sm">{t(first ? 'It becomes the agreed price of the job. The visit time stays as it is.' : change ? 'The agreed price of the job changes to {total}. The visit time stays as it is.' : 'The price is agreed. Next you pick a time for the visit.', { total })} {t('Sales tax on materials, if any, is added on the bill.')}</span>
+            <span className="sm">{t(first ? 'It becomes the agreed price of the job. The visit time stays as it is.' : change ? 'The agreed price of the job changes to {total}. The visit time stays as it is.' : 'The price is agreed. Next you pick a time for the visit.', { total })} {q.firm && <>{t('The order goes to {company}: their office runs it and may send another technician.', { company: q.firm })} </>}{t('Sales tax on materials, if any, is added on the bill.')}</span>
             <Press action={acceptQuote} nav help={Object.fromEntries(Object.values(QUOTE_CLOSED).map((w) => [w, another]))}>{base}
               <div className="chips"><button className="btn sm">✓ {t('Yes, accept')}</button>
                 <button type="button" className="btn ghost sm" onClick={() => setStep('')}>{t('Go back')}</button></div></Press>

@@ -200,7 +200,7 @@ const pickTrade=(p,t='plumbing')=>p.click('.trade-pick label:has(input[value='+t
  console.log('  status:',sql("select status from bookings where pro_id=(select id from pros where display_name='Max Solo')"),' jobs counter:',sql("select jobs_count from pro_services ps join pros p on p.id=ps.pro_id where p.display_name='Max Solo' and service_id='faucet-replacement'"));step('pro confirmed → started → done');
  const feed=await (await fetch(feedUrl)).text();if(!feed.includes('BEGIN:VEVENT')||!feed.includes('Faucet replacement'))throw new Error('feed missing job: '+feed.slice(0,300));step('calendar feed exports the job for Google/Apple');
  // client reviews
- await c.goto(jobUrl);if((await c.locator('img[alt="Before"]').count())!==1||(await c.locator('img[alt="After"]').count())!==1)throw new Error('client does not see before/after');step('client sees before/after photos of the job (on the order)');
+ await c.goto(jobUrl);const shot=(w)=>c.locator('.jobstrip a',{has:c.locator('small',{hasText:w})}).locator('img').count();if((await shot('Before'))!==1||(await shot('After'))!==1)throw new Error('client does not see before/after');step('client sees before/after photos of the job (on the order)');
  await c.screenshot({path:D+'e_client2.png',fullPage:true});
  // Part 6: the review is written on the order page after the client confirms the job (the Orders list leads there); one
  // choice is needed (the overall stars, none chosen at the start), the skills are optional ("Not rated" stays empty)
@@ -223,7 +223,7 @@ const pickTrade=(p,t='plumbing')=>p.click('.trade-pick label:has(input[value='+t
  step('every account accepted the Terms at sign-in; Terms and Privacy pages open');
  await a.goto(B+'/pro/max-solo');await a.click('button.helpful');await a.waitForTimeout(1200);
  if(sql("select helpful_count from reviews")!=='1')throw new Error('helpful vote not counted');
- await c.goto(B+'/pro/max-solo');if(await c.locator('button.helpful').count()!==1)throw new Error('author should still see the button');
+ await c.goto(B+'/pro/max-solo');if(await c.locator('button.helpful').count()!==0||!/1 found this helpful/.test(await c.locator('main').innerText()))throw new Error('the author reads how many found the review helpful, and has no button for the own one');
  await a.goto(B+'/admin');await a.waitForSelector('text=Suspicious review patterns');await a.goto(B+'/rules');await a.waitForSelector('text=How the rating works');
  step('a reader marks the review helpful (count 1); admin has the suspicious-pattern queue; rules explain the rating');
  // invoice: pro bills the job (labor from the booking + a material line with 9.375% tax), sends, client opens, pro marks paid

@@ -221,7 +221,8 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
         {unpriced && latest == null && !shut && <span className="mu sm">{t('No price was agreed on NovaFides for this job. The client will read that beside the sum to pay, so describe the lines clearly.')}</span>}
         {unpriced && latest == null && feeRows.length > 0 && !another && <span className="sm">{t('When asking, the client saw: {fees}.', { fees: feeWords })}{fees.visit > 0 && <> {t('If they hired you, the visit fee goes toward the price of the work.')}</>}{' '}
           <button type="button" className="btn ghost sm wrapbtn" onClick={() => { if (JSON.stringify(rows) === JSON.stringify(feeRows)) return; undo.clear(); setAside(rows); setRows(feeRows); }}>{t('They did not hire me: bill only this')}</button></span>}
-        {aside && <UndoBar text={t('Your lines were taken off: only the fees from the request are on the bill now.')} onUndo={() => { setRows(aside); setAside(null); }} />}
+        {/* (until the lines are changed: what is written after it would go with the old lines) */}
+        {aside && JSON.stringify(rows) === JSON.stringify(feeRows) && <UndoBar text={t('Your lines were taken off: only the fees from the request are on the bill now.')} onUndo={() => { setRows(aside); setAside(null); }} />}
         {rows.map((l, i) => (
           <Fragment key={i}>
           {/* "Line removed ↶ Undo" stands where the line was */}

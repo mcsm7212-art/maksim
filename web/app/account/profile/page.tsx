@@ -10,6 +10,7 @@ import { INSURANCE } from '@/lib/insurance';
 import { licenseOf } from '@/lib/license-of';
 import { ourFile } from '@/lib/photos';
 import { insuranceSeen, knownFromRows } from '@/lib/profile-known';
+import { openOffers } from '@/lib/quote-views';
 import { read } from '@/lib/read';
 import { dateLabel } from '@/lib/time';
 import type { InsuranceKind } from '@/lib/types';
@@ -41,6 +42,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
   // a database that does not answer never looks like a profile without services, hours, reviews or a license
   got.forEach((r) => { read<unknown>(r); });
   const [{ data: p }, { data: own }, { data: svcs }, { data: hours }, { data: worksUnder }, { data: stats }, { data: ownJobs }] = got;
+  const team = me.companies.find((c) => c.id === p.company_id && c.role !== 'owner'), offers = team?.status === 'verified' ? await openOffers(sb, me.id) : 0; // (those of the company close when its pro leaves; firm_changed, 0109)
   const lic = licenseOf(p); const company = (me.companies.find((c) => c.id === p.company_id)?.name ?? tr('Company')).replace(/\.$/, ''); // a sentence ends with it: “Bay Plumbing Inc.”
   const noNumber = Boolean(p.company_id) || p.trade === 'handyman'; // a technician works under the company's license, a handyman without one
   // Lists saved another way may hold a list inside a list or other values: the form shows only the text items.
@@ -60,22 +62,18 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
       <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Profile")}</div><h1 className="pt">{tr("Edit your profile")}</h1>
       <p className="mu sm">{tr("Work photos are on the")} <Link href="/account">{tr("account page")}</Link>. <Link href={`/pro/${p.slug}`}>{tr("View my public page")}</Link></p>
       {sp.left && <div className="okmsg" role="status">{tr('You left the team. You now work on your own: add your own license and hours if needed.')}</div>}
-      {(() => {
-        const team = me.companies.find((c) => c.id === p.company_id && c.role !== 'owner');
-        return team && (
+      {team && (
           <div className="note" style={{ marginBottom: 18 }}>
             {tr('You work with {company}.', { company: team.name.replace(/\.$/, '') })}{' '}
             <details className="rm-member">
               <summary className="linkbtn xs">{tr('Leave the team…')}</summary>
               <Press action={leaveTeam} nav>
                 <input type="hidden" name="company" value={team.id} />
-                <p className="xs mu">{tr(team.role === 'technician' ? 'Company jobs close for you right away; your chat with the office stays open. Your company visits that are not under way go back to the office, your open quotes for the company close, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.' : 'Company jobs and office chats close for you right away. Your company visits that are not under way go back to the office, your open quotes for the company close, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.')}</p>
+                <p className="xs mu">{tr(team.role === 'technician' ? 'Company jobs close for you right away; your chat with the office stays open. Your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.' : 'Company jobs and office chats close for you right away. Your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.')}{offers > 0 && <> {tr('Your open quotes will close: {n}. The clients are told, and you can send them new ones after that.', { n: offers })}</>}</p>
                 <button className="btn ghost sm">{tr('Leave the team')}</button>
               </Press>
             </details>
-          </div>
-        );
-      })()}
+          </div>)}
       {p.status === 'suspended' && <div style={{ marginBottom: 12 }}><AskCheck kind="pro" id={me.id} tr={tr} lang={lang} number={p.license_no} here noNumber={noNumber} /></div>}
       {/* a message of the administrator leads here (admin_write) */}
       <div id="checks" style={{ scrollMarginTop: 90 }}><Wrote me={me.id} at="/account/profile#checks" /></div>
