@@ -12,7 +12,7 @@ import { sendKeeping } from '@/lib/keep-form';
  *  list under the form, and a new idea has no votes yet, so its own page is one tap away. */
 export default function NewPost({ topic, topics, at, draft, children }: { /** the topic the page shows; null: all of them */ topic: string | null; topics: Record<string, string>; at: string; /** what is not sent yet stays under this name (components/KeepForm) */ draft: string; children: React.ReactNode }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
-  const [state, run, pending] = useActionState(careful(loungePost, undefined, (r) => { if (r?.ok) forgetKept(draft); }), undefined, at);
+  const [state, run, pending] = useActionState(careful(loungePost, undefined, (r) => { if (r?.ok) forgetKept(draft); }, draft), undefined, at);
   const [over, setOver] = useState<typeof state>(undefined); // the next post was begun after this answer: "Posted." is not said beside its words
   useEffect(() => { if (state?.ok) ref.current?.reset(); }, [state]);
   return (

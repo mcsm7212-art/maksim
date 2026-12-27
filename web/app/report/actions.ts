@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
-import { LOST, LOST_PRESS, refused, silent } from '@/lib/lost';
+import { firstPress, LOST, LOST_PRESS, refused, silent } from '@/lib/lost';
 import { safePath } from '@/lib/safe-path';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -38,7 +38,10 @@ export async function reportThing(_p: S, f: FormData): Promise<S> {
     if (e) return { error: 'The report was sent, but the person was not blocked. Please try again.' };
     for (const p of ['/feed', '/questions', '/lounge', '/neighbors']) revalidatePath(p, 'layout'); // the lists and the pages of single records
   }
-  redirect(`${page}?sent=${error ? 'before' : '1'}${block ? '&blocked=1' : ''}`);
+  // There is one report from each person. It stands there from the first press, whose answer was lost: as it was sent then (the page says so when
+  // something was changed after it). Else from before.
+  const was = error ? firstPress(f) : null, same = was?.get('kind') === kind && formText(was.get('words'), 1000) === words;
+  redirect(`${page}?sent=${!error || (was && same) ? '1' : was ? 'first' : 'before'}${block ? '&blocked=1' : ''}`);
 }
 
 /** One block for everything (0094): chats, comments, likes, answers, friend requests, projects, new job requests and

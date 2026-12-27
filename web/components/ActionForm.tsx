@@ -9,12 +9,14 @@ import { useAnswer } from './useAnswer';
 
 type State = { error?: string; ok?: string } | undefined;
 /** Small form around a server action: shows the error or success text and clears itself after success. */
-export default function ActionForm({ action, children, className, style, okText, keep, onOk, onAnswer, at, draft, settings }: {
+export default function ActionForm({ action, children, className, style, okText, keep, onOk, onSent, onAnswer, at, draft, settings }: {
   action: (p: State, f: FormData) => Promise<State>; children: React.ReactNode; className?: string; style?: React.CSSProperties; okText?: boolean;
   /** Keep what was typed after saving (settings, notes), instead of clearing the form for the next entry. */
   keep?: boolean;
   /** Runs once after each successful save (e.g. to forget a draft). */
   onOk?: () => void;
+  /** Runs when the site has done what the form asked, also when the form is gone from the page by then. */
+  onSent?: () => void;
   /** Runs once after each answer: what it was refused for, or undefined when it went through. */
   onAnswer?: (error: string | undefined) => void;
   /** The address with this form unfolded. Sent before the page's script has loaded, it answers there, in sight. */
@@ -25,7 +27,7 @@ export default function ActionForm({ action, children, className, style, okText,
   settings?: boolean;
 }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
-  const [state, run, pending] = useAnswer(action, at, draft ? () => forgetKept(draft) : undefined);
+  const [state, run, pending] = useAnswer(action, at, () => { if (draft) forgetKept(draft); onSent?.(); }, settings ? undefined : draft); // (settings pressed twice say the same)
   const [over, setOver] = useState<State>(undefined); // the answer after which something was changed: "Saved." is not true of it any more
   const okRef = useRef(onOk); okRef.current = onOk; const saidRef = useRef(onAnswer); saidRef.current = onAnswer;
   useEffect(() => { if (state?.ok) { if (!keep) ref.current?.reset(); okRef.current?.(); } if (state) saidRef.current?.(state.error); }, [state, keep]);

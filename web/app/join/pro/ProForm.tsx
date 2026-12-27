@@ -22,7 +22,8 @@ import FigureField from '@/components/FigureField';
 import ProPreview, { type PreviewData } from '@/components/ProPreview';
 import { checkLicense, registerPro, updatePro } from '../actions';
 import { leastCost } from '@/lib/pro-price';
-import { ownNeedsLicense } from '../own-jobs';
+import { ownNeedsLicense, priceWrong } from '../own-jobs';
+import { typedPrice } from '@/lib/money';
 import CslbMark, { type CslbAuto } from '@/components/CslbMark';
 import { namesMatch } from '@/lib/names';
 import { EXT_SITES } from '@/lib/ext-sites';
@@ -151,7 +152,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   const wait = licensed ? undefined : edit ? I?.licenseWait : licValid && !nameBad && !skip ? 'check' : undefined, licWait = Boolean(wait);
   const waitSays = (k: 'all' | 'one') => (wait ? `${WAITS[wait][k][0]} ${tt(WAITS[wait][k][1])}` : undefined);
   const [prices, setPrices] = useState<Record<string, string>>({});
-  const needsLic = (s: (typeof SERVICES)[number]) => licenseNeeded(s, Number(prices[s.id] ?? I?.services[s.id] ?? 0));
+  const needsLic = (s: (typeof SERVICES)[number]) => licenseNeeded(s, typedPrice(prices[s.id] ?? I?.services[s.id]));
   const [figure, setFigure] = useState<string | null>(I?.figure ?? null);
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [flipBusy, setFlipBusy] = useState(false);
@@ -167,9 +168,9 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
     // number (the usual price of the area is never shown to clients as the pro's); among them the ones done here most. A job that
     // waits for the license, or costs $1,000 or more by the pro's smallest job without one, is not on the page.
     const terms = { minJob: I?.minJob }, big = (I?.minJob ?? 0) >= 1000;
-    const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || null, per: '', own: true, done: 0 })).filter((x) => x.name.length >= 3 && (licensed || (!big && !ownNeedsLicense(x))));
-    const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`) && (licensed || !licenseNeeded(x, leastCost(terms, x, Number(v(`price_${x.id}`)) || null))))
-      .map((x) => { const price = Number(v(`price_${x.id}`)) || null, per = price && priceUnit(x); return { id: x.id, name: svcName(x, lang), price, per: per ? ` ${tt(per)}` : '', own: false, done: I?.done?.[x.id] ?? 0 }; })
+    const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: typedPrice(f.getAll('custom_price')[i]) || null, per: '', own: true, done: 0 })).filter((x) => x.name.length >= 3 && (licensed || (!big && !ownNeedsLicense(x))));
+    const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`) && (licensed || !licenseNeeded(x, leastCost(terms, x, typedPrice(v(`price_${x.id}`)) || null))))
+      .map((x) => { const price = typedPrice(v(`price_${x.id}`)) || null, per = price && priceUnit(x); return { id: x.id, name: svcName(x, lang), price, per: per ? ` ${tt(per)}` : '', own: false, done: I?.done?.[x.id] ?? 0 }; })
       .concat(own).sort((a, b) => Number(b.price != null) - Number(a.price != null) || b.done - a.done).slice(0, 3);
     // As clients see it: text that claims a license there is no check for is left out (like on the pro's page).
     // Unchanged skills are shown as saved, one tag each (a skill saved another way may hold a comma).
@@ -191,6 +192,8 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
     if ((f.querySelector<HTMLInputElement>('input[name=name]')?.value.trim().length ?? 0) < 3) m.push('Your name (at least 3 letters)');
     if (!trade) m.push('Choose your trade');
     if (f.querySelector('.sv-row.lic input[type=checkbox]:checked')) m.push(trade === 'handyman' ? 'Jobs marked red need a CSLB license: untick them or lower the price' : 'Jobs marked red need a CSLB license: untick them, lower the price, or add your license number');
+    // a price of a ticked job that cannot be read (said under the job too)
+    for (const e of new Set([...f.querySelectorAll<HTMLElement>('.sv-row[data-odd]')].filter((x) => x.querySelector('input[type=checkbox]:checked')).map((x) => x.dataset.odd!))) m.push(e);
     // an own job that cannot be saved as it is: its name is too short or stands in the list already, or it needs a license (said under the job too)
     for (const e of new Set([...f.querySelectorAll<HTMLElement>('.cs-row[data-bad]')].flatMap((x) => x.dataset.bad!.split('\n')))) m.push(e);
     const week = weekOf(new FormData(f)); if (!week) m.push(HOURS_WRONG); else if (!Object.keys(week).length) m.push(NO_DAY);
@@ -335,16 +338,16 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
           <div key={g} className="grp-wrap"><GroupAll name={groupName(list[0], lang)} />
           <details className="grp" open={I ? list.some((x) => x.id in I.services) : g === groups[0][0]}>
             <summary>{groupName(list[0], lang)} <span className="mu xs" style={{ whiteSpace: 'nowrap' }}>({list.length})</span></summary>
-            {list.map((s) => (
-              <div key={s.id} className={`sv-row${!licensed && needsLic(s) ? (licWait ? ' wait' : ' lic') : ''}`}>
+            {list.map((s) => { const odd = priceWrong(prices[s.id]), unit = priceUnit(s), per = unit ? ` ${tt(unit)}` : ''; return (
+              <div key={s.id} className={`sv-row${odd ? ' odd' : ''}${!licensed && needsLic(s) ? (licWait ? ' wait' : ' lic') : ''}`} data-odd={odd ?? undefined}>
                 {/* The whole name is the tap target, not just the 18px box (bots: too small on a phone). */}
                 <label className="sv-pick"><input type="checkbox" name={`svc_${s.id}`} defaultChecked={Boolean(I && s.id in I.services)} aria-label={svcName(s, lang)} style={{ accentColor: 'var(--cu)', width: 18, height: 18 }} />
-                <span>{svcName(s, lang)}<br /><small>{tt('Avg')} {usd(marketMid(s))} · {tt('recommended')} {usd(roundPrice(marketMid(s) * 0.95))}{s.permit ? ` · ${tt('permit')}` : ''}</small>
+                <span>{svcName(s, lang)}<br /><small>{tt('Avg')} {usd(marketMid(s))}{per} · {tt('recommended')} {usd(roundPrice(marketMid(s) * 0.95))}{per}{s.permit ? ` · ${tt('permit')}` : ''}</small>
                   {licWait && needsLic(s) && <small className="wait-msg">{waitSays('one')}</small>}
-                  {!licensed && !licWait && needsLic(s) && <small className="lic-msg">🔒 {tt(s.permit ? 'Needs a CSLB license: this job needs a permit' : Number(prices[s.id] ?? I?.services[s.id] ?? 0) > 0 ? 'Needs a CSLB license: your price is $1,000 or more' : 'Needs a CSLB license: usually $1,000 or more')}</small>}</span></label>
-                <input className="inp" type="number" name={`price_${s.id}`} min={1} max={999999} defaultValue={I?.services[s.id] ?? undefined} placeholder="$" onInput={(e) => { const v = e.currentTarget.value; setPrices((c) => ({ ...c, [s.id]: v })); }} aria-label={`${svcName(s, lang)} ${tt('price')}`} />
-              </div>
-            ))}
+                  {!licensed && !licWait && needsLic(s) && <small className="lic-msg">🔒 {tt(s.permit ? 'Needs a CSLB license: this job needs a permit' : (typedPrice(prices[s.id] ?? I?.services[s.id]) ?? 0) > 0 ? 'Needs a CSLB license: your price is $1,000 or more' : 'Needs a CSLB license: usually $1,000 or more')}</small>}
+                  {odd && <small className="lic-msg" role="alert">⚠ {tt(odd)}</small>}</span></label>
+                <input className="inp" name={`price_${s.id}`} inputMode="decimal" autoComplete="off" maxLength={10} aria-invalid={odd ? true : undefined} defaultValue={I?.services[s.id] ?? undefined} placeholder="$" onInput={(e) => { const v = e.currentTarget.value; setPrices((c) => ({ ...c, [s.id]: v })); }} aria-label={`${svcName(s, lang)} ${tt('price')}${per}`} />
+              </div>); })}
           </details></div>
         ))}
         {trade && <CustomServices key={trade === 'other' ? 'own' : 'std'} grouped={trade === 'other'} initial={I?.custom ?? []} licensed={licensed || licWait} waiting={waitSays('one')} noLicense={trade === 'handyman'} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_custom`} saved={state?.saved ? state : undefined} />}
@@ -369,7 +372,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
       <div className="chips">
         <button type="button" className="btn ghost" onClick={openPreview}>👁 {tt('Preview my page')}</button>
         <span className={`submit-wrap${missing.length ? ' blocked' : ''}${tap ? ' tap' : ''}`} onClick={() => { if (!missing.length) return; setTap(true); setTimeout(() => setTap(false), 4000);
-          formRef.current?.querySelectorAll('.sv-row.lic input[type=checkbox]:checked').forEach((x) => x.closest('details')?.setAttribute('open', '')); /* the red jobs are in sight, not in a folded group */ }}>
+          formRef.current?.querySelectorAll('.sv-row.lic input[type=checkbox]:checked, .sv-row.odd input[type=checkbox]:checked').forEach((x) => x.closest('details')?.setAttribute('open', '')); /* the red jobs are in sight, not in a folded group */ }}>
           <button className="btn" disabled={pending || missing.length > 0} aria-describedby={missing.length ? 'pf-missing' : undefined}>{tt(pending ? 'Saving…' : edit ? 'Save changes' : 'Create my profile')}</button>
           {missing.length > 0 && <span className="submit-tip" id="pf-missing" role="tooltip"><b>{tt('Still needed:')}</b><ul>{missing.map((m) => <li key={m}>{tt(m)}</li>)}</ul></span>}
         </span>

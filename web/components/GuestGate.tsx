@@ -5,7 +5,7 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { useLang, useT } from './I18n';
 import { sendForm } from '@/lib/keep-form';
 import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
-import { dropSent, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
+import { dropSent, keepCut, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, wasCut, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { afterOut, cameIn, keepInTab } from '@/lib/drafts';
 import { nameError } from '@/lib/first-name';
@@ -77,7 +77,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     if (!agree) { setTried(true); setInfo(null); setMsg(null); box.current?.querySelector<HTMLElement>('[data-guest="agree"]')?.focus(); return; }
     lock.current = true; setBusy(true); setMsg(null); setInfo(null); const sb = supabaseBrowser();
     const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
-    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, cut.current === code)); if (noAnswer(error)) cut.current = code; return; }
+    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, cut.current === code || wasCut(loginNext, code))); if (noAnswer(error)) { cut.current = code; keepCut(loginNext, code); } return; }
     dropSent(); try { sessionStorage.removeItem(WHO); } catch { /* storage off */ } if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);

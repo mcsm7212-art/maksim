@@ -1,3 +1,4 @@
+import { reopened } from './fields';
 import { fingerprint } from './fingerprint';
 import { signedInUid } from './today-offline';
 
@@ -64,7 +65,8 @@ export const UNSEEN = 'nf-unseen';
 const NOT_KEPT = 'This browser does not keep what you type: its storage is full or switched off. Save or send it before you leave this page.';
 let told = '';
 const put = (where: () => Storage, k: string, v: string) => {
-  try { where().setItem(k, v); } catch (e) { if (told !== location.pathname) { told = location.pathname; window.dispatchEvent(new CustomEvent(UNSEEN, { detail: NOT_KEPT })); } throw e; }
+  // (components/Unseen answers for it; while the page is still coming alive nobody has heard it, and it is said with the next letter)
+  try { where().setItem(k, v); } catch (e) { if (told !== location.pathname && !window.dispatchEvent(new CustomEvent(UNSEEN, { detail: NOT_KEPT, cancelable: true }))) told = location.pathname; throw e; }
 };
 /** What a form keeps for this tab only (sessionStorage). */
 export const keepInTab = (k: string, v: string) => put(() => sessionStorage, k, v);
@@ -105,18 +107,37 @@ export const newKey = (): string => {
 };
 
 /** Forgets every unsent text kept in this browser (on sign-out, or when another account signs in here): the next person on
- *  a shared phone never finds the last one's address, phone or notes already filled in. The mark of the account (nf_owner) goes before
+ *  a shared phone never finds the last one's address, phone or notes already filled in, nor the pros they had ticked to compare. The mark of the account (nf_owner) goes before
  *  them: the form of a bill in another tab keeps what it says (app/invoice/new/kept.ts stay), but not for an account that has left. */
 export function forgetDrafts() {
-  try { for (const k of Object.keys(localStorage)) if (DRAFT_KEY.test(k)) localStorage.removeItem(k); } catch { /* storage off */ }
+  try { for (const k of Object.keys(localStorage)) if (DRAFT_KEY.test(k) || k === 'nf_cmp') localStorage.removeItem(k); } catch { /* storage off */ }
   forgetTab();
-  try { const x = newKey(); localStorage.setItem(OUT, x); sessionStorage.setItem(OUT, x); } catch { /* storage off */ } // (for the other tabs: afterOut)
+  try { const x = newKey(); localStorage.setItem(OUT, x); sessionStorage.setItem(OUT, x); sessionStorage.setItem(OLD, '1'); } catch { /* storage off */ } // (for the other tabs: afterOut)
 }
-/** The last time this browser forgot (a new value each time), and in a tab the one it knows of. */
+/** The last time this browser forgot (a new value each time), and in a tab the one it knows of ('': none yet). */
 const OUT = 'nf_out';
+/** Pages of somebody who has left lie in this tab's history. */
+const OLD = 'nf_old';
+export const lastOut = (): string => { try { return localStorage.getItem(OUT) ?? ''; } catch { return ''; } };
 const forgetTab = () => { try { for (const k of Object.keys(sessionStorage)) if (TAB_KEY.test(k)) sessionStorage.removeItem(k); } catch { /* storage off */ } };
 /** Somebody signed out in another tab of this browser, or another account came in there, since this tab looked last. What it keeps goes too, before
  *  anything reads it: the words, the name and the email of a guest carry no account, so nothing else tells them from the next person's. */
 export function afterOut() {
-  try { const x = localStorage.getItem(OUT); if (!x || sessionStorage.getItem(OUT) === x) return; forgetTab(); sessionStorage.setItem(OUT, x); } catch { /* storage off */ }
+  try {
+    const x = localStorage.getItem(OUT) ?? '', was = sessionStorage.getItem(OUT); if (was === x) return;
+    sessionStorage.setItem(OUT, x); if (!x) return; forgetTab(); if (was !== null) sessionStorage.setItem(OLD, '1'); // (null: a tab that has just been opened)
+  } catch { /* storage off */ }
+}
+/** "Sign out" was pressed before this site's script was there: nothing here has forgotten anything. The site's answer leaves a mark (app/auth/signout),
+ *  and the next page forgets in its place (components/DraftOwner). */
+export const outMark = () => /(^|; )nf_left=/.test(document.cookie);
+export const dropOutMark = () => { document.cookie = 'nf_left=; Max-Age=0; path=/; SameSite=Lax'; };
+let old = false;
+/** Are the words in the fields of this page those of somebody who has left? "Back" opens a page of theirs anew, for whoever is here now, and the browser
+ *  itself fills in what was typed there; so may a tab that was open while somebody signed out in another one. Asked before afterOut, and once yes, it
+ *  stays so for this page. */
+export function oldWords(): boolean {
+  if (old) return true;
+  try { const x = lastOut(), was = sessionStorage.getItem(OUT); old = Boolean(x && was !== null && was !== x) || (reopened() && (sessionStorage.getItem(OLD) === '1' || outMark())); } catch { /* storage off */ }
+  return old;
 }

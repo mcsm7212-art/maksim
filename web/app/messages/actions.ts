@@ -135,7 +135,7 @@ export async function offerHandoff(_p: { error?: string; ok?: string } | undefin
   // Pressed once more because no answer came: the first press has suggested this colleague, and the client may have said yes or no by now. It is
   // not suggested a second time. (One that was taken back is not of this press: the form stands there anew since.)
   if (pressedAgain(f)) {
-    const { data: was, error: silent } = await sb.from('handoffs').select('note').eq('conversation_id', conv).eq('from_pro', me.id).eq('to_pro', colleague).neq('status', 'withdrawn').gte('created_at', justNow()); if (silent) return { error: LOST };
+    const { data: was, error: silent } = await sb.from('handoffs').select('note').eq('conversation_id', conv).eq('from_pro', me.id).eq('to_pro', colleague).neq('status', 'withdrawn').gte('created_at', justNow(f)); if (silent) return { error: LOST };
     if (was.length) { revalidatePath(`/messages/${conv}`); return was.some((x) => x.note.trim() === words.trim()) ? { ok: 'Sent. The client decides.' } : { error: WENT_FIRST }; }
   }
   const { error } = await sb.rpc('offer_handoff', { conv, colleague, words });

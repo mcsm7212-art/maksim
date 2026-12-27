@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
 import { goneSay } from '@/lib/gone';
-import { justNow, LOST, LOST_PRESS, pressedAgain, refused as said } from '@/lib/lost';
+import { dayBack, justNow, LOST, LOST_PRESS, pressedAgain, refused as said, standing, WENT_FIRST } from '@/lib/lost';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placedFrom, placePhotos } from '@/lib/photo-place';
 import { ownClosedPhoto, ownPhotoUrl, samePhotos } from '@/lib/photos';
@@ -27,9 +27,8 @@ const notSent = (e: { code?: string; message: string }) => (said(e.code) ? refus
 const notSaved = (e: { code?: string; message: string }): S => ({ error: blockedSay(e.message) ?? (said(e.code) ? NOT_SAVED : LOST_PRESS) });
 /** A button under a record that is not there any more says so (lib/gone). */
 const goneOr = async (sb: Awaited<ReturnType<typeof supabaseServer>>, table: Parameters<typeof goneSay>[1], id: string | number, e: { code?: string; message: string }): Promise<S> => { const gone = await goneSay(sb, table, id, e); return gone ? { error: gone } : notSaved(e); };
-/** The same words sent again: the answer to the first press was lost, or it was tapped twice. What this person wrote here within a day and is the
+/*  The same words sent again: the answer to the first press was lost, or it was tapped twice. What this person wrote here within a day and is the
  *  same word for word stands already and is not written a second time (as with a request, lib/requests); anything changed is a new record. */
-const dayAgo = () => new Date(Date.now() - 864e5).toISOString();
 /** ...and pressed in two tabs at one moment the second one does not see the first yet: the database refuses it (said_twice, 0109; or the limit of the day, which
  *  the first one used up), and then it stands there: after any refusal the action looks once more. */
 const TWICE = /^twice:/;
@@ -44,7 +43,7 @@ export async function askQuestion(_p: Asked, f: FormData): Promise<Asked> {
   const bad = openTextError(title, body); if (bad) return no(bad);
   const photos = f.getAll('q_photo').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 4);
   const sb = await supabaseServer();
-  const stands = async () => { const { data: mine, error: unread } = await sb.from('questions').select('id, title, body, trade, city, photos').eq('user_id', me.id).gt('created_at', dayAgo());
+  const stands = async () => { const { data: mine, error: unread } = await sb.from('questions').select('id, title, body, trade, city, photos').eq('user_id', me.id).gt('created_at', dayBack(f));
     return unread ? null : mine.find((x) => x.title === title && x.body === body && x.trade === trade && x.city === (city || null) && samePhotos(x.photos, photos)); };
   let twin: { id: string } | null | undefined = await stands(); if (twin === null) return no(NOT_SENT);
   if (!twin) {
@@ -72,11 +71,12 @@ export async function answerQuestion(_p: S, f: FormData): Promise<S> {
   if (body.length < 2) return { error: 'Write your answer first.' };
   const bad = openTextError(body); if (bad) return { error: bad };
   const sb = await supabaseServer(), { error } = await sb.from('answers').insert({ question_id: q, pro_id: me.id, body });
-  // (one answer from each pro: when these very words stand there, the first press did its work)
-  const there = error && (await sb.from('answers').select('body').eq('question_id', q).eq('pro_id', me.id).maybeSingle()).data?.body === body;
-  if (error && !there) return { error: error.code === '23505' ? 'You already answered this question.' : (await goneSay(sb, 'questions', q, error)) ?? notSent(error) };
+  // (one answer from each pro: when it stands there already, the first press did its work)
+  const why = error && await standing(sb.from('answers').select('body, at:created_at').eq('question_id', q).eq('pro_id', me.id).maybeSingle(), (r) => r.body === body, f,
+    error.code === '23505' ? 'You already answered this question.' : (await goneSay(sb, 'questions', q, error)) ?? notSent(error));
+  if (why && why !== WENT_FIRST) return { error: why };
   revalidatePath(`/questions/${q}`); revalidatePath('/questions'); revalidateTag('answered-questions'); // shown from now on to people who type the same (/api/similar)
-  return { ok: 'ok' };
+  return why ? { error: why } : { ok: 'ok' };
 }
 
 export async function deleteAnswer(_p: S, f: FormData): Promise<S> {
@@ -121,7 +121,7 @@ export async function loungePost(_p: S, f: FormData): Promise<S & { id?: string;
   // the day the hand is needed (only that kind has one)
   const day = kind === 'help' ? str(f, 'need_on', 10) : ''; if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return { error: 'Pick today or a later day, up to 6 months ahead.' };
   const sb = await supabaseServer();
-  const stands = async () => { const { data: mine, error: unread } = await sb.from('lounge_posts').select('id, kind, body, trade, city, need_on, photos').eq('pro_id', me.id).gt('created_at', dayAgo());
+  const stands = async () => { const { data: mine, error: unread } = await sb.from('lounge_posts').select('id, kind, body, trade, city, need_on, photos').eq('pro_id', me.id).gt('created_at', dayBack(f));
     return unread ? null : mine.find((x) => x.kind === kind && x.body === body && x.trade === trade && x.city === city && x.need_on === (day || null) && placedFrom(x.photos, picked, me.id, true)); };
   // (said on purpose once more within a day: the page tells that the words stand there, and leads to them)
   const asTwin = async (id: string) => { await dropPhotos(sb, picked); revalidatePath('/lounge', 'layout'); return { ok: pressedAgain(f) ? 'Posted.' : 'These very words stand here already: you posted them less than a day ago.', id, kind }; };
@@ -156,7 +156,7 @@ export async function loungeReply(_p: S, f: FormData): Promise<S> {
   // Said twice in a row: the first press did its work. (The same "Yes" after somebody else's words is another answer, unless it is pressed once
   // more because no answer came: then the first one stands there, whoever has written after it.)
   const talk = sb.from('lounge_replies').select('pro_id, body').eq('post_id', post), { data: last, error: unread } = await (pressedAgain(f)
-    ? talk.eq('pro_id', me.id).eq('body', body).gte('created_at', justNow()) : talk.gt('created_at', dayAgo()).order('created_at', { ascending: false })).limit(1).maybeSingle(); if (unread) return { error: NOT_SENT };
+    ? talk.eq('pro_id', me.id).eq('body', body).gte('created_at', justNow(f)) : talk.gt('created_at', dayBack(f)).order('created_at', { ascending: false })).limit(1).maybeSingle(); if (unread) return { error: NOT_SENT };
   const { error } = last?.pro_id === me.id && last.body === body ? { error: null } : await sb.from('lounge_replies').insert({ post_id: post, pro_id: me.id, body });
   if (error) return { error: (await goneSay(sb, 'lounge_posts', post, error)) ?? notSent(error) };
   revalidatePath('/lounge', 'layout');

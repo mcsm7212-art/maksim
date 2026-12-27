@@ -5,7 +5,7 @@ import { signInAgain } from '@/lib/again';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
 import { goneSay } from '@/lib/gone';
-import { failed, justNow, LOST_PRESS, pressedAgain, refused, WENT_FIRST } from '@/lib/lost';
+import { failed, firstPress, justNow, LOST_PRESS, pressedAgain, refused, WENT_FIRST } from '@/lib/lost';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placedFrom, placePhotos } from '@/lib/photo-place';
 import { ownClosedPhoto, ownPhotoUrl } from '@/lib/photos';
@@ -65,11 +65,12 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   // One send of the form is one post: its key stands in it (posts_submit_key, 0109). Pressed once more because no answer came, the first press may
   // have put its post up already, or do so while this one is worked on: the database takes only one of the two. With these words, photos and
   // readers it is this very post; with others the pro hears that the first one went through, and sees it. Whoever comes second cleans up behind
-  // itself, and the storage keeps every file that a post shows. (Without the script a form has no key: the same words of the last ten minutes then.)
-  const sent = String(f.get('submit_key') ?? ''), key = /^[0-9a-f-]{36}$/i.test(sent) ? sent : null;
+  // itself, and the storage keeps every file that a post shows. (Without the script a form has no key: the same words of the last ten minutes then.
+  // And a page of the form that was opened after that press has another key: the one of the first press counts.)
+  const sent = String(firstPress(f)?.get('submit_key') || f.get('submit_key') || ''), key = /^[0-9a-f-]{36}$/i.test(sent) ? sent : null;
   const stands = async (): Promise<SocialState | null> => {
     const all = sb.from('posts').select('body, photos, tag, audience').eq('pro_id', me.id);
-    const { data, error: e } = await (key ? all.eq('submit_key', key) : all.eq('body', body).gte('created_at', justNow())); if (e) return { error: failed(e, 'Could not send. Please try again.') };
+    const { data, error: e } = await (key ? all.eq('submit_key', key) : all.eq('body', body).gte('created_at', justNow(f))); if (e) return { error: failed(e, 'Could not send. Please try again.') };
     const as = (x: { photos: string[] | null; audience: string }) => placedFrom(x.photos, picked, me.id, x.audience === 'friends', key);
     const first = data.filter((x) => key || as(x)); if (!first.length) return null;
     if (first.some((x) => x.body === body && x.audience === audience && x.tag === tag && as(x))) { await dropPhotos(sb, picked); return posted(); }
@@ -129,7 +130,7 @@ export async function addComment(_p: SocialState, f: FormData): Promise<SocialSt
   const bad = openTextError(body); if (bad) return { error: bad };
   const sb = await supabaseServer(), post = String(f.get('post'));
   // (pressed once more because no answer came: the comment of the first press stands there already)
-  const there = pressedAgain(f) ? await sb.from('post_comments').select('id').eq('post_id', post).eq('user_id', me.id).eq('body', body).gte('created_at', justNow()).limit(1) : null;
+  const there = pressedAgain(f) ? await sb.from('post_comments').select('id').eq('post_id', post).eq('user_id', me.id).eq('body', body).gte('created_at', justNow(f)).limit(1) : null;
   const { error } = there?.error || there?.data?.length ? { error: there.error } : await sb.from('post_comments').insert({ post_id: post, user_id: me.id, body });
   // (`twice`: the first press was still on its way and has put these words here a moment ago; said_twice, 0109)
   if (error && !error.message.startsWith('twice:')) return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.startsWith('comment limit') ? 'You reached the limit for 24 hours. Try again later.' : (await goneSay(sb, 'posts', post, error)) ?? failed(error, 'Could not send. Please try again.')) };

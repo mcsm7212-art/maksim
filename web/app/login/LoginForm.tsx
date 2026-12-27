@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useLang, useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
-import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes } from '@/lib/code-kept';
+import { dropSent, keepCut, keepSent, keptSent, sentJustNow, tooManyCodes, wasCut } from '@/lib/code-kept';
 import { CODE_WAIT as WAIT, noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { keepFirstLang } from '@/lib/first-lang';
 import { pageUid } from '@/lib/drafts';
@@ -21,6 +21,7 @@ const mask = (e: string) => { const [u, d] = e.split('@'); return d ? `${u.slice
 export default function LoginForm({ next, live }: { next: string; live: boolean }) {
   const [email, setEmail] = useState('');
   const [last, setLast] = useState<string | null>(null);
+  const [hid, setHid] = useState(false); // the code went to `last`, which this page shows with its first letter only (somebody else may be here now)
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [msg, setMsg] = useState<string | null>(null);
@@ -37,7 +38,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
 
   useEffect(() => { try { const e = localStorage.getItem(LAST); if (e && e.includes('@')) setLast(e); } catch { /* private mode */ } }, []);
   // A code is on its way already (the phone loaded the page again while the person was in the mail program): its field comes back.
-  useEffect(() => { const s = keptSent('login'); if (s) { setEmail(s.email); setSentAt(s.at); setSends(s.n); setNow(Date.now()); setStep('code'); } }, []);
+  useEffect(() => { const s = keptSent('login'); if (s) { setEmail(s.email); setHid(Boolean(s.hid)); setSentAt(s.at); setSends(s.n); setNow(Date.now()); setStep('code'); } }, []);
   // The "Send a new code" countdown.
   useEffect(() => {
     if (step !== 'code') return;
@@ -46,7 +47,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   }, [step]);
   useEffect(() => { if (step === 'code') codeRef.current?.focus(); }, [step]);
 
-  async function sendTo(addr: string, again = false) {
+  async function sendTo(addr: string, again = false, covered = again && hid) {
     setMsg(null); setInfo(null); setMany(false);
     if (!live) { setMsg(t('Demo mode: sign-in turns on when the database is connected.')); return; }
     if (lock.current) return;
@@ -65,8 +66,8 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     }
     // Count the codes sent to this address only (another address starts again).
     const n = Math.max(1, (addr === email ? sends : 0) + (error ? 0 : 1)), at = before ?? Date.now();
-    keepSent({ place: 'login', email: addr, at, n });
-    setSends(n); setEmail(addr); setSentAt(at); setNow(Date.now()); setStep('code'); tried.current = '';
+    keepSent({ place: 'login', email: addr, at, n, ...(covered ? { hid: true } : {}) });
+    setSends(n); setEmail(addr); setHid(covered); setSentAt(at); setNow(Date.now()); setStep('code'); tried.current = '';
     if (again) { setCode(''); setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.')); }
   }
   async function verify(token: string) {
@@ -76,7 +77,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
     if (error) {
       lock.current = false; setBusy(false);
-      setMsg(verifyError(error, sentAt, sends, t, cut.current === token)); if (noAnswer(error)) cut.current = token;
+      setMsg(verifyError(error, sentAt, sends, t, cut.current === token || wasCut('login', token))); if (noAnswer(error)) { cut.current = token; keepCut('login', token); }
       return;
     }
     // Signed in: the form stays locked until the next page opens.
@@ -91,18 +92,20 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   const left = Math.max(0, WAIT - Math.floor((now - sentAt) / 1000));
   // No more codes this hour, but the last one may still be good (it came to another phone, or this page was closed): its field.
   const haveCode = () => {
-    const x = { place: 'login', email: email.trim() || (last ?? ''), at: Date.now() - WAIT * 1000, n: 2 };
-    keepSent(x); setEmail(x.email); setSentAt(x.at); setSends(x.n); setNow(Date.now()); setMsg(null); setMany(false); setStep('code');
+    const x = { place: 'login', email: email.trim() || (last ?? ''), at: Date.now() - WAIT * 1000, n: 2, ...(email.trim() ? {} : { hid: true }) };
+    keepSent(x); setEmail(x.email); setHid(Boolean(x.hid)); setSentAt(x.at); setSends(x.n); setNow(Date.now()); setMsg(null); setMany(false); setStep('code');
   };
 
+  // (`action`: a press that came before the page's script was there, which React hands on as soon as it is)
+  const early = (f: FormData) => { const a = String(f.get('email') ?? '').trim(); if (a) setTimeout(() => { void sendTo(a); }, 0); };
   if (step === 'email') return (
-    <form className="card formcard login-card" onSubmit={(e) => { e.preventDefault(); sendTo(email.trim()); }}>
+    <form className="card formcard login-card" action={early} onSubmit={(e) => { e.preventDefault(); sendTo(email.trim()); }}>
       {last && !email && <div className="login-last">
-        <button type="button" className="btn" disabled={busy} onClick={() => sendTo(last)}>{t('Continue as {email}', { email: mask(last) })}</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => sendTo(last, false, true)}>{t('Continue as {email}', { email: mask(last) })}</button>
         <button type="button" className="btn ghost sm" onClick={() => { setLast(null); try { localStorage.removeItem(LAST); } catch { /* */ } }}>{t('Use another email')}</button>
       </div>}
       {!(last && !email) && <>
-        <label className="f">{t('Email')}<input className="inp login-inp" type="email" inputMode="email" required value={email} onChange={(e) => { setEmail(e.target.value); setMany(false); }} autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="you@example.com" /></label>
+        <label className="f">{t('Email')}<input className="inp login-inp" name="email" type="email" inputMode="email" required value={email} onChange={(e) => { setEmail(e.target.value); setMany(false); }} autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="you@example.com" /></label>
         {msg && <div className="err" role="alert">{msg}</div>}
         <button className="btn" disabled={busy}>{busy ? t('Sending…') : t('Send code')}</button>
       </>}
@@ -114,7 +117,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   );
   return (
     <form className="card formcard login-card" onSubmit={(e) => { e.preventDefault(); verify(code); }}>
-      <p style={{ margin: 0 }}>{t('We sent a 6-digit code to')} <b className="login-addr">{email}</b>.</p>
+      <p style={{ margin: 0 }}>{t('We sent a 6-digit code to')} <b className="login-addr">{hid ? mask(email) : email}</b>.</p>
       <label className="f">{t('Code from the email')}<input ref={codeRef} className="inp login-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" required value={code}
         onChange={(e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 6); setCode(d); if (d.length === 6 && d !== tried.current) verify(d); }} placeholder="123456" aria-describedby="code-help" /></label>
       {info && <div className="okmsg sm" role="status">{info}</div>}
@@ -123,7 +126,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
       <span className="mu xs" id="code-help">{t('The code works for 1 hour. No email after a minute? Check Spam or Promotions.')}</span>
       <div className="chips login-again">
         <button type="button" className="btn ghost sm" disabled={busy || left > 0} onClick={() => sendTo(email, true)}>{left > 0 ? t('Send a new code in {s} s', { s: left }) : t('Send a new code')}</button>
-        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { dropSent(); setStep('email'); setMsg(null); setInfo(null); setCode(''); setSends(0); }}>{t('Change email')}</button>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { dropSent(); setStep('email'); if (hid) setEmail(''); setHid(false); setMsg(null); setInfo(null); setCode(''); setSends(0); }}>{t('Change email')}</button>
       </div>
     </form>
   );

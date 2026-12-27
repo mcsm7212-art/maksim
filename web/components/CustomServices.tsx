@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from './I18n';
 import { emptyJob, ownLicense, ownNeedsLicense, ownProblem } from '@/app/join/own-jobs';
 import { badText, ENGLISH_ONLY, notEnglish } from '@/lib/clean-words';
+import { parseMoney } from '@/lib/money';
 import { unsent } from '@/lib/drafts';
 
 type Row = { name: string; price: string; cat: string };
@@ -21,8 +22,9 @@ const load = (r: (Partial<Row> & { ci?: number })[], names: string[]) => ({
 });
 // The list as the form sends it (like customOf on the server): names trimmed, a category only in groups, empty rows
 // left out. Prices are compared in cents, as the database keeps them: a saved $200.50 changed to $201 is a change.
+const inCents = (v: string) => { const n = parseMoney(v); return Number.isNaN(n) ? v : n > 0 ? Math.round(n * 100) : null; };
 const listOf = (r: Row[], grouped?: boolean) => JSON.stringify(r.filter((x) => !emptyJob(x))
-  .map((x) => [x.name.trim(), Number(x.price) > 0 ? Math.round(Number(x.price) * 100) : null, grouped ? x.cat.trim() : '']));
+  .map((x) => [x.name.trim(), inCents(x.price), grouped ? x.cat.trim() : '']));
 
 /**
  * A pro's own jobs that are not in the catalog (name + price). Kept in their own draft (data-own-draft: the form's
@@ -88,7 +90,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
     return (
       <div key={i} className={`sv-row cs-row${lic ? ' lic' : ''}`} data-bad={bad.join('\n') || undefined}>
         <input className="inp" name="custom_name" value={r.name} maxLength={80} placeholder={t(grouped ? 'Job name, e.g. Shingle repair' : 'e.g. Water softener service')} onChange={(e) => edit({ name: e.target.value })} aria-label={t('Service name')} aria-invalid={bad.length > 0 || undefined} />
-        <input className="inp" type="number" name="custom_price" min={1} max={999999} value={r.price} placeholder="$" onChange={(e) => edit({ price: e.target.value })} aria-label={t('price')} />
+        <input className="inp" name="custom_price" inputMode="decimal" autoComplete="off" maxLength={10} value={r.price} placeholder="$" onChange={(e) => edit({ price: e.target.value })} aria-label={t('price')} />
         <input type="hidden" name="custom_cat" value={grouped ? r.cat : ''} />
         <button type="button" className="clear-btn cs-del" onClick={() => { tell(); set(items.filter((_, j) => j !== i)); }} title={t('Remove')} aria-label={t('Remove')}>✕</button>
         {(badText(r.name) || notEnglish(r.name)) && <small className="lic-msg">⚠ {t(badText(r.name) ? 'Please remove rude or offensive words. Clients see this text.' : ENGLISH_ONLY)}</small>}

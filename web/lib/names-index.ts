@@ -6,6 +6,7 @@ import { showDemo } from './demo-view';
 import { nameFit } from './find-name';
 import { ownDoes, ownFit, type OwnWords } from './find-own';
 import { kept } from './kept';
+import { tradeJob } from './trade-job';
 import { isLive, SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase/config';
 import type { Trade } from './catalog';
 
@@ -57,12 +58,12 @@ const loadOwn = kept(async (): Promise<(OwnWords & { id: string })[]> => {
   }
   return [...by.values()];
 }, 'own-words-2', 60);
-/** Pros whose own trade or own job the typed words name, or one of these jobs of the site's list (`jobs`: English names). Who
+/** Pros whose own trade or own job the typed words name, or one of these jobs of the site's list. Who
  *  they are now, and whether they may take it, is for the caller to check: this list is a minute old. A list that was not read
  *  is an error, never "nobody". */
-export async function ownIds(typed: string, jobs: string[]): Promise<string[]> {
+export async function ownIds(typed: string, jobs: { id: string; name: string }[]): Promise<string[]> {
   if (!isLive() || (!typed.trim() && !jobs.length)) return [];
-  return (await loadOwn()).filter((o) => ownFit(typed.slice(0, 80), o) !== undefined || jobs.some((j) => ownDoes(j, o) !== undefined)).map((o) => o.id).slice(0, 50);
+  return (await loadOwn()).filter((o) => ownFit(typed.slice(0, 80), o) !== undefined || jobs.some((j) => tradeJob(o.trade) === j.id || ownDoes(j.name, o) !== undefined)).map((o) => o.id).slice(0, 50);
 }
 
 /**

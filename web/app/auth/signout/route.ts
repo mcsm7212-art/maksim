@@ -20,7 +20,10 @@ export async function POST(req: NextRequest) {
   if (failed) return NextResponse.redirect(new URL('/account?out=failed#out-all', req.url), { status: 303 });
   const res = NextResponse.redirect(new URL(stale ? '/login?out=ended&next=/account' : all ? '/login?out=all' : next ? `/login?next=${encodeURIComponent(next)}` : '/', req.url), { status: 303 });
   // This device forgets the sign-in also when the sign-in service did not answer. The mode goes too: the next person here
-  // starts in their own.
-  for (const { name } of req.cookies.getAll()) if (name === 'nf_mode' || /^sb-[\w-]+-auth-token/.test(name)) res.cookies.delete(name);
+  // starts in their own. So does the place of the last search, which may be somebody's street.
+  for (const { name } of req.cookies.getAll()) if (['nf_mode', 'nf_loc'].includes(name) || /^sb-[\w-]+-auth-token/.test(name)) res.cookies.delete(name);
+  // What was typed here is forgotten by the button itself (components/SignOut). Pressed on a slow line, before the page's script was there, it forgot
+  // nothing: the next page finds this mark, does it, and takes the mark away (components/DraftOwner). It holds no secret.
+  res.cookies.set('nf_left', '1', { path: '/', maxAge: 60 * 60 * 24 * 30, sameSite: 'lax' });
   return res;
 }

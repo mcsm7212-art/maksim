@@ -15,7 +15,7 @@ import { WENT_FIRST } from '@/lib/lost';
 /** Finished work or advice for everyone, or (from the friends page) for friends only. Stands inside a fold with its name on it. */
 export default function PostForm({ friends, waits }: { friends?: boolean; /** the pro's profile is not checked yet: nobody else sees the post until then */ waits?: boolean }) {
   const t = useT(); const draft = friends ? 'post_friends' : 'post'; // what is not posted yet stays in this browser, its photos in this tab
-  const [state, action, pending] = useActionState(careful(createPost, undefined, (r) => { if (r?.ok) forgetKept(draft); }), undefined, friends ? '/friends?new=1' : '/feed?new=1'); // (sent before the script has loaded, it answers there)
+  const [state, action, pending] = useActionState(careful(createPost, undefined, (r) => { if (r?.ok) forgetKept(draft); }, draft), undefined, friends ? '/friends?new=1' : '/feed?new=1'); // (sent before the script has loaded, it answers there)
   // An empty form (no text, no photos) only after each new successful post: the key changes once per success, so a
   // later post that fails (the daily limit, a lost connection) keeps what was typed and picked.
   const [posted, setPosted] = useState(0);

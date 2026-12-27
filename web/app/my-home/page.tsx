@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import Figure from '@/components/Figure';
+import NotesOff from '@/components/NotesOff';
 import Press from '@/components/Press';
 import PrintButton from '@/components/PrintButton';
 import ShareLink from '@/components/ShareLink';
@@ -14,6 +15,7 @@ import { clientBill } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
 import { namedPrice, ownPriceWords, ownUnit, priceFrom, priceKind } from '@/lib/order-price';
 import { bookAgainHref } from '@/lib/orders';
+import { notesOff } from '@/lib/notes-off';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -30,7 +32,7 @@ const REM_MAX = 30;
 export default async function MyHome() {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My home')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
-  const me = await getMe(); if (!me) redirect('/login?next=/my-home');
+  const me = await getMe(); if (!me) redirect('/login?next=/my-home'); const mute = await notesOff(me.id, 'home');
   const sb = await supabaseServer();
   const jobs = read(await sb.from('bookings')
     .select('id, address, ref_photo_id, ' + JOB_NAME_COLS + ', company_id, pro_id, starts_at, created_at, price_estimate, price_usual, price_whole, price_by, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug)')
@@ -78,7 +80,7 @@ export default async function MyHome() {
         })}
         {full ? <p className="note sm noprint">{tr('You have {n} open reminders, the most there can be. Mark one done or remove one to add another.', { n: REM_MAX })}</p>
           : <ActionForm action={addReminder} draft="reminder" className="card formcard noprint" okText>
-              <span className="mu sm">{tr('Things a home needs once in a while: flush the water heater, change a filter, check the roof before the rain. You get a notification on the day.')}</span>
+              <span className="mu sm">{tr('Things a home needs once in a while: flush the water heater, change a filter, check the roof before the rain.')} {mute ? <NotesOff tr={tr} /> : tr('You get a notification on the day.')}</span>
               <div className="chips">
                 <input className="inp" name="title" required minLength={2} maxLength={160} aria-label={tr('What to remind you about')} placeholder={tr('e.g. Flush the water heater')} style={{ flex: '1 1 240px' }} />
                 <select className="inp" name="months" defaultValue="12" aria-label={tr('When')} style={{ width: 'auto' }}>{[[1, 'In 1 month'], [3, 'In 3 months'], [6, 'In 6 months'], [12, 'In 1 year'], [24, 'In 2 years']].map(([m, l]) => <option key={m} value={m}>{tr(String(l))}</option>)}</select>

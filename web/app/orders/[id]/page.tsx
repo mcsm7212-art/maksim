@@ -39,7 +39,7 @@ import { getMe } from '@/lib/auth';
 import { serviceById, tradeLabel, type Trade } from '@/lib/catalog';
 import AddressInput from '@/components/AddressInput';
 import SlotPicker from '@/components/SlotPicker';
-import { GAS_SERVICES, worstDanger } from '@/lib/danger';
+import { requestDanger } from '@/lib/request-danger';
 import { dayViews, getPro } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
@@ -157,9 +157,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // They closed the account: nothing here waits for them or is told to them any more.
   const shut = !asClient && clientGone(o);
   const meName = o.pro_id === me.id ? (o.pro?.display_name ?? '') : (office ?? o.pro?.display_name ?? '');
-  // The words of the request tell of a gas smell, fire, shock or a burst pipe: what to do first stands on the order of both
-  // sides until the work starts, not only in the search and the form (O5).
-  const risk = beforeWork(o.status) ? (o.service_id && GAS_SERVICES.has(o.service_id) ? 'gas' : worstDanger(o.notes)) : null;
+  // The request tells of a gas smell, fire, shock or a burst pipe (by its job, a quick answer or the client's words): what to do
+  // first stands on the order of both sides until the work starts, not only in the search and the form (O5).
+  const risk = beforeWork(o.status) ? requestDanger(o.service_id, o.notes) : null;
   // A free maps link to the address (it opens the phone's maps app), once the visit is confirmed.
   const maps = role === 'pro' && o.address && ['confirmed', 'on_the_way', 'in_progress'].includes(o.status)
     ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(o.address)}` : null;
@@ -328,9 +328,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
       {sent && sent !== 'was' && asClient && o.status === 'confirmed' && <div className="note" role="status" style={{ marginBottom: 12 }}>✓ {tr('Your request has arrived, and the visit is confirmed already.')}</div>}
       <h1 className="pt" style={{ marginBottom: 4 }}>{svc}</h1>
       {risk && asClient && (risk === 'gas' ? <GasAlert t={tr} compact more="book" /> : <DangerNote t={tr} kind={risk} compact />)}
-      {risk && (onJob || staff) && <div className="note danger-pro" role="note" style={{ marginBottom: 12 }}>⚠ {tr(risk === 'gas' ? 'The client’s words sound like a possible gas leak. Tell them first: leave the house, call 911, then PG&E at 1-800-743-5000. The repair comes after that.'
-        : risk === 'elec' ? 'The client’s words sound like a fire or shock risk. Tell them first: with smoke or flames leave the house and call 911; if it is safe, switch off that circuit.'
-        : 'The client’s words sound like spreading water. Tell them first: close the main water valve and keep away from wet outlets.')}</div>}
+      {risk && (onJob || staff) && <div className="note danger-pro" role="note" style={{ marginBottom: 12 }}>⚠ {tr(risk === 'gas' ? 'This request sounds like a possible gas leak. Tell the client first: leave the house, call 911, then PG&E at 1-800-743-5000. The repair comes after that.'
+        : risk === 'elec' ? 'This request sounds like a fire or shock risk. Tell the client first: with smoke or flames leave the house and call 911; if it is safe, switch off that circuit.'
+        : 'This request sounds like spreading water. Tell the client first: close the main water valve and keep away from wet outlets.')}</div>}
       {asClient && o.pro && <div className="card opro">
         <Link href={`/pro/${o.pro.slug}`} className="opro-ava" aria-hidden tabIndex={-1}><Figure name={o.pro.display_name} accent={o.pro.accent ?? '#B57A50'} photo={o.pro.photo_url} /></Link>
         <span className="opro-t"><span className="mu xs">{tr(o.company_id ? 'Your technician' : 'Your pro')}{o.company_id && office ? ` · ${office}` : ''}{o.chosen_by === 'office' ? ` · ${tr('assigned by the office')}` : ''}</span>

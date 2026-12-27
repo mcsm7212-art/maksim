@@ -22,7 +22,7 @@ const why = (e: { code?: string; message: string }) => openRefusal(e.message) ??
  *  null: the database does not answer, so nobody knows and nothing is sent. */
 const sentNow = async (sb: Awaited<ReturnType<typeof supabaseServer>>, f: FormData, me: string, pro: string, same: (x: { body: string; photos: string[] | null }) => boolean) => {
   if (!pressedAgain(f)) return false;
-  const { data, error } = await sb.from('client_projects').select('body, photos').eq('client_id', me).eq('pro_id', pro).gte('created_at', justNow());
+  const { data, error } = await sb.from('client_projects').select('body, photos').eq('client_id', me).eq('pro_id', pro).gte('created_at', justNow(f));
   return error ? null : data.some(same);
 };
 

@@ -39,6 +39,12 @@ export function ownWords(notes: string): { words: string; qa: string } {
   return { words: lines.slice(0, n).join('\n').trim(), qa: lines.slice(n).join('\n') };
 }
 
+/** The lines of a request apart: the quick answers ("question answer"), and all that was typed (with the frame, when it has one). */
+export function typedAndAnswered(notes: string): { typed: string; answers: string[] } {
+  const lines = notes.split('\n');
+  return { typed: lines.filter((l) => !ANSWERS.has(l)).join('\n'), answers: lines.filter((l) => ANSWERS.has(l)) };
+}
+
 /** What the client wrote with a visit (bookings.notes): their words as written, the quick answers in the reader's language. */
 export const notesText = (notes: string, tr: T, lang: Lang): string => (isFrame(notes) ? frameText(notes, tr, lang) : notes.split('\n').map((l) => answer(l, tr)).join('\n'));
 

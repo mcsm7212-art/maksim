@@ -20,6 +20,7 @@ export default function Unseen() {
   const [old, setOld] = useState<number | null>(null), shut = useRef(false); // (closed: not once more until the page has been renewed)
   useEffect(() => {
     const on = (e: Event) => {
+      e.preventDefault(); // (heard: lib/drafts put)
       const d = (e as CustomEvent).detail, x: Said = d && typeof d === 'object' ? (d as Said) : { error: String(d ?? '') };
       setSaid((was) => {
         const old = x.to ? was.find((y) => y.to === x.to)?.error : undefined; // two steps of one visit: both in its line, one after the other

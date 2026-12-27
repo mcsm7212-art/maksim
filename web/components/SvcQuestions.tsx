@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { isDry, jobDanger } from '@/lib/job-danger';
 import { biggerNote, SVC_QUESTIONS } from '@/lib/svc-questions';
 import { useT } from './I18n';
 
@@ -64,7 +65,8 @@ export default function SvcQuestions({ initial, priced, given }: { initial?: str
             </button>)}
         {notes.map((n) => <div key={n} className="note" role="status" style={{ margin: 0, fontSize: 13 }}>⚠ {t(n)}</div>)}
       </div>}
-      <input ref={field} type="hidden" name="qa" value={value} />
+      {/* (what the job and the answers tell of danger: read by DangerWatch) */}
+      <input ref={field} type="hidden" name="qa" value={value} data-danger={jobDanger(svc, value.split('\n')) ?? undefined} data-dry={isDry(value.split('\n')) || undefined} />
     </span>
   );
 }

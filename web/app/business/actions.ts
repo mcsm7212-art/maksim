@@ -5,7 +5,7 @@ import { LETTERS_ERROR, NAME_CLAIM_ERROR, claimsLicense, oddLetters } from '@/li
 import { siteName } from '@/lib/first-name';
 import { getLang, getT } from '@/lib/i18n';
 import { TEAM_WAITS } from '@/lib/invites';
-import { LOST, LOST_PRESS, pressedAgain, refused, silent as noAnswer } from '@/lib/lost';
+import { firstAt, LOST, LOST_PRESS, pressedAgain, refused, silent as noAnswer } from '@/lib/lost';
 import { stampText } from '@/lib/notes';
 import { jobStepError, lengthError } from '@/lib/orders';
 import { USUAL_LENGTH, lengthOk } from '@/lib/visit-length';
@@ -151,7 +151,7 @@ async function newInvite(f: FormData, v: { role: 'technician' | 'manager'; email
   const list = (open ?? []) as { email: string | null; prefill: Record<string, unknown> | null; created_by: string | null; created_at: string }[];
   const same = (x: Record<string, unknown> | null) => ['name', 'trade', 'area', 'years'].every((k) => String(x?.[k] ?? '') === String(v.prefill?.[k] ?? '')); // (changed before the second press: a link of its own)
   if (v.email && list.some((i) => i.email?.toLowerCase() === v.email)) { revalidatePath('/business/team'); return { ok: pressedAgain(f) ? LINK_READY : 'This email has an open invite already: its link stands above. Send it to the person yourself.' }; }
-  if (v.role === 'technician' && list.some((i) => i.created_by === me.id && same(i.prefill) && Date.now() - new Date(i.created_at).getTime() < (pressedAgain(f) ? 600_000 : 8000))) { revalidatePath('/business/team'); return { ok: LINK_READY }; }
+  if (v.role === 'technician' && list.some((i) => i.created_by === me.id && same(i.prefill) && new Date(i.created_at).getTime() > (pressedAgain(f) ? firstAt(f) : Date.now() - 8000))) { revalidatePath('/business/team'); return { ok: LINK_READY }; }
   const { error } = await sb.from('company_invites').insert({ company_id: company, role: v.role, email: v.email ?? null, ...(v.prefill ? { prefill: v.prefill } : {}) });
   if (error) return no(error, v.role === 'manager' ? 'Only the owner can invite a manager.' : await techInviteError(sb, company), Boolean(v.email || v.prefill));
   revalidatePath('/business'); revalidatePath('/business/team');
@@ -232,7 +232,7 @@ export async function leaveOffice(_p: OfficeState, f: FormData): Promise<OfficeS
   const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: me.id });
   if (error) return no(error, 'Could not leave the company. Reload the page and try again.');
   revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/team');
-  redirect('/account?left=office');
+  redirect(`/account?left=${me.pro && me.pro.company_id === s(f, 'company') ? 'both' : 'office'}`);
 }
 
 // A technician or manager leaves the company team themself.

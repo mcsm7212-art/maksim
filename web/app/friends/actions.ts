@@ -5,7 +5,7 @@ import { signInAgain } from '@/lib/again';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
 import { badText, nonLatin, notEnglish } from '@/lib/clean-words';
-import { justNow, LOST, LOST_PRESS, pressedAgain, refused, WENT_FIRST } from '@/lib/lost';
+import { firstAt, LOST, LOST_PRESS, pressedAgain, refused, WENT_FIRST } from '@/lib/lost';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { friendKinds } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
@@ -135,7 +135,7 @@ export async function addTip(_p: S, f: FormData): Promise<S> {
   const { data: list, error: unread } = await sb.from('pro_tips').select('pro_id, name, place, note, url, created_at').eq('kind', kind).limit(500); if (unread) return { error: NOT_SAVED };
   const twin = (list ?? []).filter((x) => same(x.name, name) && (kind === 'tool' || !place || !x.place || same(x.place, place)));
   // (pressed once more because no answer came: the tip of the first press stands there, as it was written then)
-  const first = pressedAgain(f) ? twin.find((x) => x.pro_id === me.id && Date.parse(x.created_at) >= Date.parse(justNow())) : undefined;
+  const first = pressedAgain(f) ? twin.find((x) => x.pro_id === me.id && Date.parse(x.created_at) >= firstAt(f)) : undefined;
   if (first) { revalidatePath('/friends'); return first.name === name && first.place === place && first.note === note && first.url === url ? { ok: 'Added to the list.' } : { error: WENT_FIRST }; }
   if (twin.length) return { error: twin.some((x) => x.pro_id === me.id) ? 'You have added this one already: it is in the list below.' : 'This one is in the list already. Press 👍 beside it if you recommend it too.' };
   const { error } = await sb.from('pro_tips').insert({ kind, name, place, note, url });

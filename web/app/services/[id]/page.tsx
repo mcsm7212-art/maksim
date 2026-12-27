@@ -10,7 +10,8 @@ import { makeT, svcName } from '@/lib/i18n-core';
 import { getLoc } from '@/lib/loc';
 import { SITE } from '@/lib/seo';
 import { PRICE_FACTORS, TRADE_LICENSE_NOTE } from '@/lib/service-info';
-import { GAS_SERVICES } from '@/lib/danger';
+import { JOB_DANGER } from '@/lib/job-danger';
+import DangerNote from '@/components/DangerNote';
 import GasAlert from '@/components/GasAlert';
 import { ownPros, ownSay } from '@/lib/own-pros';
 import { listSaves } from '@/lib/list-saves';
@@ -19,11 +20,11 @@ import { askDay } from '@/lib/time';
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props) {
-  const s = serviceById((await params).id.toLowerCase()), lang = await getLang(), tr = makeT(lang);
+  const s = serviceById((await params).id.toLowerCase()), lang = await getLang(), tr = makeT(lang), unit = priceUnit(s);
   if (!s) return { title: tr('Service not found'), robots: { index: false } };
   return {
-    title: tr('{job} in the Bay Area: typical price {from}–{to}', { job: svcName(s, lang), from: usd(s.lo), to: usd(s.hi) }),
-    description: `${s.name}: typical Bay Area total ${usd(s.lo)}–${usd(s.hi)}${s.permit ? ', permit usually required' : ''}. What changes the price, and pros who do this job. Compare pros and ask up to three; your request goes only to the ones you choose.`,
+    title: `${tr('{job} in the Bay Area: typical price {from}–{to}', { job: svcName(s, lang), from: usd(s.lo), to: usd(s.hi) })}${unit ? ` ${tr(unit)}` : ''}`,
+    description: `${s.name}: typical Bay Area ${unit ? 'price' : 'total'} ${usd(s.lo)}–${usd(s.hi)}${unit ? ` ${unit}` : ''}${s.permit ? ', permit usually required' : ''}. What changes the price, and pros who do this job. Compare pros and ask up to three; your request goes only to the ones you choose.`,
     alternates: { canonical: `${SITE}/services/${s.id}` },
   };
 }
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: Props) {
 export default async function ServicePage({ params }: Props) {
   const { id } = await params, s = serviceById(id.toLowerCase()); if (!s) notFound();
   if (s.id !== id) redirect(`/services/${s.id}`); // capital letters in the address
-  const lang = await getLang(); const tr = makeT(lang);
+  const lang = await getLang(); const tr = makeT(lang), risk = JOB_DANGER[s.id]; // an emergency: what to do first comes before any price
   const [people, loc, saves] = await Promise.all([listPros({ serviceId: s.id }), getLoc(), listSaves()]);
   // Only those who may take it (a job of $1,000+ or with a permit needs a CSLB license); the order and the lines (one per
   // company) are those of the results page, whose first lines these are. Pros this client hid are left out, as there.
@@ -58,9 +59,9 @@ export default async function ServicePage({ params }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
       <div className="eyebrow"><Link href="/services">{tr('Services and typical prices')}</Link> · {tr(TRADES[s.trade].name)}</div>
       <h1 className="pt">{svcName(s, lang)}</h1>
-      {GAS_SERVICES.has(s.id) && <GasAlert t={tr} more />}
+      {risk && (risk === 'gas' ? <GasAlert t={tr} more /> : <DangerNote t={tr} kind={risk} />)}
       <div className="card svc-price">
-        <div><span className="mu sm">{tr('Typical total in the Bay Area')}</span><br /><b className="num" style={{ fontSize: 'clamp(30px,6vw,44px)' }}>{usd(s.lo)}–{usd(s.hi)}</b>{priceUnit(s) && <span className="mu"> {tr(priceUnit(s)!)}</span>}</div>
+        <div><span className="mu sm">{tr(priceUnit(s) ? 'Typical price in the Bay Area' : 'Typical total in the Bay Area')}</span><br /><b className="num" style={{ fontSize: 'clamp(30px,6vw,44px)' }}>{usd(s.lo)}–{usd(s.hi)}</b>{priceUnit(s) && <span className="mu"> {tr(priceUnit(s)!)}</span>}</div>
         <div className="chips">
           {s.permit && <span className="badge p">{tr('Permit usually required')}</span>}
           {s.emergency && sameDay && <span className="badge urg">⚡ {tr('Same-day possible')}</span>}
@@ -86,7 +87,7 @@ export default async function ServicePage({ params }: Props) {
       {lines.length + ownLines.length > 0 && <p><Link href={`/search?svc=${s.id}`}>{tr('See all pros for this job')} →</Link></p>}
 
       {related.length > 0 && <><h3 style={{ marginTop: 24 }}>{tr('Related jobs')}</h3>
-        <div className="chips">{related.map((r) => <Link key={r.id} className="chip" href={`/services/${r.id}`}>{svcName(r, lang)} · {usd(r.lo)}–{usd(r.hi)}</Link>)}</div></>}
+        <div className="chips">{related.map((r) => <Link key={r.id} className="chip" href={`/services/${r.id}`}>{svcName(r, lang)} · {usd(r.lo)}–{usd(r.hi)}{priceUnit(r) ? ` ${tr(priceUnit(r)!)}` : ''}</Link>)}</div></>}
     </div></section>
   );
 }

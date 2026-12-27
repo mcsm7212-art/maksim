@@ -14,6 +14,9 @@ const SAID: [RegExp, string][] = [
   [/^(roof\w*|кровел\p{L}*|кровл\p{L}*|крыш\p{L}*|techad\w*|techos?|tejados?)$/u, 'roof'], [/^(paint\w*|покрас\p{L}*|маляр\p{L}*|красить|pint(or|ores|ura|ar))$/u, 'paint'], [/^(til(e|es|er|ing)|плитк\p{L}*|плиточ\p{L}*|azulej\w*)$/u, 'tile'],
   [/^(hvac|heating|cooling|furnace\w*|condition\w*|кондиц\p{L}*|климат\p{L}*|climatiz\w*|calefac\w*)$/u, 'hvac'], [/^(chimneys?|fireplaces?|дымоход\p{L}*|трубочист\p{L}*|chimeneas?|deshollin\w*)$/u, 'chimney'],
   [/^(landscap\w*|garden\w*|lawns?|yard|садов\p{L}*|газон\p{L}*|ландшафт\p{L}*|jardin\w*|cesped)$/u, 'garden'], [/^(floors?|flooring|паркет\p{L}*|ламинат\p{L}*|pisos?)$/u, 'floor'], [/^(windows?|окн\p{L}*|окон\p{L}*|ventanas?)$/u, 'window'],
+  [/^(locksmith\p{L}*|cerrajer\p{L}*|замочник\p{L}*)$/u, 'locksmith'], [/^(carpent\p{L}*|carpinter\p{L}*|плотни\p{L}*|столяр\p{L}*)$/u, 'carpenter'], [/^(drywall\w*|sheetrock|гипсокартон\p{L}*|tablaroca)$/u, 'drywall'],
+  [/^(plaster\w*|stucco|штукатур\p{L}*|estuco)$/u, 'plaster'], [/^(weld\w*|сварщик\p{L}*|сварк\p{L}*|сварочн\p{L}*|soldador\w*|soldadura)$/u, 'weld'], [/^(concrete|cement\w*|бетон\p{L}*|concreto|hormigon)$/u, 'concrete'],
+  [/^(insulat\w*|утепл\p{L}*|aislamiento|aislante)$/u, 'insulation'], [/^(pools?|бассеин\p{L}*|piscinas?|albercas?)$/u, 'pool'], [/^(solar\w*|солнечн\p{L}*)$/u, 'solar'], [/^(fenc\w*|забор\p{L}*)$/u, 'fence'],
 ];
 /** «Techo» is the roof and the ceiling: beside a lamp, a fan, paint or a hole it is the ceiling, no work for a roofer. */
 const CEILING = /(^|[^a-z])(lampar|luz|luces|foco|ventilad|abanico|pint|hoyo|hueco|agujer|griet|manch|moho|drywall|tablaroca|yeso|textur|plafon)/;

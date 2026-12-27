@@ -7,6 +7,7 @@ import { useT } from './I18n';
 import KeepForm, { forgetKept } from './KeepForm';
 import FormError from './FormError';
 import { useAnswer } from './useAnswer';
+import { useReset } from './useReset';
 
 export const SKILLS = [['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']] as const;
 export const STAR_WORDS = ['1 star (poor)', '2 stars (fair)', '3 stars (okay)', '4 stars (good)', '5 stars (excellent)'] as const;
@@ -17,9 +18,9 @@ export const STAR_WORDS = ['1 star (poor)', '2 stars (fair)', '3 stars (okay)', 
  */
 export function StarRadios({ name, label, initial = 0, small, onPick }: { name: string; label: string; initial?: number; small?: boolean; onPick?: (v: number) => void }) {
   const t = useT();
-  const [v, setV] = useState(initial); const [hover, setHover] = useState(0);
+  const [v, setV] = useState(initial); const [hover, setHover] = useState(0); const box = useReset<HTMLDivElement>(() => { setV(initial); onPick?.(initial); });
   return (
-    <div className={`star-pick${small ? ' sm' : ''}`} role="radiogroup" aria-label={label} onMouseLeave={() => setHover(0)}>
+    <div ref={box} className={`star-pick${small ? ' sm' : ''}`} role="radiogroup" aria-label={label} onMouseLeave={() => setHover(0)}>
       {[1, 2, 3, 4, 5].map((n) => (
         <label key={n} className={(hover || v) >= n ? 'on' : ''} onMouseEnter={() => setHover(n)} title={t(STAR_WORDS[n - 1])}>
           <input type="radio" name={name} value={n} checked={v === n} onChange={() => { setV(n); onPick?.(n); }} aria-label={t(STAR_WORDS[n - 1])} />
@@ -47,7 +48,7 @@ export function SkillSelects({ values }: { values?: Partial<Record<(typeof SKILL
  */
 export default function QuickReview({ id, name, office }: { id: string; name: string; office?: string }) {
   const t = useT();
-  const [state, run, pending] = useAnswer(submitReview, undefined, () => { forgetKept(`review_${id}`); soonInSight('review'); }); // (the thanks stand on the review, where this form was)
+  const [state, run, pending] = useAnswer(submitReview, undefined, () => { forgetKept(`review_${id}`); soonInSight('review'); }, `review_${id}`); // (the thanks stand on the review, where this form was)
   const [n, setN] = useState(0); const [miss, setMiss] = useState(false);
   return (
     <form action={run} className="card quick-review" id="rate" aria-busy={pending}

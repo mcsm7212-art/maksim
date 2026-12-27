@@ -17,7 +17,8 @@ import { knownFromForm, knownFromRows, MAX_SKILLS, mergeServices, wasOf } from '
 import { companyChanges, companyFromForm, companyFromRow, companyWas } from '@/lib/company-known';
 import { pacificParts } from '@/lib/time';
 import { HOURS_WRONG, mergeWeek, NO_DAY, saveWeek, weekOf } from '@/lib/week-hours';
-import { emptyJob, OWN_NAME, OWN_TWICE, ownLicense, ownNeedsLicense, ownProblem } from './own-jobs';
+import { emptyJob, OWN_NAME, OWN_TWICE, ownLicense, ownNeedsLicense, ownProblem, priceWrong } from './own-jobs';
+import { typedPrice } from '@/lib/money';
 
 export type JoinState = { error?: string; errorVars?: Record<string, string>; demo?: boolean; saved?: boolean;
   /** Parts of the form changed in another tab or on another device after this page was opened: they stay as they are saved now. */ newer?: string[] } | undefined;
@@ -84,9 +85,11 @@ type OwnJob = { name: string; price: number | null; category: string | null };
 function customOf(f: FormData): OwnJob[] {
   const names = f.getAll('custom_name').map(String), prices = f.getAll('custom_price').map(String);
   const cats = f.getAll('custom_cat').map(String);
-  return names.map((n, i) => ({ name: n.trim().slice(0, 80), price: Number(prices[i]) > 0 ? Math.round(Number(prices[i])) : null, category: (cats[i] ?? '').trim().slice(0, 60) || null }))
+  return names.map((n, i) => ({ name: n.trim().slice(0, 80), price: typedPrice(prices[i]), category: (cats[i] ?? '').trim().slice(0, 60) || null }))
     .filter((x) => !emptyJob(x));
 }
+/** Why a price of a chosen job of the site's list cannot be read as it was typed: said before anything is saved or compared. */
+const oddPrice = (f: FormData) => [...f.keys()].filter((k) => k.startsWith('svc_')).map((k) => priceWrong(f.get(`price_${k.slice(4)}`))).find(Boolean) ?? null;
 const ownWords = (custom: OwnJob[]) => custom.map((_, i) => ownProblem(custom, i)).find(Boolean) ?? null;
 // Rude words anywhere clients can see, or non-Latin own trade / jobs: refused before saving (the database refuses them too).
 const skillsOf = (f: FormData) => str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean);
@@ -134,7 +137,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   // Only name, trade and the agreement are needed to sign up; the rest can be filled in later in the account.
   const services = [...f.keys()].filter((k) => k.startsWith('svc_')).map((k) => k.slice(4))
     .filter((id) => serviceById(id)?.trade === trade)
-    .map((id) => { const v = Number(str(f, `price_${id}`)); return { service_id: id, price: v > 0 ? Math.round(v) : null }; });
+    .map((id) => ({ service_id: id, price: typedPrice(f.get(`price_${id}`)) }));
 
   if (name.length < 3) return { error: 'Enter your name as clients will see it.' };
   if (!Object.hasOwn(TRADES, trade)) return { error: 'Choose your trade.' };
@@ -144,7 +147,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   // Never other days or hours than the pro typed: without a day, or with a wrong time, the form says so.
   const week = weekOf(f); if (!week) return { error: HOURS_WRONG };
   if (!Object.keys(week).length) return { error: NO_DAY };
-  const wp = wordsProblem(f); if (wp) return { error: wp };
+  const wp = wordsProblem(f) ?? oddPrice(f); if (wp) return { error: wp };
   const sk = skillsProblem(f); if (sk) return sk;
   // A one-person business shows its name instead of "Independent" (a technician works under the company's name).
   const biz = invite ? '' : str(f, 'business_name', 60);
@@ -243,7 +246,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   const days = weekOf(f); if (!days) return { error: HOURS_WRONG };
   const week = mergeWeek(days, was.week, saved.week);
   if (!Object.keys(days).length || !Object.keys(week.week).length) return { error: NO_DAY };
-  const wp2 = wordsProblem(f); if (wp2) return { error: wp2 };
+  const wp2 = wordsProblem(f) ?? oddPrice(f); if (wp2) return { error: wp2 };
   const sk = touched('skills') ? skillsProblem(f) : undefined; if (sk) return sk;
   const mine = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([id]) => serviceById(id)?.trade === trade));
   const nowSvc = mine(now.svc), wasSvc = mine(was.svc), jobs = mergeServices(nowSvc, wasSvc, saved.svc);

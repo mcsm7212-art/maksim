@@ -12,15 +12,16 @@ import { MOST } from '@/lib/more';
 import { momentClock } from '@/lib/time';
 import { sendKeeping } from '@/lib/keep-form';
 import { useAnswer } from '@/components/useAnswer';
+import { useReset } from '@/components/useReset';
 import { unsent } from '@/lib/drafts';
+import { keyOf } from '@/lib/kept-words';
 
 export function ReplyForm({ review, words, waitUntil }: { review: string; /** the client's own: whoever wrote in Spanish may be answered so */ words?: string | null; waitUntil: string | null }) {
-  const [state, action, pending] = useAnswer(replyToReview); const tt = useT(); const lang = useLang();
+  // the unsaved reply stays in this browser (a reload or leaving the page does not lose it) until it is posted (the form is gone from the page by then)
+  const key = keyOf(`review_${review}`), forget = () => { try { unsent.removeItem(key); } catch { /* storage off */ } };
+  const [state, action, pending] = useAnswer(replyToReview, undefined, forget, `review_${review}`); const tt = useT(); const lang = useLang();
   const [text, setText] = useState('');
-  // the unsaved reply stays in this browser (a reload or leaving the page does not lose it) until it is posted
-  const key = `nf_draft_review_${review}`;
   useEffect(() => { try { const d = unsent.getItem(key); if (d) setText(d); } catch { /* storage off */ } }, [key]);
-  useEffect(() => { if (state?.ok) try { unsent.removeItem(key); } catch { /* storage off */ } }, [state, key]);
   const change = (v: string) => { setText(v); try { if (v.trim()) unsent.setItem(key, v); else unsent.removeItem(key); } catch { /* storage off */ } };
   // Nothing offered for changing the review, no pressure (same check as the database, 0078); then the tone.
   const deal = reviewDeal(text);
@@ -40,15 +41,15 @@ export function ReplyForm({ review, words, waitUntil }: { review: string; /** th
 }
 
 export function ReportForm({ review }: { review: string }) {
-  const draft = `rv_report_${review}`; const [state, action, pending] = useAnswer(reportReview, undefined, () => forgetKept(draft)); const tt = useT();
-  const [open, setOpen] = useState(false); const [why, setWhy] = useState('');
+  const draft = `rv_report_${review}`; const [state, action, pending] = useAnswer(reportReview, undefined, () => forgetKept(draft), draft); const tt = useT();
+  const [open, setOpen] = useState(false); const [why, setWhy] = useState(''); const box = useReset<HTMLSelectElement>(() => setWhy(''));
   if (state?.ok) return <div className="okmsg">{tt(state.ok)}</div>;
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>{tt('Report review')}</button>;
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
       <fieldset disabled={pending} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
       <input type="hidden" name="review" value={review} />
-      <select className="inp" name="reason" value={why} onChange={(e) => setWhy(e.target.value)} required aria-label={tt('Why does it break the rules?')}>
+      <select ref={box} className="inp" name="reason" value={why} onChange={(e) => setWhy(e.target.value)} required aria-label={tt('Why does it break the rules?')}>
         <option value="" disabled>{tt('Why does it break the rules?')}</option>
         <option value="not_a_customer">{tt('Not my customer / job did not happen')}</option>
         <option value="extortion">{tt('Threat or demand for free work or money')}</option>

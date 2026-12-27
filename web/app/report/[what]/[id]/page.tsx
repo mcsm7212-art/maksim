@@ -9,6 +9,7 @@ import { DECIDED, people } from '@/app/admin/data';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { CONTACT_EMAIL } from '@/lib/legal-short';
+import { WENT_FIRST } from '@/lib/lost';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
@@ -48,6 +49,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   if (sp.sent || (mine && t && !admin && !sp.done)) return (
     <Page h={tr(sp.sent && sp.sent !== 'before' ? 'Thank you. The report is sent' : 'You have already reported it')}>
       <div className="card formcard" role="status">
+        {sp.sent === 'first' && <p style={{ margin: 0 }}>{tr(WENT_FIRST)}</p>}
         <p style={{ margin: 0 }}>{mine === 'closed' && !t ? <>{tr('NovaFides looked at your report. What was decided is in your notifications.')} <Link href="/account/notifications">{tr('Notifications')}</Link></>
           : mine === 'closed' ? <>{tr('NovaFides looked at your report and decided: it stays on the site. If something new happened, write to us:')} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></>
           : tr('A person, not a program, looks at it within 3 business days. You will get a note about what was decided. The writer does not learn who reported it.')}</p>

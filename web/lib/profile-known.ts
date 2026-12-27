@@ -2,6 +2,7 @@
 // or on another device never puts older prices, hours or texts back over newer ones: only what was changed on that page is
 // written. No server code here: the form and the server compare in the same way.
 import { SERVICES, type Trade } from './catalog';
+import { parseMoney } from './money';
 import { weekFromRows, weekOf, type Week } from './week-hours';
 
 export type Known = {
@@ -21,15 +22,18 @@ const SAME: Record<string, (v: string) => string> = { years: (v) => String(Numbe
 const same = (k: string, v: string) => (SAME[k] ?? ((x: string) => x))(v.replace(/\r\n?/g, '\n').trim());
 const TEXTS = ['name', 'business_name', 'years', 'area', 'languages', 'bio', 'experience', 'skills', 'uniform', 'figure_url', 'service_polygon'];
 const price = (v: unknown) => (Number(v) > 0 ? String(Number(v)) : '');
+/** A price as the form holds it, read the way people type it ("450,00" is $450): whole dollars, unless it is the very one that was saved
+ *  before. One that cannot be read is refused by the server before anything is compared. */
+const typed = (v: unknown, was: string | undefined) => { const n = parseMoney(String(v ?? '')), x = n > 0 ? String(n) : ''; return !x || x === was ? x : String(Math.max(1, Math.round(n))); };
 
 /** The form as it is filled in now. A field that is not in the form is not in the answer. */
 export function knownFromForm(f: FormData): Known {
-  const text: Record<string, string> = { insured: f.get('insured') ? '1' : '' };
+  const text: Record<string, string> = { insured: f.get('insured') ? '1' : '' }, was = wasOf(f)?.svc ?? {};
   for (const k of TEXTS) if (f.has(k)) text[k] = same(k, String(f.get(k)));
   // the photo is sent only when another one was chosen here, or when it was taken away
   if (f.get('photo_override') || f.get('photo_removed')) text.photo = String(f.get('photo_override') ?? '');
   return { text, week: weekOf(f) ?? {},
-    svc: Object.fromEntries([...f.keys()].filter((k) => k.startsWith('svc_')).map((k) => [k.slice(4), price(f.get(`price_${k.slice(4)}`))])) };
+    svc: Object.fromEntries([...f.keys()].filter((k) => k.startsWith('svc_')).map((k) => [k.slice(4), typed(f.get(`price_${k.slice(4)}`), was[k.slice(4)])])) };
 }
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const words = (a: unknown): string => (Array.isArray(a) ? a.flat(9) : []).filter((x): x is string => typeof x === 'string').join(', ');

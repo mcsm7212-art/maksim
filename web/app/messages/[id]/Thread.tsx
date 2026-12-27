@@ -235,7 +235,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
             {/* A job this pro may not take without a license: a quiet line under the newest such message only. The pro sees a
                 hint what to answer, never a reproach. */}
             {asked?.id === m.id && (role === 'pro' ? <div className="note" role="note" style={{ marginTop: 6, padding: '8px 12px', fontSize: 13 }}>{t('Looks like “{job}”: it needs a contractor license, so you can’t take it. Say so to the client.', { job: asked.job })}</div>
-              : <div className="mu xs chat-peer" style={{ textAlign: 'right' }}>{t('“{job}” needs a contractor license.', { job: asked.job })} <Link href={`/search?svc=${asked.svc}`}>{t('Who can take it')} →</Link></div>)}
+              : <div className="mu xs chat-peer" style={{ textAlign: 'right' }}>{askPro ? t('Looks like “{job}”. In California it needs a contractor license, so {name} can’t take it.', { job: asked.job, name: askPro.name }) : t('“{job}” needs a contractor license.', { job: asked.job })} <Link href={`/search?svc=${asked.svc}`}>{t('Who can take it')} →</Link></div>)}
           </div>
         ))}
         {!messages.length && !quotes.length && !shut && <p className="mu">{empty}</p>}

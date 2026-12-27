@@ -9,7 +9,8 @@ import { atLeast, mayTake, ownOffered, priceFor, proPrice } from '@/components/P
 import { minBars, minWhy } from '@/lib/pro-price';
 import { CITIES } from '@/lib/areas';
 import { canTakeJob, licenseNeeded, marketMid, photoNeedsLicense, priceUnit, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
-import { GAS_SERVICES } from '@/lib/danger';
+import { JOB_DANGER } from '@/lib/job-danger';
+import DangerNote from '@/components/DangerNote';
 import GasAlert from '@/components/GasAlert';
 import AddressInput from '@/components/AddressInput';
 import AskText from '@/components/AskText';
@@ -93,7 +94,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const minLic = Boolean(pro && !pro.isDemo && minBars(pro));
   const blocked = photoLic || wantedLic || minLic;
   const svc = blocked ? undefined : wanted;
-  const lookFor = wanted ?? refSvc;
+  const lookFor = wanted ?? refSvc, risk = JOB_DANGER[svc?.id ?? '']; // (an emergency by the job itself: what to do first stands on top)
   // The reason said to the client. "This job costs $1,000 or more" only by the pro's own price (on the photo or in the
   // list); when the pro set none it is "this kind of job usually costs", so the usual price never reads as this pro's.
   const ownWanted = wanted && pro ? (refPhoto?.service_id === wanted.id && refPhoto.price != null ? refPhoto.price : proPrice(pro, wanted.id)) : null;
@@ -213,7 +214,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     <section className="sec pad" style={{ ['--acc' as string]: accent }}><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{estimate ? tr('Estimate request') : pro ? tr('Booking') : tr('Request a visit')}</div>
       <h1 className="pt">{estimate ? tr('Ask {name} for an estimate', { name }) : pro ? tr('Book {name}', { name }) : tr('{name}: the office assigns a technician', { name })}</h1>
-      {svc && GAS_SERVICES.has(svc.id) && <GasAlert t={tr} more="book" />}
+      {risk && (risk === 'gas' ? <GasAlert t={tr} more="book" /> : <DangerNote t={tr} kind={risk} />)}
       {/* The title above names the pro: here only the face, whom they work for and the way back to the page. */}
       {pro && <div className="card book-who">
         <span className="bw-fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
@@ -280,7 +281,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           <AskText pro={notePro} className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} {...(before.words ? { defaultValue: before.words, 'data-prefill': '1' } : {})} />
           {(before.words || before.photos.length > 0) && <span className="mu xs">{tr('What you wrote in that request is filled in. Change what is different now.')}</span>}
           {/* "I smell gas" typed here: what to do first comes up at once, before a visit is asked for. */}
-          <DangerWatch names="notes" />
+          <DangerWatch names="notes" shown={risk} />
           <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} given={before.photos} tabKey={picsKey(bookKey({ pro: pro?.slug, company: company?.slug }, estimate, follows))} />
           <span className="mu xs">{tr('Best: the whole place, the problem up close, and the label with the brand. No faces or house numbers, please.')}</span>
         </div>

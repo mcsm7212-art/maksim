@@ -9,6 +9,7 @@ import DangerNote from '@/components/DangerNote';
 import Figure from '@/components/Figure';
 import GasAlert from '@/components/GasAlert';
 import NoMessages from '@/components/NoMessages';
+import NotesOff from '@/components/NotesOff';
 import OpenText from '@/components/OpenText';
 import PhotoGrid from '@/components/PhotoGrid';
 import Press from '@/components/Press';
@@ -23,6 +24,7 @@ import { worstDanger } from '@/lib/danger';
 import { callName } from '@/lib/display-name';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
+import { notesOff } from '@/lib/notes-off';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { closedToMe } from '@/lib/social';
@@ -53,6 +55,7 @@ export default async function Question({ params }: Props) {
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
   // my question without an answer: does any checked pro here do this trade? (an addition: a number that did not come says nothing)
   const nobody = mineQ && !answers.length && q.trade && sb ? (await sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false).eq('trade', q.trade)).count === 0 : false;
+  const mute = mineQ && !answers.length && await notesOff(me!.id, 'answers');
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
   const { chat: closed } = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write
   return (
@@ -93,7 +96,7 @@ export default async function Question({ params }: Props) {
             </div>
           </article>
         ))}
-        {!answers.length && <div className="card empty">{tr(mineQ && nobody ? 'No answers yet. No checked pro of this trade is here yet. Your question waits: when one joins, the site shows it to them.' : mineQ ? 'No answers yet. Local pros will see your question and reply here; you will get a notification.' : 'No answers yet.')}</div>}
+        {!answers.length && <div className="card empty">{tr(mineQ && nobody ? 'No answers yet. No checked pro of this trade is here yet. Your question waits: when one joins, the site shows it to them.' : mineQ ? (mute ? 'No answers yet. Local pros will see your question and reply here.' : 'No answers yet. Local pros will see your question and reply here; you will get a notification.') : 'No answers yet.')}{mute && !nobody && <> <NotesOff tr={tr} /></>}</div>}
       </div>
 
       {canAnswer && <ActionForm action={answerQuestion} draft={`qa_${q.id}`} className="card formcard" style={{ marginTop: 16 }}>

@@ -12,6 +12,7 @@ import { takesVisits } from '@/lib/pro-price';
 import SearchBox from '@/components/SearchBox';
 import SearchControls from '@/components/SearchControls';
 import SearchFold from '@/components/SearchFold';
+import NotesOff from '@/components/NotesOff';
 import Press from '@/components/Press';
 import { saveSearch, unsaveSearch } from '@/app/social/actions';
 import { getMe } from '@/lib/auth';
@@ -20,6 +21,7 @@ import { canTakeJob, licenseNeeded, priceUnit, serviceById, TRADES, usd, type Se
 import { searchRanked, typoFix } from '@/lib/find-jobs';
 import { companyScores, getCompany, listPros, withBusy } from '@/lib/data';
 import { dangerOf, GAS_SERVICES, gasDenied, gasPlanned, worstDanger } from '@/lib/danger';
+import { JOB_DANGER, worst } from '@/lib/job-danger';
 import { ownFit } from '@/lib/find-own';
 import { holdsName, placeSaid } from '@/lib/find-typing';
 import { houseSpot } from '@/lib/house';
@@ -30,6 +32,7 @@ import { askReaches } from '@/lib/ask-reach';
 import { askJob, canAsk } from '@/lib/ask-who';
 import { getLoc } from '@/lib/loc';
 import { findByName, type NameHit } from '@/lib/names-index';
+import { notesOff } from '@/lib/notes-off';
 import { ownPros } from '@/lib/own-pros';
 import { inOrder, shownStars } from '@/lib/rank';
 import { read } from '@/lib/read';
@@ -115,7 +118,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const readAs = fixed ?? (sp.q ? typoFix(sp.q, trade) : null);
   // What the client tapped in the house picture (?h=kitchen.sink.drip), while the page still shows the job behind it.
   const spot0 = houseSpot(sp.h, lang); const spot = spot0 && (svc ? spot0.p?.s === svc.id : Boolean(sp.q)) ? spot0 : null;
-  const danger = svc && GAS_SERVICES.has(svc.id) ? 'gas' : worstDanger(sp.q, readAs) ?? HOUSE_DANGER[spot?.p?.d ?? ''] ?? null;
+  const danger = worst(JOB_DANGER[svc?.id ?? ''], worstDanger(sp.q, readAs)) ?? HOUSE_DANGER[spot?.p?.d ?? ''] ?? null;
   // Words that describe a danger stay with the chosen job, so its warning stays on the next page too.
   const keepQ = sp.q && dangerOf(sp.q) ? sp.q : readAs && dangerOf(readAs) ? readAs : null;
   const scope = trade ?? guess ?? null;
@@ -413,11 +416,13 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // The alert for this trade and place: whether it is on, and the answer to the last press (?alert=, app/social/actions).
   // Once on the page: in the message of an empty list, else under the list. A trade in a pro's own words has no alerts.
   const alertFor = [scope ? tr(TRADES[scope].name) : tr('All trades'), loc.city].filter(Boolean).join(' · ');
-  const alertSaid = sp.alert === 'on' && watching ? tr('The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor }) : sp.alert === 'off' && !watching ? tr('The alert is off: {what}.', { what: alertFor }) : sp.alert === 'other' ? tr('There are no alerts for this trade.')
+  const mute = watching && await notesOff(me!.id, 'newpros');
+  const alertSaid = sp.alert === 'on' && watching ? tr(mute ? 'The alert is on: {what}.' : 'The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor }) : sp.alert === 'off' && !watching ? tr('The alert is off: {what}.', { what: alertFor }) : sp.alert === 'other' ? tr('There are no alerts for this trade.')
     : sp.alert === 'full' && !watching ? tr('You already have 10 alerts, the most you can have. Open one of them to turn it off:') : null;
   const alertBox = (first = false) => isLive() && (scope !== 'other' || alertSaid) && (
     <div id="alert" className="alert-box">
       {alertSaid && <p className={`sm ${sp.alert === 'on' || sp.alert === 'off' ? 'okmsg' : 'err'}`} role="status">{alertSaid}</p>}{sp.alert && <AlertAnswer say={sp.alert} />}
+      {mute && <p className="sm mu"><NotesOff tr={tr} /></p>}
       {sp.alert === 'full' && !watching && <div className="chips">{alerts.map((a, i) => <Link key={i} className="chip" href={`/search?${new URLSearchParams({ trade: a.trade ?? 'all', loc: a.city ?? '', new: '1' })}#alert`}>{[a.trade ? tr(TRADES[a.trade].name) : tr('All trades'), a.city].filter(Boolean).join(' · ')}</Link>)}</div>}
       {scope !== 'other' && <Press key={watching ? 'off' : 'on'} action={watching ? unsaveSearch : saveSearch} nav className="savesearch">
         <input type="hidden" name="trade" value={scope ?? ''} /><input type="hidden" name="city" value={loc.city ?? ''} /><input type="hidden" name="back" value={link({})} />

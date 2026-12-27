@@ -1,6 +1,6 @@
 // What a tab of the browser keeps of a request that is not sent yet (lib/drafts): a sign-out in one tab empties the others too before they read
 // anything, and the words of a booking go along into an estimate only once. Run: npx tsx --conditions=react-server tests/unit/drafts.test.ts
-import { afterOut, bookKey, carryPrint, dropForeign, forgetDrafts, picsKey } from '../../lib/drafts';
+import { afterOut, bookKey, carryPrint, dropForeign, forgetDrafts, lastOut, oldWords, picsKey } from '../../lib/drafts';
 let bad = 0, n = 0; const is = (what: string, got: unknown, want: unknown) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAIL ${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
 /** A storage as the browser has it: its keys are its own fields, its methods are not. */
 const store = () => {
@@ -14,18 +14,23 @@ const tab = (s: Storage) => put('sessionStorage', s), keys = (s: Storage) => Obj
 
 const all = store(), one = store(), two = store(); put('localStorage', all);
 tab(two); two.setItem('nf_book_guest', '{"name":"Ken Testov","email":"ken@test.local"}'); two.setItem('nf_book_sam', '{"notes":"leak","_uid":""}'); two.setItem('nf_book_sam_pics', '{}');
-two.setItem('nf_say_1', 'words'); two.setItem('nf_code', '{}'); two.setItem('nf_hist', '{}'); all.setItem('nf_draft_post', 'x'); all.setItem('theme', 'dark');
-afterOut(); is('nobody has signed out: everything stays', keys(two).length, 6);
+two.setItem('nf_say_1', 'words'); two.setItem('nf_code', '{}'); two.setItem('nf_hist', '{}'); all.setItem('nf_draft_post', 'x'); all.setItem('nf_cmp', '["sam"]'); all.setItem('theme', 'dark');
+afterOut(); is('nobody has signed out: everything stays, and the tab notes that', [keys(two).length, two.getItem('nf_out'), oldWords()], [7, '', false]);
 tab(one); one.setItem('nf_book_ask', '{}'); forgetDrafts();
-is('the tab of the sign-out keeps only its mark', keys(one), ['nf_out']); is('and the browser its settings and the mark', keys(all), ['nf_out', 'theme']);
+is('the tab of the sign-out keeps only its marks', keys(one), ['nf_old', 'nf_out']); is('and the browser its settings and the mark (the ticked pros go too)', keys(all), ['nf_out', 'theme']);
+is('the words on the page after the sign-out are the next person\'s', oldWords(), false);
 one.setItem('nf_book_ask', '{"text":"new"}'); afterOut(); is('what is typed there after it stays', one.getItem('nf_book_ask'), '{"text":"new"}');
-tab(two); is('the other tab forgets before it reads', [dropForeign('nf_book_sam'), two.getItem('nf_book_sam'), keys(two)], [false, null, ['nf_hist', 'nf_out']]);
+tab(two); is('the other tab forgets before it reads', [dropForeign('nf_book_sam'), two.getItem('nf_book_sam'), keys(two)], [false, null, ['nf_hist', 'nf_old', 'nf_out']]);
 two.setItem('nf_book_guest', '{"name":"Cleo"}'); afterOut(); is('and keeps what the next person writes', two.getItem('nf_book_guest'), '{"name":"Cleo"}');
+const fresh = store(); tab(fresh); afterOut(); is('a tab that is opened later has nobody\'s pages behind it', [keys(fresh), fresh.getItem('nf_out') === lastOut(), oldWords()], [['nf_out'], true, false]);
 const three = store(); tab(three); three.setItem('nf_book_ask', '{"text":"a new tab"}'); three.setItem('nf_out', all.getItem('nf_out')!); afterOut(); is('a copied tab knows the mark', three.getItem('nf_book_ask'), '{"text":"a new tab"}');
 
 tab(two); all.setItem('nf_owner', 'cleo'); two.setItem('nf_book_a', '{"_uid":"ken"}'); two.setItem(picsKey('nf_book_a'), '{}'); two.setItem('nf_book_b', '{"_uid":"cleo"}'); two.setItem('nf_book_c', '{"_uid":""}');
-is('the draft of another account goes with its photos, one\'s own and a guest\'s stay', [dropForeign('nf_book_a'), dropForeign('nf_book_b'), dropForeign('nf_book_c'), keys(two)], [true, false, false, ['nf_book_b', 'nf_book_c', 'nf_book_guest', 'nf_hist', 'nf_out']]);
+is('the draft of another account goes with its photos, one\'s own and a guest\'s stay', [dropForeign('nf_book_a'), dropForeign('nf_book_b'), dropForeign('nf_book_c'), keys(two)], [true, false, false, ['nf_book_b', 'nf_book_c', 'nf_book_guest', 'nf_hist', 'nf_old', 'nf_out']]);
 is('names of drafts', [bookKey({ pro: 'sam' }, false), bookKey({ pro: 'sam' }, true), bookKey({ company: 'sam' }, false, 'x')], ['nf_book_sam', 'nf_book_sam_e', 'nf_book_co_sam_x']);
+
+// Last, because the answer stands for the whole page: a tab that was open while somebody signed out in another one.
+const four = store(); tab(four); four.setItem('nf_out', 'an earlier one'); is('the words in the fields of a tab that has not heard of the sign-out are old', oldWords(), true); afterOut(); is('and stay so for this page', oldWords(), true); tab(two);
 
 const d = { svc: 'faucet', qa: 'Old or new? New', notes: 'It drips', address: '12 Oak St', _key: 'k' }, p = { urls: ['https://x/a.jpg'], pics: ['data:abc'] }, print = carryPrint(d, p);
 is('the same words give the same print, whatever else changes', carryPrint({ ...d, address: '', _key: 'z', _went: print, notes: ' It drips\n' }, { ...p }), print);

@@ -76,7 +76,7 @@ const BIGGER: Record<string, string> = {
   'High, a tall ladder is needed': 'Work on a high ceiling takes more time and a tall ladder, so the price may be higher.',
   'Brick or concrete': 'Brick or concrete takes more time than drywall, so the price may be higher.',
   'Large': 'A large job usually costs more. Agree on the price in a quote before work starts.',
-  '2–4': MORE_THAN_ONE, '5 or more': MORE_THAN_ONE, 'Two or more': MORE_THAN_ONE,
+  '2–4': MORE_THAN_ONE, '5 or more': MORE_THAN_ONE, 'Two or more': MORE_THAN_ONE, 'Several rooms': MORE_THAN_ONE,
 };
 /** The note for an answer, if it has one. `priced`: the pro's own price for this job stands above, and it is for one. */
 export function biggerNote(q: string, answer: string, priced: boolean): string | undefined {

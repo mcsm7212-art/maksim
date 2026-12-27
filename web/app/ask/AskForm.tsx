@@ -12,9 +12,9 @@ import PageOf from '@/components/PageOf';
 import DangerNote from '@/components/DangerNote';
 import GasAlert from '@/components/GasAlert';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
-import type { dangerOf } from '@/lib/danger';
+import { worst, type Danger } from '@/lib/job-danger';
 import { careful } from '@/lib/careful';
-import { dropForeign, keepInTab, onCameIn, picsKey, writer } from '@/lib/drafts';
+import { dropForeign, keepInTab, oldWords, onCameIn, picsKey, writer } from '@/lib/drafts';
 import { ASK_LETTERS } from './limits';
 
 /** Someone who can get the request. `note`: the public facts of a pro without a contractor license, else null. */
@@ -39,7 +39,7 @@ const letters = (x: string) => (x.match(/\p{L}/gu) ?? []).length;
  *  `place`: what is odd about the place the page filled in (placeSay); `danger`: what the server read in the words the page opened with (the rules
  *  themselves, lib/danger.ts, are long: they come to the phone when there are words to read); `uid`: the account the page was made for; `trade`: "all"
  *  when the client does not know whom they need; `chosen`: ticked by the link (from the comparison). */
-export default function AskForm({ uid, trade, lines, cities, initial = '', chosen = [], guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, danger = null, why }: { uid?: string; trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; chosen?: string[]; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; danger?: ReturnType<typeof dangerOf>; why?: string[] }) {
+export default function AskForm({ uid, trade, lines, cities, initial = '', chosen = [], guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, danger = null, jobDanger, why }: { uid?: string; trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; chosen?: string[]; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; danger?: Danger | null; /** what the chosen job tells of danger by itself, whatever is typed */ jobDanger?: Danger; why?: string[] }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
   const [state, action, pending] = useActionState(careful(askEstimate, () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PICS); } catch { /* storage off */ } }), undefined);
   const base: Record<Field, string> = { text: initial, city: cities.includes(city) ? city : '', zip, my_name: '' };
@@ -63,13 +63,13 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', chose
   // What is typed: for the warning (a gas smell, fire, shock, a burst pipe), the note under a picked pro and the way to Questions.
   const [words, setWords] = useState(initial); const [risk, setRisk] = useState(danger);
   useEffect(() => {
-    if (!words.trim()) return setRisk(null);
-    let on = true; import('@/lib/danger').then((m) => { if (on) setRisk(m.worstDanger(words)); }, () => { /* no connection: asked for again at the next letter */ });
+    if (!words.trim()) return setRisk(jobDanger ?? null);
+    let on = true; import('@/lib/danger').then((m) => { if (on) setRisk(worst(jobDanger, m.worstDanger(words))); }, () => { /* no connection: asked for again at the next letter */ });
     return () => { on = false; };
-  }, [words]);
+  }, [words, jobDanger]);
   // What stood in the fields before this script ran: typed on a slow phone, or put back by the browser after Back. React then
-  // writes the page's own words over it, so it is read here, in the very first pass.
-  const [was] = useState<Partial<Record<Field, string>>>(() => (typeof document === 'undefined' ? {} : Object.fromEntries(FIELDS.flatMap((k) => { const el = field(document.querySelector('form[data-ask]'), k); return el ? [[k, el.value]] : []; }))));
+  // writes the page's own words over it, so it is read here, in the very first pass. (Not the words of somebody who has left.)
+  const [was] = useState<Partial<Record<Field, string>>>(() => (typeof document === 'undefined' || oldWords() ? {} : Object.fromEntries(FIELDS.flatMap((k) => { const el = field(document.querySelector('form[data-ask]'), k); return el ? [[k, el.value]] : []; }))));
   const [ready, setReady] = useState(false); const live = useRef({ picked, ready }); live.current = { picked, ready }; // as they are now, for an upload that ends later
   const kept = useRef<Record<string, string[]>>({}); const owner = useRef(''); // (whose page this is: lib/drafts)
   const [other, setOther] = useState(0); const told = useRef(false); const [lostPics, setLostPics] = useState(false);

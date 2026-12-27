@@ -19,7 +19,8 @@ import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nWord } from '@/lib/i18n-base';
 import { findHref, findPros } from '@/lib/find-pros';
-import { FRIEND_SAY } from '@/lib/friend-say';
+import { friendSay } from '@/lib/friend-say';
+import { notesOff } from '@/lib/notes-off';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { asFriend, askedAfter, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, myWaitingLinks, proHints } from '@/lib/social';
 import { mayInvite, myInvites } from '@/lib/job-invites';
@@ -91,7 +92,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
     .sort((a, b) => b.votes - a.votes || (a.created_at < b.created_at ? 1 : -1));
   const myTrade = label({ trade: row?.trade ?? 'plumbing', customTrade: row?.custom_trade });
   // "Pros I need": what the last button answered, in the row of that pro (in the search, else in my list)
-  const added = tab === 'helpers' && sp.say && Object.hasOwn(FRIEND_SAY, sp.say) ? FRIEND_SAY[sp.say] : undefined; const inFind = (search?.found ?? search?.near ?? []).some((x) => x.f.id === sp.who);
+  const added = tab === 'helpers' ? friendSay(sp.say) : undefined; const inFind = (search?.found ?? search?.near ?? []).some((x) => x.f.id === sp.who);
   const line = (id: string, find: boolean) => (added && sp.who === id && find === inFind ? <Said ok={added.ok} text={tr(added.text)} /> : null);
 
   return (
@@ -150,7 +151,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         </section>
       </div>}
 
-      {tab === 'friends' && <FriendsTab all={all} waiting={waiting ?? []} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} who={sp.who} saved={sp.ok} tr={tr} lang={lang} />}
+      {tab === 'friends' && <FriendsTab all={all} waiting={waiting ?? []} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} mute={sp.say === 'sent' && await notesOff(me.id, 'friends')} who={sp.who} saved={sp.ok} tr={tr} lang={lang} />}
 
       {tab === 'helpers' && <div className="fr-main">
         <div className="card fr-box">

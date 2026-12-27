@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useT } from './I18n';
 import { nonLatin, notEnglish } from '@/lib/clean-words';
 import { unsent } from '@/lib/drafts';
+import { byBack, given, moved } from '@/lib/fields';
 
 type Saved = Record<string, string | boolean>;
 const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
@@ -34,12 +35,12 @@ const keyed = (f: HTMLFormElement) => {
 };
 /** Draft keys of the fields on screen now (with the bare name of a group: a radio or ticks that share a name). */
 const onScreen = (f: HTMLFormElement) => { const on = new Set(keyed(f).flatMap(([k]) => [k, k.split('=')[0]])); return (k: string) => on.has(k) || on.has(k.split('=')[0]); };
-/** The form as it is now: text, ticks as true/false, the chosen radio as true. */
-const snap = (f: HTMLFormElement) => {
-  const out: Saved = {};
+/** The form as it is now: text, ticks as true/false, the chosen radio as true. `page`: as the page wrote it, without a word of the person's. */
+const snap = (f: HTMLFormElement, page = false) => {
+  const out: Saved = {}, on = (el: HTMLInputElement) => (page ? el.defaultChecked : el.checked);
   keyed(f).forEach(([k, el]) => {
-    if (el.type === 'radio') { if ((el as HTMLInputElement).checked) out[k] = true; }
-    else out[k] = el.type === 'checkbox' ? (el as HTMLInputElement).checked : el.value;
+    if (el.type === 'radio') { if (on(el as HTMLInputElement)) out[k] = true; }
+    else out[k] = el.type === 'checkbox' ? on(el as HTMLInputElement) : page ? given(el) : el.value;
   });
   return out;
 };
@@ -78,12 +79,13 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
     setForeign(fields(f).filter((el) => isText(el) && (['name', 'business_name', 'area', 'languages'].includes(el.name) ? nonLatin(el.value) : notEnglish(el.value)))
       .map((el) => (el.closest('label')?.childNodes[0]?.textContent ?? el.getAttribute('aria-label') ?? el.name).trim()));
   };
-  const restore = () => {
+  /** `mine`: the fields that were filled in before the draft is looked at: they keep what they say. */
+  const restore = (mine: (HTMLInputElement | HTMLTextAreaElement)[] = []) => {
     const f = form.current; if (!f) return false;
     let data: Saved = {}; try { data = JSON.parse(unsent.getItem(key) ?? '{}'); } catch { return false; }
     // Nothing typed in the form itself: a kept photo, map, work photos or own services still count as a draft.
     if (!Object.keys(data).length) return ['_photo', '_map', '_work', '_custom'].some((k) => !['', '[]', 'null', '{"pts":null}'].includes(unsent.getItem(key + k) ?? ''));
-    const me = ++run.current; busy.current = true; touched.current.clear();
+    const me = ++run.current; busy.current = true; touched.current = new Set<unknown>(mine.flatMap((el) => (el.type === 'radio' ? [el, `radio:${el.name}`] : [el])));
     const put = (step: 'radio' | 'tick' | 'text') => keyed(f).forEach(([k, el]) => {
       if (touched.current.has(el) || (el.type === 'radio' && touched.current.has(`radio:${el.name}`))) return; // the person's change wins
       const v = data[k]; own.current = true;
@@ -114,9 +116,10 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
   useEffect(() => {
     const f = form.current; if (!f) return;
     if (id === 'pro-edit') clearDraft('nf_draft_pro-new'); // the new-profile draft is no longer needed
-    // What the draft is compared with: the form as the page opened it (before a draft is put back), and again after a
-    // save went through (the form now shows what is saved). Not after a failed save: the form still holds unsaved text.
-    if (!opened.current) base.current = snap(f);
+    // What the draft is compared with: the form as the page wrote it, and again after a save went through (the form now shows
+    // what is saved). Not after a failed save: the form still holds unsaved text. What the fields say beside that when the form
+    // opens was typed before the page's script was there, or put back by the browser after "Back": the person's, like the draft.
+    const early = opened.current ? [] : keyed(f).flatMap(([, el]) => (moved(el) ? [el] : [])); if (!opened.current) base.current = snap(f, true);
     opened.current = true; last.current = JSON.stringify(snap(f));
     if (done) {
       setRestored(false); // saved: “Nothing is saved on the site until you press Save” is over
@@ -138,7 +141,7 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
           }
         } catch { /* storage off */ }
       }
-    } else if (restore()) setRestored(true);
+    } else if (restore(early) || (early.length && byBack())) setRestored(true);
     ready.current = true;
     const save = (e: Event) => {
       if (!ready.current) return;
@@ -175,6 +178,7 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
     // What Save sends: after the save went through, only what changed since then stays in the draft.
     const sending = () => { sent.current = { fields: snap(f), parts: readParts(key) }; };
     f.addEventListener('input', save); f.addEventListener('change', save); f.addEventListener('submit', sending); check();
+    if (early.length && !busy.current) f.dispatchEvent(new Event('change')); // kept from now on, not from the next letter on
     return () => { f.removeEventListener('input', save); f.removeEventListener('change', save); f.removeEventListener('submit', sending); appear.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);

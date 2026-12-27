@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { formText } from '@/lib/form-words';
-import { LOST, LOST_PRESS, refused as said } from '@/lib/lost';
+import { dayBack, LOST, LOST_PRESS, refused as said, standing, WENT_FIRST } from '@/lib/lost';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { safePath } from '@/lib/safe-path';
 import { SIGNED_OUT } from '@/lib/signed-out';
@@ -77,7 +77,7 @@ export async function askNeighbors(_p: S, f: FormData): Promise<S> {
   const bad = openTextError(body); if (bad) return { error: bad };
   const t = TRADES.includes(trade) ? trade : null, circle = f.get('circle') === null ? null : String(f.get('circle')), town = circle?.split('|')[1];
   // The answer to the first press was lost, or it was tapped twice: the same words of today still ask the same city, so that question opens.
-  const stands = async () => { const { data: mine, error: unread } = await sb.from('neighbor_asks').select('id, trade, body, city').eq('user_id', me.id).is('found_at', null).gt('created_at', new Date(Date.now() - 864e5).toISOString());
+  const stands = async () => { const { data: mine, error: unread } = await sb.from('neighbor_asks').select('id, trade, body, city').eq('user_id', me.id).is('found_at', null).gt('created_at', dayBack(f));
     return unread ? null : mine.find((x) => x.body === body && x.trade === t && (!town || x.city.toLowerCase() === town.toLowerCase())); };
   const twin = await stands(); if (twin === null) return { error: 'Could not send. Please try again.' }; if (twin) redirect(`/neighbors/${twin.id}`);
   // The form says who will read the question: the street, the city or the whole Bay Area. Chosen anew in another window since, it is shown
@@ -114,11 +114,11 @@ export async function recommendTo(_p: S, f: FormData): Promise<S> {
   const { data: pro, error: unread } = await sb.from('pros').select('id, slug').eq('slug', String(f.get('pro') ?? '')).maybeSingle();
   if (unread) return { error: 'Could not send. Please try again.' }; if (!pro) return { error: 'Choose a pro.' };
   const { error } = await sb.from('neighbor_recs').insert({ user_id: me.id, ask_id: ask, pro_id: pro.id, note });
-  // (a pro is named once under a question: when this one stands there with these very words, the first press did its work)
-  const there = error && (await sb.from('neighbor_recs').select('note').eq('user_id', me.id).eq('ask_id', ask).eq('pro_id', pro.id).is('hidden_at', null).maybeSingle()).data?.note === note;
-  if (error && !there) return { error: refused(error) };
+  // (a pro is named once under a question: when this one stands there already, the first press did its work)
+  const why = error && await standing(sb.from('neighbor_recs').select('note, at:created_at').eq('user_id', me.id).eq('ask_id', ask).eq('pro_id', pro.id).is('hidden_at', null).maybeSingle(), (r) => (r.note ?? '') === note, f, refused(error));
+  if (why && why !== WENT_FIRST) return { error: why };
   revalidatePath('/neighbors', 'layout'); revalidatePath(`/pro/${pro.slug}`);
-  return { ok: 'Thank you. Your neighbor gets a note.' };
+  return why ? { error: why } : { ok: 'Thank you. Your neighbor gets a note.' };
 }
 /** The button on a pro's page: my recommendation counts there, without a question and without words. */
 export async function recommendHere(_p: S, f: FormData): Promise<S> {

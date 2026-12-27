@@ -6,6 +6,8 @@ import AskForm from './AskForm';
 import DangerNote from '@/components/DangerNote';
 import GasAlert from '@/components/GasAlert';
 import { placeSay } from '@/lib/place-say';
+import NotesOff from '@/components/NotesOff';
+import { notesOff } from '@/lib/notes-off';
 import Press from '@/components/Press';
 import { saveSearch, unsaveSearch } from '../social/actions';
 import { getLang, titled } from '@/lib/i18n';
@@ -23,6 +25,7 @@ import { listSaves } from '@/lib/list-saves';
 import { pacificToday } from '@/lib/time';
 import { searchRanked } from '@/lib/find-jobs';
 import { worstDanger } from '@/lib/danger';
+import { JOB_DANGER, worst } from '@/lib/job-danger';
 import type { Pro } from '@/lib/types';
 
 /** The public facts the note about a license reads (components/LicenseNote), for a pro without one; else null. */
@@ -88,10 +91,11 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
   const alerts = nobody && sb ? (read(await sb.from('saved_searches').select('trade, city').eq('user_id', meNow!.id).order('created_at').limit(20)) ?? []) as { trade: Trade | null; city: string | null }[] : [];
   const watching = alerts.some((a) => a.trade === aim && a.city === loc.city); const nameOf = (a: { trade: Trade | null; city: string | null }) => line([a.trade ? tr(TRADES[a.trade].name) : tr('All trades'), a.city]);
   const alertFor = nameOf({ trade: aim, city: loc.city }), full = sp.alert === 'full' && !watching;
-  const alertSaid = sp.alert === 'on' && watching ? tr('The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor })
+  const mute = watching && await notesOff(meNow!.id, 'newpros');
+  const alertSaid = sp.alert === 'on' && watching ? tr(mute ? 'The alert is on: {what}.' : 'The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor })
     : full ? tr('You already have 10 alerts, the most you can have. Open one of them to turn it off:') : null;
   // (Pros of several trades ticked by the link are no "I don't know".)
-  const danger = worstDanger(q); // said on this page whatever it shows: also where there is nobody to ask, or the kind of job is chosen first
+  const danger = worst(JOB_DANGER[svc?.id ?? ''], worstDanger(q)); // said on this page whatever it shows: also where there is nobody to ask, or the kind of job is chosen first
   const said = unsure && !picked.length, nameT = (t: Trade | 'all') => tr(t === 'all' ? 'I don’t know' : TRADES[t].name);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
@@ -110,6 +114,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
         {others > 0 && <Link className="btn sm wrapbtn" style={{ alignSelf: 'flex-start' }} href={keep(aim!)}>{tr('Who can take it')}: {nameT(aim!)}, {nForm(others, lang, FORMS.pros)} →</Link>}
         {isLive() && !able.length && (!others || sp.alert) && <div id="alert" className="alert-box" style={{ marginTop: 0 }}>
           {alertSaid && <p className={`sm ${sp.alert === 'on' ? 'okmsg' : 'err'}`} role="status">{alertSaid}</p>}
+          {mute && <p className="sm mu"><NotesOff tr={tr} /></p>}
           {full && <div className="chips">{alerts.map((a, i) => <Link key={i} className="chip" href={`/search?${new URLSearchParams({ trade: a.trade ?? 'all', loc: a.city ?? '', new: '1' })}#alert`}>{nameOf(a)}</Link>)}</div>}
           <Press key={watching ? 'off' : 'on'} action={watching ? unsaveSearch : saveSearch} nav className="savesearch">
             <input type="hidden" name="trade" value={aim ?? ''} /><input type="hidden" name="city" value={loc.city ?? ''} /><input type="hidden" name="back" value={keep(trade)} />
@@ -119,7 +124,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
           </Press>
         </div>}
         <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: it is public and free, and pros answer when they see it.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(aim ? { trade: aim } : {}), ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>
-      </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} danger={danger} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
+      </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} danger={danger} jobDanger={JOB_DANGER[svc?.id ?? '']} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
         cities={[...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)]} city={loc.city ?? ''} zip={loc.zip ?? ''} place={await placeSay(loc.city ?? '', loc.zip ?? '')} lines={lines}
         why={[unsure && tr(anyone ? 'All pros here: any of them can tell you what it is and who can do it.' : 'Handymen and pros who come to look first: they can tell you what it is and who can do it.'), job && tr('In California “{job}” needs a contractor license: only pros who may take it are listed.', { job: svcName(job, lang) }),
           loc.city && loc.pt && !list.some((l) => l.comes) && tr('None of these pros usually works in {city}. You can still ask: they answer if they can come.', { city: loc.city })].filter((x) => typeof x === 'string')} />}

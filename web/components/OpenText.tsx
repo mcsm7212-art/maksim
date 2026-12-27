@@ -37,7 +37,7 @@ export default function OpenText({ names = 'body', say = 'Other people read this
     const typed = (e: Event) => { if (!mine(e)) return; (e.target as Field).setCustomValidity(''); clearTimeout(timer); timer = setTimeout(() => look(), 400); };
     const left = (e: Event) => { if (mine(e)) look(300); };
     const cleared = () => { clearTimeout(timer); timer = setTimeout(() => look(), 0); };
-    const touched = () => setSeen(true);
+    const touched = (e: Event) => { if (mine(e)) setSeen(true); }; // (not at the press on the button: it would move away from under the finger)
     form.addEventListener('input', typed); form.addEventListener('focusout', left); form.addEventListener('reset', cleared); form.addEventListener('focusin', touched);
     look(); // words that came with the page (a question brought from the search, a kept draft)
     return () => { clearTimeout(timer); form.removeEventListener('input', typed); form.removeEventListener('focusout', left); form.removeEventListener('reset', cleared); form.removeEventListener('focusin', touched); };

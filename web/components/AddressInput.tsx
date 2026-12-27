@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from './I18n';
+import { useReset } from './useReset';
 
 /** Address field with suggestions while typing (Bay Area first). The person can always type the address by hand. `filled`: where
  *  the address `initial` comes from, said as long as it stands in the field. */
@@ -8,9 +9,12 @@ export default function AddressInput({ name = 'address', placeholder, required, 
   const t = useT();
   // `initial`: an address filled in for the client ("Book again"); no suggestions open for it on load.
   const [v, setV] = useState(initial ?? ''); const [list, setList] = useState<string[]>([]); const [open, setOpen] = useState(false); const [at, setAt] = useState(-1);
-  const skip = useRef(Boolean(initial)); const box = useRef<HTMLDivElement>(null); const inp = useRef<HTMLInputElement>(null);
+  const skip = useRef(Boolean(initial)); const inp = useRef<HTMLInputElement>(null);
+  const box = useReset<HTMLDivElement>(() => { skip.current = true; setV(initial ?? ''); setList([]); setOpen(false); });
   // The form around it hears about a picked address the way it hears typing (its summary showed the half-typed text).
   const told = useRef<string | null>(null);
+  // (typed before the page's script was there: that stays, and the form hears of it too)
+  useEffect(() => { const x = inp.current; if (x && x.value !== (initial ?? '')) { told.current = x.value; setV(x.value); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   useEffect(() => { if (told.current === null || told.current !== v) return; told.current = null; inp.current?.dispatchEvent(new Event('input', { bubbles: true })); }, [v]);
   useEffect(() => {
     if (skip.current) { skip.current = false; return; }

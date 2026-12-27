@@ -10,7 +10,7 @@ import { EXT_SITES } from '@/lib/ext-sites';
 import { getT } from '@/lib/i18n';
 import { LICENSE_COLS, licenseOf } from '@/lib/license-of';
 import { failed, LOST_PRESS, pressedAgain, refused } from '@/lib/lost';
-import { parseMoney } from '@/lib/money';
+import { parseMoney, typedPrice } from '@/lib/money';
 import { minSet } from '@/lib/pro-price';
 import { wasOf } from '@/lib/profile-known';
 import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
@@ -107,7 +107,8 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   if (reply && notEnglish(reply)) return { error: ENGLISH_ONLY };
   // Nothing offered for a review (FTC 16 CFR 465): the same check as the database (0078).
   const deal = reviewDeal(reply); if (deal) return { error: DEAL_WHY[deal] };
-  const n = Math.round(Number(String(f.get('min_job') ?? '').replace(/[^\d.]/g, '')) || 0);
+  const n = typedPrice(f.get('min_job')) ?? 0;
+  if (Number.isNaN(n) || n > 100000) return { error: 'Write the smallest job as a number of dollars up to 100,000, for example 150.' };
   // California: without a CSLB license every job stays under $1,000, so a smallest job of $1,000 or more is not possible.
   if (n >= 1000) {
     const [{ data: may, error: e1 }, { data: lic, error: e2 }] = await Promise.all([sb.rpc('pro_works_licensed', { p: me.id }), sb.from('pros').select(LICENSE_COLS).eq('id', me.id).maybeSingle()]);
@@ -118,7 +119,7 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   const typed = String(f.get('trip_fee') ?? '').trim(); const visit = typed ? (/\d/.test(typed) ? parseMoney(typed) : NaN) : null;
   if (visit != null && !(visit >= 0 && visit <= 1000)) return { error: FEE_RANGE };
   // A form without that box (a page opened before it existed) says nothing about the fee: it stays as it is.
-  const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0, ...(f.has('trip_fee') ? { visit } : {}) });
+  const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n, ...(f.has('trip_fee') ? { visit } : {}) });
   if (error) return { error: dealError(error.message) ?? (error.message.includes('english only') ? ENGLISH_ONLY : error.message.includes('visit fee') ? FEE_RANGE : failed(error, 'Could not save. Try again.')) };
   refreshPro(me.pro!.slug);
   return { ok: 'Saved.' };

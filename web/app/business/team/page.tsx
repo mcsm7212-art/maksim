@@ -219,7 +219,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
           <summary className="linkbtn xs">{tr('Leave {company}…', { company: co.name })}</summary>
           <Press action={leaveOffice}>
             <input type="hidden" name="company" value={co.id} />
-            <p className="xs mu">{tr('Your office access closes right away and the owner is told. Your own account stays.')}</p>
+            <p className="xs mu">{tr('Your office access closes right away and the owner is told. Your own account stays.')}{onTeam && ` ${tr('You are a technician of this team too: your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done.')}`}</p>
             <button className="btn ghost sm">{tr('Leave the company')}</button>
           </Press>
         </details>}

@@ -4,7 +4,8 @@ import { redirect } from 'next/navigation';
 import Person from '@/app/friends/Person';
 import Press from '@/components/Press';
 import { getMe } from '@/lib/auth';
-import { FRIEND_SAY } from '@/lib/friend-say';
+import { friendSay } from '@/lib/friend-say';
+import { notesOff } from '@/lib/notes-off';
 import { getT } from '@/lib/i18n';
 import { keepYes, saidYes } from '@/lib/link-yes';
 import { LOST_PRESS, refused } from '@/lib/lost';
@@ -43,7 +44,7 @@ export default async function JoinBy({ params, searchParams }: P) {
   if (!f) return wrap(tr('This invite link does not work'), <>
     <p className="mu">{tr('It may be an old one. Ask your colleague for a new link, or join on your own.')}</p>
     <p className="chips">{me?.pro ? <Link className="btn" href="/friends?tab=friends">{tr('My pro friends')}</Link> : <Link className="btn" href="/join/pro">{tr('Create pro profile')}</Link>}</p></>);
-  const first = f.name.split(' ')[0], said = say && say !== 'waits' ? FRIEND_SAY[say] : undefined;
+  const first = f.name.split(' ')[0], said = friendSay(say);
   const card = <div className="card fr-box" style={{ margin: '4px 0 14px' }}><Person f={f} tr={tr} /></div>;
   if (me?.pro) {
     // (the database knows every "yes" that waits for my check, on whatever device it was said; without its answer this browser's own mark counts)
@@ -54,7 +55,7 @@ export default async function JoinBy({ params, searchParams }: P) {
     return wrap(tr('{name} invites you to be friends', { name: f.name }), <>{card}
       {me.pro.status === 'suspended' ? <p className="note">{tr('Clients do not see your page now. When it is open again, come back to this link and you can be friends.')} <Link href="/account#check">{tr('Why, and what to do')} →</Link></p>
       : waits ? <p className="okmsg" role="status">✓ {tr('Saved. When your profile is checked, you and {name} are friends.', { name: first })} <Link href="/account">{tr('My account')} →</Link></p>
-      : sent ? <p className="okmsg" role="status">✓ {tr(FRIEND_SAY.sent.text)} <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></p> : <>
+      : sent ? <p className="okmsg" role="status">✓ {tr(friendSay('sent', await notesOff(me.id, 'friends'))!.text)} <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></p> : <>
         <p className="mu">{tr(checked ? 'Friends see each other’s posts for friends. You can remove a friend any time.' : 'Your profile is being checked. You are friends as soon as the check is done.')}</p>
         <Press action={accept} nav><input type="hidden" name="code" value={code} /><button className="btn">{tr('Be friends with {name}', { name: first })}</button></Press>
         {said && !said.ok && <p className="err sm" role="alert">{tr(said.text)}</p>}</>}

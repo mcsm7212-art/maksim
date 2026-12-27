@@ -1,6 +1,6 @@
 // Amounts as people type them in quotes and invoices: a typo is a question ("type it like 12.50"), never a bigger sum.
 // Run from web/:  node --experimental-strip-types tests/unit/money.test.mts
-import { parseMoney, parseQty } from '../../lib/money.ts';
+import { parseMoney, parseQty, typedPrice } from '../../lib/money.ts';
 
 let bad = 0;
 const cases: [string, number][] = [
@@ -27,5 +27,15 @@ for (const [s, want] of qty) {
   const got = parseQty(s);
   if (!(Object.is(got, want) || got === want)) { bad++; console.log(`FAIL qty ${JSON.stringify(s)}: got ${got}, want ${want}`); }
 }
-console.log(bad ? `${bad} FAILED` : `all ${cases.length + qty.length} passed`);
+// A price of the list, a photo or the terms: whole dollars, null for "no price", NaN for what cannot be read ("450,00" was once $45,000).
+const list: [unknown, number | null][] = [
+  ['450,00', 450], ['450.00', 450], ['450', 450], ['$450', 450], ['215,50', 216], ['49,5', 50], ['1250,50', 1251], ['1,250', 1250], ['1 250', 1250], ['0,40', 1], [' 95 ', 95],
+  ['', null], ['   ', null], ['0', null], ['0,00', null], [null, null], [undefined, null], [180, 180], [200.5, 201],
+  ['abc', NaN], ['$', NaN], ['-50', NaN], ['45o', NaN], ['12 50', NaN], ['0,250', NaN], ['от 100', NaN],
+];
+for (const [s, want] of list) {
+  const got = typedPrice(s);
+  if (!Object.is(got, want)) { bad++; console.log(`FAIL price ${JSON.stringify(s)}: got ${got}, want ${want}`); }
+}
+console.log(bad ? `${bad} FAILED` : `all ${cases.length + qty.length + list.length} passed`);
 process.exit(bad ? 1 : 0);

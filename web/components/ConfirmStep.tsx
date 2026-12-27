@@ -35,7 +35,7 @@ export default function ConfirmStep({ action, act, fields, label, who, ask, note
   draft?: string;
 }) {
   const t = useT(); const [open, setOpen] = useState(false); const q = useRef<HTMLElement>(null); const opener = useRef<HTMLButtonElement>(null); const was = useRef(false); const sending = useRef(false);
-  const [answer, run, pending] = useAnswer<State>(act ?? nothing, undefined, draft ? () => forgetKept(draft) : undefined);
+  const [answer, run, pending] = useAnswer<State>(act ?? nothing, undefined, draft ? () => forgetKept(draft) : undefined, draft);
   // "Go back" ends this question with what was said under it: asked anew, it is a new decision (`over`: the answer that is behind it).
   const [over, setOver] = useState<State>(undefined); const state = answer === over ? undefined : answer; const close = () => { setOver(answer); setOpen(false); };
   useEffect(() => { if (open) q.current?.focus(); else if (was.current) opener.current?.focus(); was.current = open; }, [open]);

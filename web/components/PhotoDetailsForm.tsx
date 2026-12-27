@@ -2,6 +2,7 @@
 import { useActionState, useMemo, useRef, useState } from 'react';
 import { savePhotoDetails } from '@/app/account/actions';
 import { photoNeedsLicense, SERVICES } from '@/lib/catalog';
+import { typedPrice } from '@/lib/money';
 import { DURATIONS, WARRANTIES } from '@/lib/photo-info';
 import { useT } from './I18n';
 import KeepForm, { forgetKept } from './KeepForm';
@@ -29,7 +30,7 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
   const [permitV, setPermitV] = useState(Boolean(p.permit));
   // California: without a CSLB license a pro may not take a job of $1,000+ or one that needs a permit.
   const sv = svc ? SERVICES.find((s) => s.id === svc) : undefined;
-  const licWarn = !licensed && photoNeedsLicense({ permit: permitV, price: priceV.trim() ? Number(priceV.replace(/[^\d]/g, '')) : null }, sv);
+  const licWarn = !licensed && photoNeedsLicense({ permit: permitV, price: typedPrice(priceV) || null }, sv);
   const turn = useRef(0); // only the last words typed, and none after the pro picked a job themselves
   const fromTitle = (title: string) => {
     if (!auto) return;
@@ -57,7 +58,7 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
           </select>
           <span className="mu xs">{guessed ? `✓ ${t('Picked from what you wrote above. Change it if it is wrong.')} ` : ''}{t('A client who taps “Ask for a job like this” gets this job already chosen, with the price you set here or in your list. Without a price they read that it comes in the quote before work starts.')}</span></label>
         <label className="f" htmlFor={id('price')}>{t('Price of the job, $')}
-          <input id={id('price')} className="inp" name="price" inputMode="numeric" maxLength={9} defaultValue={p.price || ''} placeholder="2400" onChange={(e) => setPriceV(e.target.value)} />
+          <input id={id('price')} className="inp" name="price" inputMode="decimal" maxLength={12} defaultValue={p.price || ''} placeholder="2400" onChange={(e) => setPriceV(e.target.value)} />
           <span className="mu xs">{t('Total the client paid for labor and parts. Leave empty to not show it.')}</span></label>
       </div>
       <div className="pd-two">

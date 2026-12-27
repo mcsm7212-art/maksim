@@ -14,6 +14,13 @@ export function parseMoney(raw: string | number | null | undefined): number {
   return n === null ? NaN : cents(Number(n));
 }
 
+/** A price of a list, a photo or the terms, as a person types it: whole dollars ("450,00" is $450, "215.50" is $216). Null: nothing was
+ *  written, or 0 (no price). NaN: it cannot be read, so the form says how to write it and nothing is saved by a guess. */
+export function typedPrice(raw: unknown): number | null {
+  const s = String(raw ?? '').trim(), n = /\d/.test(s) || !s ? parseMoney(s) : NaN;
+  return n > 0 ? Math.max(1, Math.round(n)) : Number.isNaN(n) ? NaN : null;
+}
+
 /** A quantity as people type it in an invoice line: "2", "1.5", "1,5" (a decimal comma), "1,000" or "1 000" (a
  *  thousand: reading every comma as a decimal point made "1,000" one and "1,250" 1.25, Codex Part 6 review 21). NaN for
  *  anything else and for an empty box, so the form asks for the quantity again. "12." (still typing) is 12. */

@@ -60,7 +60,8 @@ import { getMe } from '@/lib/auth';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
-import { FRIEND_SAY } from '@/lib/friend-say';
+import { friendSay } from '@/lib/friend-say';
+import { notesOff } from '@/lib/notes-off';
 import TeamBox from '@/app/admin/TeamBox';
 import { askedAfter, closedToMe, colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
 import { mayInvite } from '@/lib/job-invites';
@@ -292,7 +293,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   // "… recommends": without a colleague this reader hid or blocked, and without one who takes no jobs and asked not to be shown
   // to new clients. The pro reads the own list whole.
   const colleagues = isOwner ? vouched : vouched.filter((c) => !c.away && lists.get(c.id) !== 'hidden');
-  const say = sp.friend ? FRIEND_SAY[sp.friend] : undefined;
+  const say = friendSay(sp.friend, sp.friend === 'sent' && await notesOff(me?.id, 'friends'));
   const friendKind = me?.pro && !isOwner ? (await friendKinds()).get(pro.id) : undefined;
   // a pro who takes no messages from other pros takes no job invites either (their own setting); as their client I still write
   const [shut, may] = me?.pro && !isOwner && !pro.isDemo ? await Promise.all([closedToMe([pro.id]), me.pro.status === 'verified' ? mayInvite(me.id) : null]) : [null, null]; const noMates = Boolean(shut?.chat.has(pro.id));

@@ -65,7 +65,7 @@ export default async function Work() {
         <label className="f">{tr('Auto-reply when a client writes (in English, optional)')}
           <textarea className="inp" name="auto_reply" maxLength={300} defaultValue={p.auto_reply ?? ''} placeholder={tr('e.g. Thanks for your message! I am on a job and will answer after 6pm.')} style={{ minHeight: 64 }} /></label>
         <span className="mu xs">{tr('Sent once when a client writes and you have not written in that chat for 12 hours. It is marked as an auto-reply and does not count as your reply time.')}</span>
-        <label className="f">{tr('Smallest job I take, $ (optional)')}<input className="inp" name="min_job" type="number" min={1} max={100000} defaultValue={p.min_job ?? ''} placeholder="150" style={{ maxWidth: 160 }} aria-describedby={barred ? 'min-why' : undefined} /></label>
+        <label className="f">{tr('Smallest job I take, $ (optional)')}<input className="inp" name="min_job" inputMode="decimal" autoComplete="off" maxLength={10} defaultValue={p.min_job ?? ''} placeholder="150" style={{ maxWidth: 160 }} aria-describedby={barred ? 'min-why' : undefined} /></label>
         {barred && <span className="note sm" id="min-why">⚠ {tr('Clients cannot book you now.')} {tr(minSet(licenseOf(p)))}</span>}
         <span className="mu xs">{tr('Clients see “Takes jobs from …” on your page, so nobody writes about a job that is too small for you.')}</span>
         {/* empty and 0 are two different answers: "ask before the visit" and "no visit fee" (0089) */}

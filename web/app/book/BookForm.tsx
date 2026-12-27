@@ -14,12 +14,13 @@ import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { sendForm } from '@/lib/keep-form';
 import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
-import { dropSent, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
+import { dropSent, keepCut, keepSent, keepTick, keptSent, sentJustNow, tooManyCodes, wasCut, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
 import type { Costs, Rise } from '@/lib/book-costs';
 import { keepLater, madePage } from '@/lib/book-later';
 import { bookKey, cameIn, dropForeign, keepInTab, newKey, onCameIn, picsKey, writer } from '@/lib/drafts';
+import { moved, type Field } from '@/lib/fields';
 import { nameError } from '@/lib/first-name';
 import PageOf from '@/components/PageOf';
 import Phrase from '@/components/Phrase';
@@ -197,9 +198,11 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // Restoring the draft takes two steps: the job first (it can switch the form: the choice of a job not in the list shows
   // city and ZIP instead of the address), then, once the form shows the right fields, everything else.
   const draft = useRef<Record<string, string> | null>(null); const [restore, setRestore] = useState(0);
+  const early = useRef(new Set<string>()); // typed or chosen before the page's script was there (or put back by the browser): that stays
   useEffect(() => {
     const f = ref.current; if (!f) return; let left = false;
     owner.current = writer(); dropForeign(draftKey); // (what another account wrote here is forgotten)
+    if (!restore) early.current = new Set([...f.querySelectorAll<Field>('input[name], textarea[name], select[name]')].filter(moved).map((x) => x.name));
     let d: Record<string, string> = {}; try { d = JSON.parse(sessionStorage.getItem(draftKey) ?? '{}'); } catch { /* none */ }
     if (!d || typeof d !== 'object') d = {}; along.current = Object.fromEntries(['_went', '_came'].filter((k) => typeof d[k] === 'string' && d[k]).map((k) => [k, d[k]]));
     // The same request goes on under its key; the job of another link is another request.
@@ -207,7 +210,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (d._key && d._sent) void findSent(f, d, here, () => left);
     const el = f.querySelector<HTMLSelectElement>('select[name="svc"]');
     // a new link's job wins over an older draft
-    if (el && typeof d.svc === 'string' && (d._link ?? '') === linkSvc() && [...el.options].some((o) => o.value === d.svc) && el.value !== d.svc) {
+    if (el && !early.current.has('svc') && typeof d.svc === 'string' && (d._link ?? '') === linkSvc() && [...el.options].some((o) => o.value === d.svc) && el.value !== d.svc) {
       el.value = d.svc; el.dispatchEvent(new Event('change', { bubbles: true }));
     }
     draft.current = d; setRestore(1);
@@ -220,7 +223,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     // (emptied on purpose under this link: null, also over the answers of the request before)
     if (typeof d.qa === 'string' && (d.qa || (d._link ?? '') === linkSvc())) f.dispatchEvent(new CustomEvent('nf-answers', { detail: d.qa || null }));
     for (const [k, x] of Object.entries(d)) {
-      if (!KEEP.includes(k) || k === 'svc' || k === 'qa' || typeof x !== 'string') continue;
+      if (!KEEP.includes(k) || k === 'svc' || k === 'qa' || typeof x !== 'string' || early.current.has(k)) continue;
       // A time a new page link chose wins, also when it was taken meanwhile (then nothing is ticked and the client picks
       // again: an older draft's time is not slipped in); under the same link, the time the client ticked comes back.
       if (k === 't') {
@@ -290,6 +293,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     // every request says what the job is: one from the list, or a few words (a pro with no list shows only the box for words)
     if (!other && !s('svc') && s('notes').length < 5) out.push(has('select[name="svc"]') ? { msg: 'Describe the job in a few words or choose a service.', sel: 'select[name="svc"]' }
       : { msg: 'Describe the job in a few words: what needs to be done and where.', sel: 'textarea[name="notes"]' });
+    // the job of before left the pro's list with the last press: another one is chosen, so no request goes out without the job by a second tap
+    else if (!other && !s('svc') && state?.gone && has('select[name="svc"]')) out.push({ msg: 'Choose another job from the list, or “My job is not in the list: I will describe it”.', sel: 'select[name="svc"]' });
     if (other && s('notes').length < 10) out.push({ msg: 'Describe the job in a few words: what needs to be done and where.', sel: 'textarea[name="notes"]' });
     if (mode === 'company' && has('input[name="day"]') && !s('day')) out.push({ msg: 'Choose a day.', sel: 'input[name="day"]' });
     if (mode === 'book' && has('.daypick') && !s('t')) out.push({ msg: 'Please pick a time.', sel: '.daypick .day[aria-pressed="true"], .daypick .day:not([disabled])' });
@@ -351,7 +356,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     lock.current = true; setBusy(true); setMsg(null); setInfo(null);
     const sb = supabaseBrowser();
     const { data, error } = await sb.auth.verifyOtp({ email: codeTo, token: code, type: 'email' });
-    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, cut.current === code)); if (noAnswer(error)) cut.current = code; return; }
+    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, cut.current === code || wasCut(draftKey, code))); if (noAnswer(error)) { cut.current = code; keepCut(draftKey, code); } return; }
     dropSent(); if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);

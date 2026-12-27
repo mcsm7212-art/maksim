@@ -8,7 +8,7 @@ import { openChat } from '@/app/messages/actions';
 import { callName } from '@/lib/display-name';
 import type { Lang, T } from '@/lib/i18n-base';
 import { findHref, type ProQuery, type ProSearch } from '@/lib/find-pros';
-import { FRIEND_SAY } from '@/lib/friend-say';
+import { friendSay } from '@/lib/friend-say';
 import type { Friend, Hint, Shut } from '@/lib/social';
 import type { InviteWith, MayInvite } from '@/lib/job-invites';
 import { friendStep, saveChatMode } from './actions';
@@ -37,8 +37,8 @@ export function MateButtons({ f, shut, may, tr }: { f: Friend; shut: Shut; may: 
 
 /** Friends: on the left the people I have (requests to me, job invites, friends), on the right the ones to add (a search, my link,
  *  requests I sent) and who may write to me. A phone shows the two one after the other. */
-export default function FriendsTab({ all, waiting, invites, may, shut, q, search, hints, checked, chatMode, say, who, saved, tr, lang }: {
-  all: Friend[]; /** I said yes to their link, and my profile is still being checked */ waiting: { id: string; slug: string; name: string }[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; /** the pro the last button was about */ who?: string; saved?: string; tr: T; lang: Lang;
+export default function FriendsTab({ all, waiting, invites, may, shut, q, search, hints, checked, chatMode, say, mute, who, saved, tr, lang }: {
+  all: Friend[]; /** I said yes to their link, and my profile is still being checked */ waiting: { id: string; slug: string; name: string }[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; /** notifications about friend requests are switched off */ mute?: boolean; /** the pro the last button was about */ who?: string; saved?: string; tr: T; lang: Lang;
 }) {
   const of = (k: Friend['kind']) => all.filter((f) => f.kind === k);
   const friends = of('friend'), incoming = of('incoming'), outgoing = of('outgoing'), declined = of('declined');
@@ -46,7 +46,7 @@ export default function FriendsTab({ all, waiting, invites, may, shut, q, search
   const back = findHref('friends', q);
   // What the last button answered stands in the row of that pro. The row is gone from its list (asked now, taken back,
   // removed, declined): then in the box where it was, with the name when it is known.
-  const said = say && Object.hasOwn(FRIEND_SAY, say) ? FRIEND_SAY[say] : undefined;
+  const said = friendSay(say, mute);
   const found = (search.found ?? search.near).some((x) => x.f.id === who), kind = who ? known.get(who) : undefined;
   const spot = !said ? null : found ? 'find-row' : kind === 'friend' || kind === 'incoming' ? 'row' : say === 'sent' || say === 'taken' ? 'find' : say === 'removed' || say === 'declined' ? 'friends' : 'top';
   const line = (at: typeof spot, id?: string) => (said && spot === at && (!id || id === who) ? <Said ok={said.ok} text={at === 'find' && kind ? `${all.find((f) => f.id === who)!.name}: ${tr(said.text)}` : tr(said.text)} /> : null);

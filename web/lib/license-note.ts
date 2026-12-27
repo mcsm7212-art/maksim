@@ -24,6 +24,13 @@ const HAVE = /\b(have|has|got|bought|is|are|was)\b|(^|\s)у (меня|нас)\s|
 const PAST = /\blast (year|month|week|summer|winter|spring|fall)\b|\bago\b|прошл(ом|ый|ой|ым)\s|(год|года|лет|месяца?|месяцев|недел[юи]) назад|\bpasad[oa]\b|\bhace (un|una|dos|tres|unos|varios|\d+)\b|(shut|turned|switched)\s+(it\s+)?off|\bclosed\b|выключил|перекры|закры|отключил|\b(cerr[eé]|apagu[eé]|cort[eé])(?!\p{L})/iu;
 // "The water heater is 12 years old, can you replace it?"
 const IT = /\b(it|one|them)\b|(^|\s)(его|е[её]|их)(?!\p{L})|[aei]rl[oa]s?\b/iu;
+// Only a small part of the thing: a cover, a handle, a label ("knob and tube" is old wiring, no knob).
+const PIECE = /\b(covers?|lids?|handles?|latch(es)?|labels?|stickers?|gaskets?|brackets?|straps?|knobs?(?![\s-]+(and|n|&)[\s-]+tube)|hinges?|screws?|bulbs?)\b|(^|[^\p{L}])(крышк|ручк|наклейк|подпис|этикет|кронштейн|креплени|хомут|петл|лампочк|заглушк)\p{L}*|\b(tapas?|manijas?|etiquetas?|juntas?|empaques?|soportes?|bisagras?|tornillos?|perillas?|bombill[oa]s?)\b/iu;
+// Jobs whose name says more than their thing: the note waits for words that mean it. One pipe is no repipe of the whole house.
+const MEANS: Record<string, (s: string) => boolean> = {
+  'whole-house-repipe-pex-copper': (s) => /repip|\b(whole|entire|all|every|throughout)\b|\bpipes\b.*\b(house|home)\b|(^|[^\p{L}])(вс[еёюя]|весь|всех|всего|целиком|полностью)(?!\p{L})|разводк|труб(ы|ах)?(?!\p{L}).*\sдом|\b(tod[ao]s?|enter[ao]|complet[ao])\b|tuber[ií]as.*\bcasa\b/iu.test(s),
+  'panel-upgrade-100a-to-200a': (s) => !/\b(doors?|locks?|puertas?|puertit[ao]s?|cerraduras?|chapas?)\b|(^|[^\p{L}])(двер|замок|замк|замоч)/iu.test(s),
+};
 const without = (s: string, no: RegExp) => s.split(/\s+/).filter((w) => !no.test(w.replace(/[^\p{L}]/gu, ''))).join(' ');
 /** The words ask for a new thing or a change; "we have a new heater" only says so. */
 const asks = (s: string) => asksNew(s) && !(HAVE.test(s) && !asksNew(without(s, NEW)));
@@ -49,11 +56,11 @@ export function askedBeyond(words: string, pro: Asked): Service | null {
 function read(part: string, pro: Asked, ask: boolean): Service | null {
   if (part.trim().length < 4) return null;
   // Only jobs whose own thing is named: "install new windows" is not "New fence installation".
-  const named = new Set(rankExact(SERVICES, without(part, PLAIN)).map((h) => h.s.id));
-  const hits = named.size ? rankExact(SERVICES, part).filter((h) => named.has(h.s.id)).slice(0, 6) : []; const top = hits[0];
+  const own = new Set(rankExact(SERVICES, without(part, PLAIN)).map((h) => h.s.id));
+  const hits = own.size ? rankExact(SERVICES, part).filter((h) => own.has(h.s.id)).slice(0, 6) : []; const top = hits[0];
   if (!top || top.score < 6 || proMayTake(pro, top.s) || PAST.test(part)) return null;
-  const wants = asks(part), whole = part.trim().toLowerCase();
-  if (ask && !wants && !WORK.test(part) && ![top.s.name, top.s.ru, top.s.es].some((x) => x.toLowerCase() === whole)) return null;
+  const wants = asks(part), whole = part.trim().toLowerCase(), named = [top.s.name, top.s.ru, top.s.es].some((x) => x.toLowerCase() === whole);
+  if (!named && ((ask && !wants && !WORK.test(part)) || PIECE.test(part) || MEANS[top.s.id]?.(part) === false)) return null;
   // Another job just as likely, which this pro may take ("water heater": repair or replace?): no note unless the words
   // ask for a new one.
   if (hits.some((h) => h !== top && h.score >= (wants ? 1 : 0.7) * top.score && proMayTake(pro, h.s))) return null;

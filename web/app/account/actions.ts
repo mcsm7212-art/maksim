@@ -13,7 +13,8 @@ import { miles, nameAt } from '@/lib/geo';
 import { SITE_PERSON_ERROR } from '@/lib/claim-errors';
 import { badText, cleanWordsError } from '@/lib/clean-words';
 import { cleanName, NO_NAME } from '@/lib/first-name';
-import { failed, justNow, LOST_PRESS, pressedAgain, refused, silent } from '@/lib/lost';
+import { typedPrice } from '@/lib/money';
+import { failed, firstAt, firstPress, LOST_PRESS, pressedAgain, refused, silent, WENT_FIRST } from '@/lib/lost';
 import { swapError } from '@/lib/orders';
 import { SIGNED_OUT } from '@/lib/signed-out';
 
@@ -80,14 +81,9 @@ export async function setUrgent(_p: S, f: FormData): Promise<S> {
   const take = s(f, 'take') === '1';
   // The extra fee as written: a number of dollars from 0 to 500. Anything else is said back, never changed silently
   // (a "-50" used to become 50, and 600 became 500).
-  const raw = s(f, 'fee').replace(/[$,\s]/g, '');
-  let fee: number | null = null;
-  if (take && raw) {
-    if (!/^\d+(\.\d{1,2})?$/.test(raw)) return { error: 'Write the extra fee as a number of dollars, for example 75.' };
-    fee = Math.round(Number(raw));
-    if (fee > 500) return { error: 'The extra fee for an urgent call can be up to $500.' };
-    if (fee === 0) fee = null;
-  }
+  const fee = take ? typedPrice(s(f, 'fee')) : null;
+  if (Number.isNaN(fee)) return { error: 'Write the extra fee as a number of dollars, for example 75.' };
+  if ((fee ?? 0) > 500) return { error: 'The extra fee for an urgent call can be up to $500.' };
   const { error } = await sb.rpc('set_urgent', { take, fee });
   if (error) return { error: failed(error, AGAIN) };
   revalidatePath('/account'); revalidatePath('/'); revalidatePath('/online');
@@ -133,9 +129,8 @@ export async function savePhotoDetails(_: unknown, f: FormData): Promise<{ ok?: 
   const words = [title, city, materials, caption].filter(Boolean).join(' ');
   if (badText(words)) return { error: 'Please remove rude or offensive words. Clients see this text.' };
   if ([title, materials, caption].some((x) => notEnglish(x)) || nonLatin(city)) return { error: ENGLISH_ONLY };
-  const priceRaw = s(f, 'price').replace(/[$,\s]/g, '');
-  const sum = priceRaw ? Math.round(Number(priceRaw)) : 0, price = sum || null; // 0 is no price: "$0" under a photo would promise free work
-  if (!Number.isFinite(sum) || sum < 0 || sum > 1000000) return { error: 'Write the price as a number of dollars, for example 2400.' };
+  const price = typedPrice(s(f, 'price')); // 0 is no price: "$0" under a photo would promise free work
+  if (Number.isNaN(price) || (price ?? 0) > 1000000) return { error: 'Write the price as a number of dollars, for example 2400.' };
   const month = s(f, 'done_month');
   if (month && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return { error: 'Pick the month from the list.' };
   if (month && month > new Date().toISOString().slice(0, 7)) return { error: 'The month cannot be in the future.' };
@@ -178,21 +173,22 @@ export async function deletePhotoNow(id: string): Promise<{ error?: string }> {
 
 /** Pro records a part installed on a job (builds NovaFides' parts database). */
 export async function addJobPart(_p: S, f: FormData): Promise<S> {
-  const { me, sb } = await need();
-  const name = s(f, 'name').trim().slice(0, 120);
-  if (name.length < 2) return { error: 'Write what part it is, for example: shower cartridge.' };
-  const photo = s(f, 'part_photo'), brand = s(f, 'brand').trim().slice(0, 40) || null, no = s(f, 'part_no').trim().slice(0, 40) || null;
-  // the same part photo sent twice (a double tap, a retry) makes one part; so does the same part without a photo, pressed once more because no
-  // answer came (two equal parts of one job are entered with an answer between them)
-  const mine = () => sb.from('job_parts').select('id').eq('pro_id', me.id).limit(1), same = () => { const q = mine().eq('booking_id', s(f, 'booking')).eq('name', name).gte('created_at', justNow()), b = brand ? q.eq('brand', brand) : q.is('brand', null); return no ? b.eq('part_no', no) : b.is('part_no', null); };
-  const there = photo ? await mine().eq('photo_url', photo) : pressedAgain(f) ? await same() : null;
-  if (there?.error) return { error: 'Could not save the part. Check the connection and try again.' };
-  if (there?.data?.length) { revalidatePath(`/orders/${s(f, 'booking')}`); return { ok: 'ok' }; }
-  const { error } = await sb.from('job_parts').insert({ booking_id: s(f, 'booking'), pro_id: me.id, brand,
-    part_no: no, name, photo_url: photo && ownPhotoUrl(photo, me.id) ? photo : null });
-  if (error) return { error: failed(error, 'Could not save the part. Check the connection and try again.') };
-  revalidatePath(`/orders/${s(f, 'booking')}`);
-  return { ok: 'ok' };
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer(), booking = s(f, 'booking');
+  const NOT_SAVED = 'Could not save the part. Check the connection and try again.';
+  const part = (g: FormData) => { const line = (k: string, max: number) => s(g, k).trim().slice(0, max), u = s(g, 'part_photo'); return { brand: line('brand', 40) || null, part_no: line('part_no', 40) || null, name: line('name', 120), photo_url: u && ownPhotoUrl(u, me.id) ? u : null }; };
+  type Part = ReturnType<typeof part>; const now = part(f), was = firstPress(f), same = (a: Part, b: Part) => (['brand', 'part_no', 'name', 'photo_url'] as const).every((k) => a[k] === b[k]);
+  if (now.name.length < 2) return { error: 'Write what part it is, for example: shower cartridge.' };
+  // The first press may have done its work: a part with this very photo stands there (a double tap, a retry), or, pressed once more because no
+  // answer came, one as it was sent then. (Two equal parts of one job without a photo are entered with an answer between them.)
+  const photo = (x: Part) => Boolean(now.photo_url) && x.photo_url === now.photo_url, again = pressedAgain(f);
+  const { data, error: unread } = again || now.photo_url ? await sb.from('job_parts').select('brand, part_no, name, photo_url, created_at').eq('pro_id', me.id).eq('booking_id', booking).order('created_at', { ascending: false }).limit(200) : { data: [], error: null };
+  if (unread) return { error: NOT_SAVED };
+  const near = (data ?? []).filter((x) => photo(x) || (again && Date.parse(x.created_at) >= firstAt(f)));
+  const done = near.some((x) => same(x, now)), first = !done && near.some((x) => photo(x) || (was && same(x, part(was))));
+  const { error } = done || first ? { error: null } : await sb.from('job_parts').insert({ booking_id: booking, pro_id: me.id, ...now });
+  if (error) return { error: failed(error, NOT_SAVED) };
+  revalidatePath(`/orders/${booking}`);
+  return first ? { error: WENT_FIRST } : { ok: 'ok' };
 }
 export async function deleteJobPart(_p: S, f: FormData): Promise<S> {
   const { sb } = await need();
@@ -205,7 +201,7 @@ export async function deleteJobPart(_p: S, f: FormData): Promise<S> {
 // A pro sends or corrects their CSLB license number: it waits for the NovaFides check (see the admin page).
 type LicenseState = { error?: string; errorVars?: Record<string, string>; ok?: boolean } | undefined;
 export async function sendLicense(_p: LicenseState, f: FormData): Promise<LicenseState> {
-  const { me, sb } = await need(); if (!me.pro) return { error: 'Only pros can add a license.' };
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer(); if (!me.pro) return { error: 'Only pros can add a license.' };
   const n = String(f.get('license') ?? '').replace(/\D/g, '');
   if (!/^\d{5,8}$/.test(n)) return { error: 'A CSLB license number has 5 to 8 digits.' };
   // An independent pro may only use a license in their own name.
