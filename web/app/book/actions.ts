@@ -6,6 +6,7 @@ import { addressArea, NO_TOWN } from '@/lib/address-area';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { madePage } from '@/lib/book-later';
+import { costsRead, dearer, type Rise } from '@/lib/book-costs';
 import { filled, FORM_KEY, madeBy } from '@/lib/book-made';
 import { placeOf } from '@/lib/geo';
 import { licenseNeeded, marketMid, roundPrice, serviceById } from '@/lib/catalog';
@@ -14,13 +15,17 @@ import { ownPhotoUrl } from '@/lib/photos';
 import { officeBookable } from '@/lib/office';
 import { estimateBody } from '@/lib/request-frame';
 import { read } from '@/lib/read';
+import { atLeast } from '@/lib/pro-price';
 import { sendRequest, WHY_SAY } from '@/lib/requests';
 import { LOST, refused } from '@/lib/lost';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
+import { pacificParts } from '@/lib/time';
+import { USUAL_LENGTH, visitEndMs } from '@/lib/visit-length';
 
-export type BookState = { error?: string; demo?: boolean; /** the request this form has sent before: it was declined or cancelled since, so nothing went out now */ off?: string } | undefined;
+export type BookState = { error?: string; demo?: boolean; /** the request this form has sent before: it was declined or cancelled since, so nothing went out now */ off?: string;
+  /** nothing was sent: this costs more than the form said when it was opened */ dearer?: Rise[]; /** nothing was sent: the client's own open request for the same job */ twice?: string; /** nothing was sent: the client's own visit at that time */ yours?: string } | undefined;
 
 export async function createBooking(_prev: BookState, form: FormData): Promise<BookState> {
   const get = (k: string) => String(form.get(k) ?? '').trim();
@@ -60,17 +65,38 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const save = async (row: Record<string, unknown>): Promise<{ id: string; no?: undefined } | { id?: undefined; no: NonNullable<BookState> }> => {
     const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos, ...row, ...(key ? { submit_key: key } : {}) }).select('id').single();
     if (data) return { id: data.id };
+    const first = await made(); if (first) return { no: first };
+    if (first === undefined || !refused(error.code)) return { no: { error: LOST } };
+    // "That time was just taken" by the client's own visit (another tab, or a send whose answer never came): that one is named.
+    if (row.pro_id && t && TAKEN.test(error.message)) {
+      const { data: own } = await sb.from('bookings').select('id, starts_at, hours').eq('client_id', me.id).eq('pro_id', String(row.pro_id)).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).not('starts_at', 'is', null);
+      const at = Date.parse(t), there = (own ?? []).find((b) => Date.parse(b.starts_at) < at + USUAL_LENGTH * 36e5 && visitEndMs(b.starts_at, b.hours) > at); if (there) return { no: { yours: there.id } };
+    }
+    return { no: { error: nice(error.message, Boolean(row.company_id)) } };
+  };
+  /** The request an earlier press of this very form has made: its page opens; `off` when it was called off; null: there is none; undefined: the
+   *  database did not say. */
+  const made = async (): Promise<{ off: string } | null | undefined> => {
     const first = key ? await madeBy(sb, me.id, key, say, photos) : null;
-    if (first?.state === 'off') return { no: { off: first.id } };
+    if (first?.state === 'off') return { off: first.id };
     if (first) redirect(madePage(first));
-    return { no: { error: first === undefined || !refused(error.code) ? LOST : nice(error.message, Boolean(row.company_id)) } };
+    return first;
+  };
+  /** An open request of this client for the same job, to the same pro or company, sent by another form: another tab, or a page whose
+   *  answer never came. It is named once (the form then sends `more`), so nobody waits for two visits without knowing it. */
+  const twice = async (who: 'pro_id' | 'company_id', id: string): Promise<string | null> => {
+    const { data } = await sb.from('bookings').select('id, service_id, own_job, notes, submit_key').eq('client_id', me.id).eq(who, id).in('status', ['assigning', 'needs_time', 'requested', 'confirmed']).order('created_at', { ascending: false }).limit(50);
+    const words = (x: unknown) => String(x ?? '').replace(/📞[^\n]*/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!data || data.some((b) => key && b.submit_key === key)) return null; // (this form's own request: found by its key when it is saved)
+    const first = data.find((b) => (svcId || ownName ? (b.service_id ?? '') === svcId && (b.own_job ?? '') === ownName : !b.service_id && !b.own_job && words(b.notes) === words(say.words)));
+    return first && get('more') !== first.id ? first.id : null;
   };
   const [refKind, refId] = get('ref').split(':');
   const ref = /^[0-9a-f-]{36}$/.test(refId ?? '') ? { post: refKind === 'post' ? refId : null, photo: refKind === 'photo' ? refId : null } : undefined;
 
   if (proSlug) {
     // (`read`: a database that does not answer is not "there is none"; the form says that no answer came, lib/careful)
-    const pro = read(await sb.from('pros').select('id, trade, min_job').eq('slug', proSlug).maybeSingle());
+    const pro = read(await sb.from('pros').select('id, trade, min_job, trip_fee, urgent_ok, urgent_fee, online_until').eq('slug', proSlug).maybeSingle());
     if (!pro) return { error: 'This pro is not available.' };
     // One of the pro's own jobs, as it stands in the list now (the database reads its price the same way, 0105).
     const own = ownName ? read(await sb.from('pro_custom_services').select('name, price').eq('pro_id', pro.id).eq('needs_approval', false).eq('name', ownName).order('id').limit(1).maybeSingle()) : null;
@@ -91,11 +117,13 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
       if (r.why) return { error: WHY_SAY[r.why] };
       redirect(`/messages/${r.conv}?sent=estimate${r.same ? '&same=1' : ''}`);
     }
-    let price: number | null = own?.price != null ? Number(own.price) : null;
-    if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) price = Number(refPhoto.price); // the price the pro showed for that job
+    const min = { minJob: Number(pro.min_job ?? 0) };
+    let price: number | null = own?.price != null ? Number(own.price) : null, named = atLeast(min, price, null); // `named`: the pro's own price as the form shows it, null when they set none
+    if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) { price = Number(refPhoto.price); named = atLeast(min, price, null); } // the price the pro showed for that job
     else if (svc) {
       const ps = read(await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).eq('active', true).maybeSingle());
       price = ps?.price != null ? Number(ps.price) : roundPrice(marketMid(svc)); // the pro's own price exactly, as the page shows it
+      named = atLeast(min, ps?.price != null ? price : null, svc.id);
     }
     // California: without a CSLB license only jobs under $1,000 with no permit (the same rule as search and the booking page).
     // A license NovaFides checked: the pro's own, or the company's once the company is checked (same function as the database rule).
@@ -105,6 +133,15 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     const least = svc ? Math.max(price ?? marketMid(svc), Number(pro.min_job ?? 0)) : Math.max(price ?? 0, Number(pro.min_job ?? 0));
     if (!licensed && (svc ? licenseNeeded(svc, least) || (refPhoto?.service_id === svc.id && refPhoto.permit) : least >= 1000))
       return { error: 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.' };
+    // Dearer now than the form said when it was opened, or asked for already: said first, and the page takes the new numbers. Nothing is sent.
+    const day = (x: string | number) => { const p = pacificParts(new Date(x)); return `${p.y}-${p.m}-${p.d}`; }, said = costsRead(get('costs'));
+    const rise = said ? dearer(said, { job: get('svc'), t, price: named, fee: pro.trip_fee == null ? null : Number(pro.trip_fee), least: Number(pro.min_job ?? 0) || null,
+      today: pro.urgent_ok && Number(pro.urgent_fee) > 0 && Date.parse(pro.online_until ?? '') > Date.now() && t && day(t) === day(Date.now()) ? Number(pro.urgent_fee) : null }) : [];
+    const again = await twice('pro_id', pro.id);
+    if (rise.length || again) {
+      const first = await made(); if (first) return first; if (first === undefined) return { error: LOST };
+      revalidatePath('/book'); return { ...(rise.length ? { dearer: rise } : {}), ...(again ? { twice: again } : {}) };
+    }
     const { id, no } = await save({ own_job: own?.name ?? null, pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) });
     // the calendar of the page is read again, so a time somebody took meanwhile is no longer offered (not while the database is
     // silent: the page would not come, and the form would go with it)
@@ -115,12 +152,15 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const co = read(await sb.from('companies').select('id').eq('slug', companySlug).maybeSingle());
   if (!co) return { error: 'This company is not available.' };
   if (!(await officeBookable(sb, co.id))) return { error: 'Nobody of this company can take a visit now. Write to its office instead.' };
+  const again = await twice('company_id', co.id); if (again) return { twice: again };
   const { id, no } = await save({ company_id: co.id, chosen_by: 'office', status: 'assigning', day_pref: dayPref, price_estimate: svc ? roundPrice(marketMid(svc)) : null });
   if (no) return no;
   redirect(`/orders/${id}?sent=1`);
 }
 
-const nice = (m: string, company = false) => (company && m.includes('blocked: not available') ? 'This company does not take requests from you right now.' : null) ?? blockedSay(m) ?? (m.includes('bookings_no_double') || m.includes('bookings_no_overlap') || m.includes('time was just taken') ? 'That time was just taken. Please pick another.'
+/** The database's words for a time somebody has already. */
+const TAKEN = /bookings_no_double|bookings_no_overlap|time was just taken/;
+const nice = (m: string, company = false) => (company && m.includes('blocked: not available') ? 'This company does not take requests from you right now.' : null) ?? blockedSay(m) ?? (TAKEN.test(m) ? 'That time was just taken. Please pick another.'
   : m.includes('pick a time in the future') ? 'That time is too soon or has passed. Please pick another time.'
   : m.includes('pick a time from the calendar') ? 'Please pick one of the times shown in the calendar.'
   : m.includes('own booking') ? 'You cannot book yourself or your own company.'

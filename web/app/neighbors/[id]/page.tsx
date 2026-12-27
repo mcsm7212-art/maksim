@@ -17,7 +17,7 @@ import { tradeLabel, TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { callName } from '@/lib/display-name';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
-import { askOne, myNeighborhood, recsOn } from '@/lib/neighbors';
+import { askOne, myNeighborhood, neighborsNear, recsOn } from '@/lib/neighbors';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { nameForms, nameInText, shownName } from '@/lib/shown-name';
 import { knownPros } from '@/lib/social';
@@ -79,11 +79,11 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
               </div>}
             </div>
           </article>))}
-        {!list.length && <div className="card empty">{k.mine && !k.found && hood.on && hood.city === k.city ? <>{tr('No answers yet. Your neighbors hear about new questions once a day.')} <Link href="/questions?ask=1">{tr('Ask in Questions')}</Link></> : <>{tr('Nobody has named a pro yet.')} {may && <a href="#say">{tr('Recommend a pro')}</a>}</>}</div>}
+        {!list.length && <div className="card empty">{k.mine && !k.found && hood.on && hood.city === k.city ? <>{tr(await neighborsNear() ? 'No answers yet. Your neighbors hear about new questions once a day.' : 'No answers yet. Nobody else is among your neighbors here yet: the question waits for the first of them.')} <Link href="/questions?ask=1">{tr('Ask in Questions')}</Link></> : <>{tr('Nobody has named a pro yet.')} {may && <a href="#say">{tr('Recommend a pro')}</a>}</>}</div>}
       </div>
 
       {may && left > 0 && <div id="say" style={{ marginTop: 18 }}>
-        <ActionForm action={recommendTo} className="card formcard" okText>
+        <ActionForm action={recommendTo} draft={`named_${k.id}`} className="card formcard" okText>
           <input type="hidden" name="ask" value={k.id} />
           <PickPro mine={known.map((p) => ({ slug: p.slug, name: p.name, sub: `${tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.customTrade }))} · ${tr(p.hadJob ? 'worked for you' : 'in My pros')}` }))} trades={Object.fromEntries(TRADE_KEYS.map((t) => [t, tr(TRADES[t].name)]))} />
           <label className="f">{tr('A few words (optional)')}<textarea className="inp eg" name="note" maxLength={300} placeholder={tr('e.g. “Replaced our water heater last spring. Came on time, fair price.”')} /></label>

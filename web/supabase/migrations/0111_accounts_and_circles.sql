@@ -263,23 +263,33 @@ $$;
 revoke all on function public.post_comment_notify() from public, anon, authenticated;
 
 -- Two alerts of one person that fit the same new pro are one piece of news.
+-- And a checked pro who adds a town is news for those who wait for one there: the bell rang only at the approval, so "tell me when a pro shows up in
+-- Fremont" stayed silent for good when a pro of San Jose began to work there. Only the towns they did not come to until now, and each person
+-- once about each pro. (A company rings nothing itself: in the search it stands through its checked technicians, and they ring.)
 -- (last text: 0103)
 create or replace function public.pro_verified_notify() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare was boolean := tg_op = 'UPDATE' and coalesce(old.status = 'verified', false);
 begin
-  if new.status = 'verified' and not coalesce(new.is_demo, false) and (tg_op = 'INSERT' or old.status is distinct from 'verified') then
-    perform public.notify(w.user_id, format('New verified pro on NovaFides: %s.', new.display_name), '/pro/' || new.slug)
-    from (select distinct s.user_id from public.saved_searches s
+  if new.status <> 'verified' or coalesce(new.is_demo, false) then return new; end if;
+  if was and (new.area, new.base_lat, new.base_lng, new.service_radius_mi, new.service_polygon) is not distinct from (old.area, old.base_lat, old.base_lng, old.service_radius_mi, old.service_polygon) then return new; end if;
+  perform public.notify(w.user_id, case when was then format('A verified pro now works in %s: %s.', w.city, new.display_name) else format('New verified pro on NovaFides: %s.', new.display_name) end, '/pro/' || new.slug)
+    from (select s.user_id, min(btrim(s.city)) as city from public.saved_searches s
            where (s.trade is null or s.trade = new.trade)
-             and (s.city is null or public.pro_comes_to(new, s.city))
+             and case when was then btrim(coalesce(s.city, '')) <> '' and public.pro_comes_to(new, s.city) and not public.pro_comes_to(old, s.city)
+                      else s.city is null or public.pro_comes_to(new, s.city) end
              and s.user_id <> new.id
              -- a page that was stopped and opened again is not new for those who were told once
-             and not exists (select 1 from public.notifications n where n.user_id = s.user_id and n.link = '/pro/' || new.slug and n.body like 'New verified pro on NovaFides: %')) w;
-  end if;
+             and not exists (select 1 from public.notifications n where n.user_id = s.user_id and n.link = '/pro/' || new.slug
+                               and (n.body like 'New verified pro on NovaFides: %' or n.body like 'A verified pro now works in %'))
+           group by s.user_id) w;
   return new;
 end;
 $$;
 revoke all on function public.pro_verified_notify() from public, anon, authenticated;
+drop trigger if exists pros_verified_notify on public.pros;
+create trigger pros_verified_notify after insert or update of status, area, base_lat, base_lng, service_radius_mi, service_polygon on public.pros
+  for each row execute function public.pro_verified_notify();
 
 -- A note that counts ("3 new comments") keeps its row and grows: a page marks it only when nothing was added since the page read it.
 -- `counts`: the numbers (notifications.times) as they were read, in the order of `ids`.
@@ -312,7 +322,9 @@ begin
     perform public.notify(v.from_id, public.public_name(v.to_id) || ' cannot come to the job on ' || public.pacific_stamp(v.starts_at)
       || case when v.status = 'yes' then ' after all.' else '.' end, '/friends/job/' || v.id);
   elsif v.status = 'yes' or v.was_yes then -- a promised job is always told about, also when it was moved since
-    perform public.notify(v.to_id, public.public_name(v.from_id) || ' called off the job on ' || public.pacific_stamp(v.starts_at) || '.', '/friends/job/' || v.id);
+    -- (nobody of the two closed it: the client cancelled the visit, say. The colleague who invited did not call anything off.)
+    perform public.notify(v.to_id, case when who is null then format('You do not need to come to the job with %s on %s: the visit was cancelled or changed.', public.public_name(v.from_id), public.pacific_stamp(v.starts_at))
+      else public.public_name(v.from_id) || ' called off the job on ' || public.pacific_stamp(v.starts_at) || '.' end, '/friends/job/' || v.id);
   end if;
   -- the client of a visit was told that a second person comes: now they hear that this one does not
   if (v.status = 'yes' or v.was_yes) and v.booking_id is not null and public.is_verified_pro(v.from_id) then
@@ -324,6 +336,89 @@ begin
 end;
 $$;
 revoke all on function public.close_invite(public.job_invites, uuid, text) from public, anon, authenticated;
+
+-- Since when an invite waits for its answer: a visit that moved asks anew, and "waiting 2 days" stood beside a question of a minute ago (null: since it
+-- was sent). And the word "has not answered yet" to the one who invited leaves the colleague half an hour from that moment.
+alter table public.job_invites add column if not exists asked_at timestamptz;
+-- (last text: 0103)
+create or replace function public.invites_follow_visit() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v public.job_invites; t timestamptz;
+begin
+  for v in select * from public.job_invites where booking_id = new.id and status in ('asked', 'yes')
+             and (starts_at + make_interval(hours => hours) > now() or new.starts_at is distinct from old.starts_at) order by id for update loop
+    if new.status = 'cancelled' or new.pro_id is distinct from v.from_id or new.starts_at is null then
+      perform public.close_invite(v, null, '');
+    elsif new.status = 'done' then
+      if v.status = 'asked' then perform public.close_invite(v, null, ''); else delete from public.pro_busy where invite_id = v.id; end if;
+    elsif new.starts_at is distinct from old.starts_at and old.starts_at is not null then
+      t := v.starts_at + (new.starts_at - old.starts_at);
+      update public.job_invites set starts_at = t, status = 'asked', moved = true, was_yes = v.was_yes or v.status = 'yes', silent_told = null, answered_at = null, answer_note = '', asked_at = now() where id = v.id;
+      perform public.notify(v.to_id, public.public_name(v.from_id) || ' moved the job to ' || public.pacific_stamp(t) || '. Can you still come?', '/friends/job/' || v.id);
+    end if;
+  end loop;
+  return null;
+end;
+$$;
+revoke all on function public.invites_follow_visit() from public, anon, authenticated;
+-- (last text: 0103)
+create or replace function public.invites_silent() returns int
+language plpgsql security definer set search_path = public as $$
+declare v public.job_invites; n int := 0;
+begin
+  for v in select * from public.job_invites where status = 'asked' and silent_told is null and starts_at > now() and starts_at <= now() + interval '2 hours'
+             and coalesce(asked_at, created_at) < now() - interval '30 minutes' order by id for update skip locked loop
+    update public.job_invites set silent_told = now() where id = v.id;
+    perform public.notify(v.from_id, format('%s has not answered about the job on %s yet. Call them or invite somebody else.', public.public_name(v.to_id), public.pacific_stamp(v.starts_at)), '/friends/job/' || v.id);
+    n := n + 1;
+  end loop;
+  return n;
+end;
+$$;
+revoke all on function public.invites_silent() from public, anon, authenticated;
+
+-- "I can't come after all" and "Call off the job" are about the time that stood on the page (`seen`). The visit moved meanwhile: the site said that the
+-- invite was closed already, while it waited for a new answer, and the colleague heard nothing. (last text: 0097)
+drop function if exists public.close_job_invite(uuid, text);
+create or replace function public.close_job_invite(i uuid, words text default '', seen timestamptz default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare v public.job_invites; me uuid := auth.uid();
+begin
+  select * into v from public.job_invites where id = i and me in (from_id, to_id) for update;
+  if v.id is null then raise exception 'invite: not found'; end if;
+  if v.status not in ('asked', 'yes') then raise exception 'invite: already closed'; end if;
+  if (v.status = 'asked' and v.to_id = me and v.moved) or (seen is not null and seen <> v.starts_at) then raise exception 'invite: changed'; end if;
+  if v.status = 'asked' and v.to_id = me then raise exception 'invite: not found'; end if; -- (never answered: a "no" is the answer)
+  if v.starts_at + make_interval(hours => v.hours) <= now() then raise exception 'invite: too late'; end if;
+  perform public.close_invite(v, me, words);
+end;
+$$;
+revoke all on function public.close_job_invite(uuid, text, timestamptz) from public, anon;
+grant execute on function public.close_job_invite(uuid, text, timestamptz) to authenticated;
+
+-- "Take back" is about a request. Accepted meanwhile, the same press ended a friendship nobody wanted to end, and the other one heard nothing of it.
+-- `asked`: the button spoke of a request. (last text: 0093)
+drop function if exists public.remove_friend(uuid);
+create or replace function public.remove_friend(other uuid, asked boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare friends boolean := exists (select 1 from public.pro_contacts where pro_id = other and colleague_id = auth.uid());
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  if not exists (select 1 from public.pro_contacts where pro_id = auth.uid() and colleague_id = other) then return; end if;
+  if asked and friends then raise exception 'friends: accepted meanwhile'; end if;
+  delete from public.pro_contacts where (pro_id = auth.uid() and colleague_id = other) or (pro_id = other and colleague_id = auth.uid());
+  -- a request taken back leaves no note behind that opens an empty list (and a new one is told about again)
+  delete from public.notifications where user_id = other and read_at is null and link = '/friends?tab=friends#r-' || auth.uid();
+  if found then update public.friend_asks set told_at = null where from_id = auth.uid() and to_id = other; end if;
+  -- I ended a friendship: my personal link, if they still have it, does not bring it back by itself (0098)
+  if friends then
+    insert into public.friend_asks (from_id, to_id, asked_at, ended_at) values (other, auth.uid(), now() - interval '1 day', now())
+      on conflict (from_id, to_id) do update set ended_at = now();
+  end if;
+end;
+$$;
+revoke all on function public.remove_friend(uuid, boolean) from public, anon;
+grant execute on function public.remove_friend(uuid, boolean) to authenticated;
 
 -- 7. Example profiles are nobody's colleagues -------------------------------------------------------------------------------------------------
 -- "Pros I need" took an example profile, showed it there without its mark and offered to invite it to a job.

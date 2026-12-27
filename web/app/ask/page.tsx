@@ -118,7 +118,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
             {!watching && <span className="mu xs">{alertFor}</span>}
           </Press>
         </div>}
-        <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: local pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(aim ? { trade: aim } : {}), ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>
+        <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: it is public and free, and pros answer when they see it.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(aim ? { trade: aim } : {}), ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>
       </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} danger={danger} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
         cities={[...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)]} city={loc.city ?? ''} zip={loc.zip ?? ''} place={await placeSay(loc.city ?? '', loc.zip ?? '')} lines={lines}
         why={[unsure && tr(anyone ? 'All pros here: any of them can tell you what it is and who can do it.' : 'Handymen and pros who come to look first: they can tell you what it is and who can do it.'), job && tr('In California “{job}” needs a contractor license: only pros who may take it are listed.', { job: svcName(job, lang) }),

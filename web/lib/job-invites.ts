@@ -15,14 +15,14 @@ import { blockedSay } from './things';
  *  so many hours and a pay in their own words; the colleague answers "Yes" or "Can't make it". */
 export type InviteStatus = 'asked' | 'yes' | 'no' | 'withdrawn' | 'cancelled';
 export type JobInvite = { id: string; fromId: string; toId: string; startsAt: string; hours: number; city: string; task: string; pay: string; bookingId: string | null;
-  status: InviteStatus; moved: boolean; /** they had said yes, and the visit moved since: a promised job is always told about (0103) */ wasYes: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; closedBy: string | null; closeNote: string; createdAt: string };
+  status: InviteStatus; moved: boolean; /** they had said yes, and the visit moved since: a promised job is always told about (0103) */ wasYes: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; /** null: nobody of the two (the visit was cancelled, moved to another pro or is over) */ closedBy: string | null; closeNote: string; createdAt: string; /** when the colleague was last asked: with the invite, or when the visit moved (0111) */ askedAt: string };
 /** The other one of the two, as a list line shows them. */
 export type InviteWith = JobInvite & { mine: boolean; name: string; slug: string | null };
 
-const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, was_yes, answer_note, answered_at, closed_at, closed_by, close_note, created_at';
+const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, was_yes, answer_note, answered_at, closed_at, closed_by, close_note, created_at, asked_at';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const map = (r: any): JobInvite => ({ id: r.id, fromId: r.from_id, toId: r.to_id, startsAt: r.starts_at, hours: Number(r.hours), city: r.city, task: r.task, pay: r.pay, bookingId: r.booking_id ?? null,
-  status: r.status, moved: Boolean(r.moved), wasYes: Boolean(r.was_yes), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at });
+  status: r.status, moved: Boolean(r.moved), wasYes: Boolean(r.was_yes), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at, askedAt: r.asked_at ?? r.created_at });
 const WITH = `${COLS}, from:pros!job_invites_from_id_fkey(display_name, slug), to:pros!job_invites_to_id_fkey(display_name, slug)`;
 const withName = (me: string) => (r: any): InviteWith => { const mine = r.from_id === me; const p = mine ? r.to : r.from; return { ...map(r), mine, name: p?.display_name ?? '', slug: p?.slug ?? null }; };
 
@@ -86,11 +86,11 @@ export function inviteState(v: JobInvite, mine: boolean, name: string, tr: T, no
   if (v.status === 'asked') return past ? { text: tr(mine ? 'No answer in time' : 'You did not answer in time'), tone: 'n' } : mine ? { text: tr('No answer yet'), tone: 'p' } : { text: tr('Needs your answer'), tone: 'p' };
   if (v.status === 'yes') return past ? { text: tr('The day has passed'), tone: 'n' } : { text: mine ? tr('{name} is coming', { name: first }) : tr('You said yes'), tone: 'ok' };
   if (v.status === 'no') return { text: mine ? tr('{name} can’t make it', { name: first }) : tr('You said you can’t make it'), tone: mine ? 'e' : 'n' };
-  // closed by nobody of the two: the visit was cancelled, moved to another pro or is over
-  if (v.status === 'withdrawn' && v.wasYes && !mine) return { text: tr('Called off'), tone: 'e' };
-  if (v.status === 'withdrawn') return { text: tr(v.closedBy ? 'Taken back' : 'Closed: nobody needs to come'), tone: 'n' };
+  const promised = v.wasYes || v.status === 'cancelled'; // they had said yes: whoever was to come reads it in red
+  if (!v.closedBy) return { text: tr('Closed: nobody needs to come'), tone: !mine && promised ? 'e' : 'n' };
   if (v.closedBy === v.toId) return { text: mine ? tr('{name} can’t come after all', { name: first }) : tr('You said you can’t come after all'), tone: mine ? 'e' : 'n' };
-  return { text: tr(mine && v.closedBy ? 'You called it off' : 'Called off'), tone: mine && v.closedBy ? 'n' : 'e' };
+  if (v.status === 'withdrawn' && (mine || !promised)) return { text: tr('Taken back'), tone: 'n' };
+  return { text: tr(mine ? 'You called it off' : 'Called off'), tone: mine ? 'n' : 'e' };
 }
 /** "Tue 12/30 · 8:00 AM–12:00 PM" */
 export function inviteWhen(v: Pick<JobInvite, 'startsAt' | 'hours'>, tr: T): string {
@@ -112,11 +112,11 @@ const SAY: [RegExp, string][] = [
   [/invite: the day of the visit/, 'Help for a visit is for the day of that visit. For another day press “It is another job”.'],
   [/invite: no longer open/, 'This job is no longer open. Write to the colleague who invited you.'],
   [/invite: not for this visit/, 'This colleague cannot be invited to this visit. Pick somebody else.'],
-  [/invite: pick a confirmed visit/, 'You can invite a colleague to your own visit once it is confirmed.'],
+  [/invite: pick a confirmed visit/, 'You can invite a colleague only to a visit of yours that is confirmed and still open.'],
   [/invite: address/, 'Write the address with the city, e.g. 12 Oak St, San Mateo.'],
-  [/invite: already asked/, 'You already invited this pro for these hours. The invite is on your Friends page.'],
-  [/invite limit: 5 per pro/, 'That is 5 invites to this pro today, the most for one day.'],
-  [/invite limit/, 'That is 15 invites today, the most for one day. You can go on tomorrow.'],
+  [/invite: already asked/, 'You already invited this pro for these hours. The invite is in “My pro friends”.'],
+  [/invite limit: 5 per pro/, 'That is 5 invites to this pro in 24 hours, the most there can be.'],
+  [/invite limit/, 'That is 15 invites in 24 hours, the most there can be. You can go on later.'],
   [/invite: already answered/, 'You already answered this invite.'],
   [/invite: already closed/, 'This invite is closed already.'],
   [/invite: changed/, 'The time of this job changed a moment ago. Look at the new time and answer again.'],

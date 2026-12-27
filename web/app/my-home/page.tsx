@@ -77,7 +77,7 @@ export default async function MyHome() {
             </div>);
         })}
         {full ? <p className="note sm noprint">{tr('You have {n} open reminders, the most there can be. Mark one done or remove one to add another.', { n: REM_MAX })}</p>
-          : <ActionForm action={addReminder} className="card formcard noprint" okText>
+          : <ActionForm action={addReminder} draft="reminder" className="card formcard noprint" okText>
               <span className="mu sm">{tr('Things a home needs once in a while: flush the water heater, change a filter, check the roof before the rain. You get a notification on the day.')}</span>
               <div className="chips">
                 <input className="inp" name="title" required minLength={2} maxLength={160} aria-label={tr('What to remind you about')} placeholder={tr('e.g. Flush the water heater')} style={{ flex: '1 1 240px' }} />
@@ -97,6 +97,7 @@ export default async function MyHome() {
           // a reminder a month before the warranty ends (when that day is still ahead and no reminder of this job is set for it)
           const warRemDay = until ? addMonths(until, -1) : null;
           // the job's other reminders (the warranty one, on its own day, does not count)
+          const mine = (rems ?? []).filter((r: any) => r.booking_id === j.id);
           const remFor = (rems ?? []).some((r: any) => r.booking_id === j.id && r.due !== warRemDay);
           const warRemOn = Boolean(warOn && warRemDay && warRemDay > today && !(rems ?? []).some((r: any) => r.booking_id === j.id && r.due === warRemDay));
           const who = p?.display_name ?? j.company?.name ?? '';
@@ -119,7 +120,7 @@ export default async function MyHome() {
                   : again && <Link className="btn sm" href={again}>{tr('Book again')}</Link>}
                 <Link className="btn ghost sm" href={`/orders/${j.id}`}>{tr('Order details')}</Link>
                 {/* two buttons on the card; the rest (sharing, reminders) is one tap away under More */}
-                {(p || (!remFor && !full) || (warRemOn && !full) || (!j.client_confirmed_at && again)) && <details className="more-acts"><summary className="btn ghost sm">{tr('More')}</summary>
+                {(p || mine.length > 0 || (!remFor && !full) || (warRemOn && !full) || (!j.client_confirmed_at && again)) && <details className="more-acts"><summary className="btn ghost sm">{tr('More')}</summary>
                   <div className="chips">
                     {!j.client_confirmed_at && again && <Link className="btn ghost sm" href={again}>{tr('Book again')}</Link>}
                     {/* (projects are for clients: a pro shows work in posts) */}
@@ -134,6 +135,7 @@ export default async function MyHome() {
                     <input type="hidden" name="booking" value={j.id} /><input type="hidden" name="title" value={`${tr('Check')}: ${title}`.slice(0, 160)} />
                     <span className="mu xs">⏰ {tr('Remind me to check this')}:</span>
                     <button className="btn ghost sm" name="months" value="6">{tr('In 6 months')}</button><button className="btn ghost sm" name="months" value="12">{tr('In 1 year')}</button></ActionForm>}
+                  {mine.length > 0 && <p className="okmsg xs" role="status" style={{ margin: 0 }}><a href="#reminders">⏰ {tr('Reminders')}: {mine.map((r: any) => dayWords(r.due, lang)).join(' · ')} ↑</a></p>}
                 </details>}
               </div>
             </article>);

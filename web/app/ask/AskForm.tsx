@@ -187,7 +187,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', chose
       {none && !picked.length && <div className="err" role="alert">{t('Choose 1 to 3 pros.')}</div>}
       {!fold && picked.length >= 3 && people.length > 3 && <span className="mu sm" role="status">{t('Three are chosen. To choose another one, untick one of them.')}</span>}
       {!fold && why?.map((x) => <span key={x} className="mu sm">{x}</span>)}
-      {!fold && unsure && <span className="mu sm">{t('You can also ask in Questions: local pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(words.trim() ? { q: words.trim().slice(0, 140) } : {}) })}`}>{t('Ask in Questions')} →</Link></span>}
+      {!fold && unsure && <span className="mu sm">{t('You can also ask in Questions: it is public and free, and pros answer when they see it.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(words.trim() ? { q: words.trim().slice(0, 140) } : {}) })}`}>{t('Ask in Questions')} →</Link></span>}
       <div className="list">
         {lines.map((l, i) => !drawn(l, i) ? null : !l.co ? person(l.team[0], false) : <div key={l.key} className="card" role="group" aria-label={l.co.name} style={{ padding: '16px 16px 8px' }}>
           <b>{l.co.name}</b> <span className="badge co">{t('Company')}</span><br /><span className="mu sm">{l.co.sub}</span>

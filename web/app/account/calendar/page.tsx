@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import ConfirmButton from '@/components/ConfirmButton';
+import { StaysOpen } from '@/components/Fold';
 import { getMe } from '@/lib/auth';
 import { busyIsOld, syncBusy } from '@/lib/calendar-sync';
 import { getLang, getT, titled } from '@/lib/i18n';
@@ -21,6 +22,9 @@ import { waitFor } from '@/lib/wait';
 import { makeFeedLink, saveBusyLink, syncNow } from './actions';
 
 export const generateMetadata = titled('Calendar');
+
+/** How many jobs after the seven days are named. */
+const LATER = 5;
 
 export default async function CalendarPage() {
   const tr = await getT(); const lang = await getLang();
@@ -43,15 +47,17 @@ export default async function CalendarPage() {
   const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const until = atPacific(n.y, n.m, n.d + 7, 0).toISOString();
   // (a job agreed with a colleague takes its hours too, 0097; it has its own row below, so it is not "busy in your calendar")
   const JOB = 'id, status, starts_at, hours, address, client_name, ' + JOB_NAME_COLS;
-  const [jobs, past, busy, { count }, invites] = await Promise.all([
+  const [jobs, past, busy, { count }, open, ahead] = await Promise.all([
     sb.from('bookings').select(JOB)
       .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('last_day', from).lt('starts_at', until).order('starts_at').limit(100).then(read),
     // visits of past days nobody closed (a longer job: its last day is over, 0109): they stay here until the pro says how each one went (0102)
     sb.from('bookings').select(JOB).eq('pro_id', me.id).in('status', ['confirmed', 'on_the_way']).lt('last_day', from).order('starts_at').limit(50).then(read),
     sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).eq('from_invite', false).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000).then(read),
     sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('from_invite', false).gt('ends_at', new Date().toISOString()),
-    myInvites().then((x) => x.open.filter((v) => new Date(v.startsAt) < new Date(until))),
+    myInvites().then((x) => x.open),
+    sb.from('bookings').select(JOB).eq('pro_id', me.id).in('status', ['requested', 'confirmed']).gte('starts_at', until).order('starts_at').limit(LATER + 1).then(read),
   ]);
+  const invites = open.filter((v) => new Date(v.startsAt) < new Date(until));
   type Item = { key: string; at: string; node: React.ReactNode };
   const dayOf = (iso: string) => { const p = pacificParts(new Date(iso)); return Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5); };
   const clock = (iso: string) => slotLabel(iso, tr)[1];
@@ -93,6 +99,13 @@ export default async function CalendarPage() {
         <span className="cal-t num">{all ? tr('All day') : on ? '…' : clock(at)}</span>
         <span className="cal-w mu">{tr('Busy in your own calendar')}{on && ` ${tr('(continued)')}`}{!long && !(all && e === midnight(d + 1)) && ` · ${ends(e, d)}`}</span></div> }); }
   }
+  // What is planned after these seven days, the soonest first: a job promised for the week after next stood nowhere on this page.
+  type After = { key: string; at: string; href: string; name: string; who: string; state: string; tone: string };
+  const after: After[] = [
+    ...((ahead ?? []) as any[]).map((j): After => ({ key: j.id, at: j.starts_at, href: `/orders/${j.id}`, name: nameOf(j), who: firstOf(j), state: STATE[j.status]?.[0] ?? '', tone: STATE[j.status]?.[1] ?? 'n' })),
+    ...open.filter((v) => !invites.includes(v)).map((v): After => ({ key: `i${v.id}`, at: v.startsAt, href: `/friends/job/${v.id}`, name: `🤝 ${tr(v.mine ? 'Job with {name}' : 'Helping {name}', { name: callName(v.name) })}`, who: '',
+      state: v.status === 'yes' ? 'Agreed' : v.mine ? 'No answer yet' : 'Needs your answer', tone: v.status === 'yes' ? 'ok' : 'p' })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const agreed = invites.filter((v) => v.status === 'yes' && !(v.mine && v.bookingId)).length;
   const visits = (jobs ?? []).length; const waiting = (jobs ?? []).filter((j: any) => j.status === 'requested' && !requestClosing(j)).length;
   const dayName = (d: number) => d === 0 ? tr('Today') : d === 1 ? tr('Tomorrow') : slotLabel(atPacific(n.y, n.m, n.d + d, 12).toISOString(), tr)[0];
@@ -122,6 +135,14 @@ export default async function CalendarPage() {
             <h2 id={`cal-d${d}`} className="cal-dh">{dayName(d)}</h2>
             {items.length ? items.map((it) => <div key={it.key}>{it.node}</div>) : <p className="mu sm" style={{ margin: 0 }}>{tr('Nothing booked')}</p>}
           </section>); })}
+        {after.length > 0 && <section className="card cal-day" aria-labelledby="cal-after">
+          <h2 id="cal-after" className="cal-dh">{tr('After these 7 days')}</h2>
+          {after.slice(0, LATER).map((x) => <Link key={x.key} className={`cal-row ${x.tone === 'ok' ? 's-confirmed' : 's-requested'}`} href={x.href}>
+            <span className="cal-t num">{slotLabel(x.at, tr)[0]}</span>
+            <span className="cal-w"><b>{x.name}</b>{x.who && ` · ${x.who}`}<span className="mu xs"> · {clock(x.at)}</span></span>
+            <span className={`badge ${x.tone}`}>{tr(x.state)}</span></Link>)}
+          {after.length > LATER && <Link className="sm" href="/orders">{tr('All requests')} →</Link>}
+        </section>}
       </div>
 
       <h2 id="sync" className="cal-sync-h">{tr('Calendar sync')}</h2>
@@ -147,7 +168,7 @@ export default async function CalendarPage() {
         </> : <ActionForm action={makeFeedLink}><button className="btn wrapbtn">{tr('Create my calendar link')}</button></ActionForm>}
       </div>
 
-      <details className="card formcard cal-import" open={!priv?.busy_ics_url}>
+      <StaysOpen className="card formcard cal-import" open={!priv?.busy_ics_url || Boolean(priv?.busy_sync_error)}>
         <summary><h3 style={{ margin: 0, display: 'inline' }}>2. {tr('Block busy time from your own calendar')}</h3></summary>
         <p className="mu sm" style={{ margin: 0 }}>{tr('Paste the secret iCal address of your calendar. Times when you are busy there disappear from your free slots on NovaFides. We store only the times, not the titles.')}</p>
         <details className="grp"><summary>{tr('Where to find the secret address')}</summary>
@@ -160,7 +181,7 @@ export default async function CalendarPage() {
           <div className="chips"><button className="btn sm">{tr('Save and sync')}</button></div>
         </ActionForm>
         {good && <span className="mu xs">{tr('Last good read')}: {dateLabel(good, lang)} {slotLabel(good, tr)[1]}</span>}
-      </details>
+      </StaysOpen>
     </div></section>
   );
 }

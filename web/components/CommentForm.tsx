@@ -18,7 +18,7 @@ export default function CommentForm({ post, path, guest }: { post: string; path:
   }, [key, guest]);
   const keep = (v: string) => { try { if (v) keepInTab(key, v); else sessionStorage.removeItem(key); } catch { /* storage off */ } };
   return (
-    <ActionForm action={addComment} className="cmt-form">
+    <ActionForm action={addComment} draft={guest ? undefined : `say_${post}`} className="cmt-form">
       <input type="hidden" name="post" value={post} /><input type="hidden" name="path" value={path} />{guest && <input type="hidden" name="guest" value="1" />}
       <input ref={line} className="inp" name="body" maxLength={500} placeholder={t('Your comment…')} aria-label={t('Write a comment…')} required data-again="comment" onChange={guest ? (e) => keep(e.target.value) : undefined} />
       <button className="btn ghost sm">{t('Send')}</button><OpenText quiet />

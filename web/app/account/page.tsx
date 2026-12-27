@@ -54,18 +54,19 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     sb.from('bookings').select(`id, status, starts_at, pro_id, company_id, swap_proposed_pro, proposed:pros!bookings_swap_proposed_pro_fkey(${PRO_FIELDS}), company:companies(slug, name)`).eq('client_id', me.id).not('swap_proposed_pro', 'is', null).not('status', 'in', '(done,cancelled,on_the_way,in_progress)').order('created_at', { ascending: false }).limit(10).then(read),
     // The pro's jobs are on Today (now), in Requests (all) and on each job's page: here only how many, for a new pro's start.
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).not('status', 'in', '(cancelled,done)').then(counted) : 0,
-    me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('status', 'done').then(counted) : 0,
+    // (the number clients read: the finished jobs of a company one has left are closed, 0109, and count all the same)
+    me.pro ? sb.rpc('pro_done_jobs', { p: me.id }).then((r) => Number(read(r) ?? 0)) : 0,
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).then(counted),
     me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, min_job, company:companies(license_no, status), id_verified, id_checked_at, id_changed_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle().then(read) as Promise<any> : null as any,
     // the pro's rating as clients see it (weighted overall stars of published reviews)
     me.pro ? sb.from('pro_stats').select('rating, reviews, counted').eq('pro_id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
   ]);
   // Busy times from the pro's own calendar are read again behind this page (every 30 minutes at most).
-  if (me.pro) await syncBusyLater(me.id);
+  const calendar = me.pro ? await syncBusyLater(me.id) : null;
   // A pro with no jobs yet sees the first steps right under Today, instead of empty lists.
   const newPro = Boolean(me.pro) && !openCount && !doneCount;
   // Photos: my portfolio (if pro); a client's job photos are on each order's page.
-  const [portfolio, { data: olderRows }, act, toPay, taken] = await Promise.all([
+  const [portfolio, { data: olderRows }, act, toPay, taken, asked] = await Promise.all([
     me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id, created_at').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }).then(read) : [] as any[],
     // my photos saved before the small and screen-size copies existed (not the ones a client agreed to: their yes is for this very file, 0109)
     me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).eq('agreed', false).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
@@ -74,6 +75,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null).gt('total', 0).then(counted), // a bill of $0 asks for nothing
     // posts, comments… of mine that the owner of the site removed (the reason and a second look: /account/removed)
     sb.from('removed_things').select('id', { count: 'exact', head: true }).eq('author_id', me.id).then(counted),
+    sb.from('questions').select('id', { count: 'exact', head: true }).eq('user_id', me.id).then(counted), // my questions to the pros
   ]);
   // the exact number of unread notifications (the box shows the newest 8; all of them are on /account/notifications)
   const unread = (await unreadCounts(me.id)).any;
@@ -143,6 +145,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <HubLink href="/my-home" icon="🏠" title={tr('My home')} note={tr('Finished jobs, parts and warranties')} />
         <HubLink href="/my-pros" icon="♥" title={tr('My pros')} note={tr('Saved pros, Book again')} />
         <HubLink href="/messages" icon="💬" title={tr('Messages')} note={tr('Chats and quotes')} />
+        {(asked ?? 0) > 0 && <HubLink href="/questions?show=mine" icon="❓" title={tr('My questions')} note={tr('What you asked, with the answers')} />}
       </nav>
       {clientJobs === 0 && asClient && <StartHere tr={tr} what="Your orders, bills and finished jobs will appear here. Start by finding a pro for your job." />}
     </>);
@@ -169,7 +172,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
 
       {me.pro && <>
         <DeskTop row={proRow} tr={tr} lang={lang} rep={{ rating: repRow?.rating != null ? Number(repRow.rating) : null, reviews: Number(repRow?.reviews ?? 0), counted: repRow?.counted != null ? Number(repRow.counted) : undefined, reply: proRow?.response_minutes ?? null }} />
-        <ProToday team={teamOf} uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} />
+        <ProToday team={teamOf} uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} calendar={calendar} />
         {/* a new pro: the first steps right under Today; later they sit lower (each card shows only while it is needed) */}
         {newPro && <div id="first-steps"><ProChecks team={teamOf?.name} row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} /></div>}
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} after={<>

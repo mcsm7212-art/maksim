@@ -55,6 +55,11 @@ eq(amPm('from 6:54 PM to 7 PMs'), 'from 6:54\u00a0PM to 7 PMs', 'only a clock');
 const es = tFrom({ 'at {t}': 'a las {t}', 'At {t}': 'Las {t}: llega', 'from {a} to {b}': 'de las {a} a las {b}' }, 'es');
 eq(es('at {t}', { t: '1:00\u00a0PM' }), 'a la 1:00\u00a0PM', 'one'); eq(es('at {t}', { t: '11:00\u00a0AM' }), 'a las 11:00\u00a0AM', 'eleven');
 eq(es('At {t}', { t: '1:30\u00a0PM' }), 'La 1:30\u00a0PM: llega', 'one, first word'); eq(es('from {a} to {b}', { a: '11:00\u00a0AM', b: '1:00\u00a0PM' }), 'de las 11:00\u00a0AM a la 1:00\u00a0PM', 'from eleven to one');
+// A day after such a time has its own word; a time without an article (a list, a stamp) stays as it is.
+for (const [day, want] of [['hoy', 'de hoy'], ['mañana', 'de mañana'], ['lun 28/12', 'del lun 28/12'], ['sáb 2/1', 'del sáb 2/1'], ['mié 30/12', 'del mié 30/12']] as const) {
+  eq(es('at {t}', { t: `5:00\u00a0PM ${day}` }), `a las 5:00\u00a0PM ${want}`, day); eq(es('at {t}', { t: `1:00\u00a0PM ${day}` }), `a la 1:00\u00a0PM ${want}`, `one o'clock, ${day}`);
+}
+eq(es('visit {t}', { t: '5:00\u00a0PM hoy' }), 'visit 5:00\u00a0PM hoy', 'no article, no word');
 
 console.log(bad ? `${bad} failed` : 'all right');
 process.exit(bad ? 1 : 0);

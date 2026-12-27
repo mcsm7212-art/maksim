@@ -6,9 +6,9 @@ import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
-import { invoiceWords, madeOf, quoteLines, type InvLine } from '@/lib/invoices';
+import { invoiceWords, madeOf, mayBill, quoteLines, type InvLine } from '@/lib/invoices';
 import { usd } from '@/lib/money';
-import { proPrice, wholePrice } from '@/lib/order-price';
+import { ownUnit, proPrice, wholePrice } from '@/lib/order-price';
 import { found, read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -36,7 +36,8 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   const b = found(await sb.from('bookings').select('id, status, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, price_whole, price_by, trip_fee, quote_id, ref_photo_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle()) as any;
   // The bill is written by the pro on the job or the company's office. The client of the job (and anybody else who may read it)
   // goes to the order, where the bills stand.
-  if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
+  // A technician who has left the company reads the job while it goes on, and does not bill it (0109).
+  if (!mayBill(me, b)) redirect(`/orders/${b.id}`);
   const [jobInvs, acc, last] = await Promise.all([
     sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at, submit_key, rev, items, tax_rate, due_days, issued_at, client_paid_at, notes, payment_instructions').eq('booking_id', b.id).order('created_at', { ascending: false }).then(read),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
@@ -112,7 +113,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
         agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }}
-        unpriced={!b.quote_id && !acc} fee={Number(b.trip_fee) > 0} />
+        unpriced={!b.quote_id && !acc} fee={Number(b.trip_fee) > 0} unit={initial[0]?.qty === 0 ? ownUnit(b) : null} />
     </div></section>
   );
 }

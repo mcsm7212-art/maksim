@@ -78,9 +78,12 @@ export async function closeInvite(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const id = uuid(str(f, 'id')); if (!id) return { error: CLOSED };
-  const { error } = await (await supabaseServer()).rpc('close_job_invite', { i: id, words: str(f, 'words', 300) });
+  // (`seen`: the time that stood on the page, 0111)
+  const { error } = await (await supabaseServer()).rpc('close_job_invite', { i: id, words: str(f, 'words', 300), seen: str(f, 'seen', 40) || null });
   redraw(error, id);
   if (!error) return { ok: 'ok' };
+  // The visit moved since: the page is drawn again with the new time, and what was typed stands in the form below it (the same draft).
+  if (/invite: changed/.test(error.message)) return { error: 'The time of this job changed a moment ago. Look at the new time, then decide again.' };
   // the answer to the first press was lost: it is closed, by me
   const v = /already closed/.test(error.message) ? await inviteById(id).catch(() => null) : null; if (v?.closedBy === me.id) return { ok: 'ok' };
   return error.message.startsWith('invite:') ? { error: CLOSED } : why(error); // (nothing typed: components/ConfirmStep says it in its own words)

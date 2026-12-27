@@ -135,6 +135,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   };
   const kind = await navKind(me); const client = kind !== 'pro';
   const hasBills = (invs ?? []).length > 0;
+  const none = !reports.length && groups.every((g) => !g.list.length); // nothing at all, or only what was cancelled
   const homeJobs = rows.some((b) => b.client_id === me.id && b.status === 'done');
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
@@ -147,10 +148,10 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       {failed && <p className="err sm" role="alert">{tr('Some orders could not be loaded. Reload the page.')}</p>}
       {!rows.length && page > 0 && !failed && <div className="card empty">{tr('No older orders.')} <Link href="/orders">{tr('Orders')}</Link></div>}
       {/* an empty list says what comes here for this person: a client's orders, a pro's requests, a company's jobs */}
-      {!rows.length && page === 0 && !failed && (kind === 'company'
-        ? <div className="card empty">{tr('No jobs yet. A client’s request to your company comes here and to the office.')} <Link href="/business">{tr('Open the office')} →</Link></div>
-        : kind === 'pro' ? <div className="card empty">{tr('No requests yet. A client sends one from your page: you confirm the time here.')} <Link href={me.pro ? `/pro/${me.pro.slug}` : '/account'}>{tr('See your page')} →</Link></div>
-        : <StartHere tr={tr} what="Your orders will appear here: each visit with its time, price, steps and bill. Start by finding a pro for your job." />)}
+      {none && page === 0 && !failed && (kind === 'company'
+        ? <div className="card empty">{tr(rows.length ? 'No open jobs now. A client’s request to your company comes here and to the office.' : 'No jobs yet. A client’s request to your company comes here and to the office.')} <Link href="/business">{tr('Open the office')} →</Link></div>
+        : kind === 'pro' ? <div className="card empty">{tr(rows.length ? 'No open requests now. A client sends one from your page: you confirm the time here.' : 'No requests yet. A client sends one from your page: you confirm the time here.')} <Link href={me.pro ? `/pro/${me.pro.slug}` : '/account'}>{tr('See your page')} →</Link></div>
+        : <StartHere tr={tr} what={rows.length ? 'You have no open orders now. Start by finding a pro for your job.' : 'Your orders will appear here: each visit with its time, price, steps and bill. Start by finding a pro for your job.'} />)}
       {/* the other side wrote about a problem: my answer has a time (/rules), whatever became of the order */}
       {reports.length > 0 && <div id="reports" style={{ marginBottom: 20, scrollMarginTop: 80 }}>
         <h2 className="h3">{tr('Problem reports to answer')} <span className="mu sm">({reports.length})</span></h2>

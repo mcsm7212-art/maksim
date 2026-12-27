@@ -27,7 +27,7 @@ export default async function ProProjects({ searchParams }: { searchParams: Prom
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{tr('Free word of mouth')}</div><h1 className="pt">📸 {tr('Client projects')}</h1>
-      <p className="mu">{tr('Clients show finished work in their home and tag you. Confirm only jobs you really did: confirmed projects appear on your page and in the feed.')}</p>
+      <p className="mu">{tr('Clients show finished work in their home and tag you. Confirm only jobs you really did: confirmed projects appear on your page and in “Work & tips”.')}</p>
       {want === null && <p className="note sm" role="status">{tr('This project is not in your list any more: it was deleted or removed, or you said that it was not your job.')}</p>}
       <h2 className="h3">{tr('Waiting for you')} ({ids.length})</h2>
       <div className="list" id="waiting">

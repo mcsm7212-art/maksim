@@ -15,6 +15,7 @@ import { mayInvite } from '@/lib/job-invites';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { closedToMe } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
+import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday } from '@/lib/time';
 import NewPost from './NewPost';
 
@@ -31,7 +32,10 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
   const kind = Object.hasOwn(LOUNGE_KINDS, sp.kind ?? '') ? (sp.kind as Kind) : null, n = howMany(sp.n);
   if (isLive() && !me) redirect(`/login?next=${encodeURIComponent(kind ? `/lounge?kind=${kind}` : '/lounge')}`);
   const pro = me?.pro?.status === 'verified', ok = !isLive() || pro || me?.role === 'admin';
-  const [rows, may] = ok ? await Promise.all([loungeFeed(kind, me?.id, n + 1), pro ? mayInvite(me!.id) : null]) : [[], null];
+  // (`mates`: the other checked pros here; an addition, so a number that did not come says nothing)
+  const [rows, may, mates] = ok ? await Promise.all([loungeFeed(kind, me?.id, n + 1), pro ? mayInvite(me!.id) : null,
+    pro ? (await supabaseServer()).from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false).neq('id', me!.id).then((r) => r.count) : null]) : [[], null, null];
+  const alone = mates === 0;
   const { list, more } = cut(rows, n);
   const { chat: closed } = await closedToMe([...new Set(list.map((p) => p.proId))]); // who takes no messages
   const today = pacificToday();
@@ -44,7 +48,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
       {!ok && <div className="card empty">{me?.pro ? <>{tr('The Lounge opens once your profile is verified.')} <Link href="/account#first-steps">{tr('First steps')}</Link></> : <>{tr('The Lounge is for verified pros.')} <Link href="/join">{tr('Join as a pro')}</Link></>}</div>}
       {ok && <>
         {pro && <Fold label={tr('New post')} id="new" open={sp.new === '1' || (!list.length && !kind)}>
-          <NewPost topic={kind} topics={Object.fromEntries(KINDS.map((k) => [k, tr(LOUNGE_KINDS[k])]))} at={`/lounge?${kind ? `kind=${kind}&` : ''}new=1`}>
+          <NewPost topic={kind} topics={Object.fromEntries(KINDS.map((k) => [k, tr(LOUNGE_KINDS[k])]))} at={`/lounge?${kind ? `kind=${kind}&` : ''}new=1`} draft={`lounge_${kind ?? ''}`}>
             <div className="chips" role="group" aria-label={tr('What is it?')}>{KINDS.map((k, i) => (
               <label key={k} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="kind" value={k} defaultChecked={kind ? k === kind : i === 0} style={{ marginRight: 6 }} />{tr(LOUNGE_KINDS[k])}</label>))}</div>
             {/* what California law says about these two, right at the choice (shown with it: .only-help, .only-handoff) */}
@@ -60,8 +64,8 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
               <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City (optional)')}</option>
                 {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
             </div>
-            <PhotoPicker name="l_photo" prefix="lounge" max={4} label={tr('Add photos')} closed />
-            <p className="mu xs" style={{ margin: 0 }}>👁 {tr('All checked pros can read this post. Clients cannot.')}</p>
+            <PhotoPicker name="l_photo" prefix="lounge" draft={`lounge_${kind ?? ''}`} max={4} label={tr('Add photos')} closed />
+            <p className="mu xs" style={{ margin: 0 }}>👁 {tr(alone ? 'You are the only checked pro here now: those who join will read this post. Clients cannot.' : 'All checked pros can read this post. Clients cannot.')}</p>
             <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Post')}</button>
           </NewPost>
         </Fold>}
@@ -71,7 +75,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
         </nav>
         <div className="list" id="records">
           {list.map((p) => <LoungeCard key={p.id} p={p} me={me} tr={tr} lang={lang} closed={closed.has(p.proId)} />)}
-          {isLive() && !list.length && <div className="card empty">{pro ? tr('Nothing here yet. Start the conversation.') : tr('Nothing here yet. Only checked pros write here; you answer their ideas.')} {pro && kind && <Link href={`/lounge?kind=${kind}&new=1`}>{tr('New post')}</Link>}{!pro && kind && <Link href="/lounge">{tr('All')}</Link>}</div>}
+          {isLive() && !list.length && <div className="card empty">{pro ? tr(alone ? 'Nothing here yet: you are the first checked pro here. What you write waits for those who join.' : 'Nothing here yet. Start the conversation.') : tr('Nothing here yet. Only checked pros write here; you answer their ideas.')} {pro && kind && <Link href={`/lounge?kind=${kind}&new=1`}>{tr('New post')}</Link>}{!pro && kind && <Link href="/lounge">{tr('All')}</Link>}</div>}
         </div>
         <MoreLink href={moreHref('/lounge', { kind }, n)} more={more} n={list.length} />
         <RulesLine tr={tr} />

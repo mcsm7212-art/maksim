@@ -24,6 +24,9 @@ export const sameBill = (a: BillWords, b: BillWords): boolean => {
 export const nextKey = (k: string): string => k.slice(0, 32) + ((parseInt(k.slice(32), 16) + 1) & 0xffff).toString(16).padStart(4, '0');
 /** Do two save keys come from one form of a new bill? */
 export const sameForm = (a: string | null | undefined, b: string | null | undefined): boolean => Boolean(a && b) && a!.slice(0, 32) === b!.slice(0, 32);
+/** Who bills a job (can_bill in the database, 0109): the office of its company, or the pro on it: a company's job only while they are on its team. */
+export const mayBill = (me: { id: string; companies: { id: string; role: string }[] }, b: { pro_id?: string | null; company_id?: string | null }): boolean =>
+  b.company_id ? me.companies.some((c) => c.id === b.company_id && (c.role !== 'technician' || b.pro_id === me.id)) : b.pro_id === me.id;
 export const INV_KINDS: InvKind[] = ['labor', 'material', 'fee', 'discount'];
 export const KIND_LABEL: Record<InvKind, string> = { labor: 'Labor', material: 'Material', fee: 'Fee', discount: 'Discount / credit' };
 /** When the invoice is due: on receipt, or so many days after it is sent ("net 7/15/30"). */

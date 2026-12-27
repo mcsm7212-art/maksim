@@ -17,7 +17,7 @@ import { apart, clear, drop as dropWords, emptyRow, forForm, forget, marksAt, mo
 import TypedBefore from './TypedBefore';
 import { CHANGED, THERE } from './words';
 
-export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest, unpriced, fee }: {
+export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest, unpriced, fee, unit }: {
   /** whose page this is */ uid: string; booking: string; id?: string; formKey?: string; /** the bills this job has already */ made: Made[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
   /** The draft's edit number when the form was opened: a save after a change made elsewhere is refused. */
   rev?: number;
@@ -29,6 +29,8 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   licensed: boolean; rest: { cents: number; tax: boolean };
   /** No price was ever agreed for this job on the site (the client reads that on the bill), and whether the client saw a visit fee when asking. */
   unpriced: boolean; fee: boolean;
+  /** The price is for one of these ('per hour', 'each'…): the first line waits for how many. */
+  unit?: string | null;
 }) {
   const t = useT();
   // What is typed here and not on the site yet is kept in this browser, in a place of this form's own (kept.ts). A save takes away only that.
@@ -41,6 +43,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   /** Other words of this browser for the same bill: typed before somebody changed the draft, or in another tab. They stand beside the form
    *  until the pro says what becomes of them. `just`: the ones that were typed on in that tab a moment ago. */
   const [beside, setBeside] = useState<Held[]>([]); const [just, setJust] = useState('');
+  const [typedQty, setTypedQty] = useState(false);
   const [state, action, pending] = useActionState(careful(saveInvoice, saved), undefined); const [sends, setSends] = useState(false);
   // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
   // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
@@ -149,12 +152,14 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
       noName: !r.description.trim() && p > 0,
     };
   });
+  // How many hours or pieces: nobody has typed it yet, so it is asked for, not called a mistake.
+  const open = (i: number) => checks[i].badQty && !typedQty && !rows[i].qty.trim(), waitsQty = checks.some((_, i) => open(i)) && checks.every((c, i) => !c.badQty || open(i));
   const rateN = rateOf(rate);
   const badRate = !Number.isFinite(rateN) || rateN < 0 || rateN > 15 || Math.abs(rateN * 1000 - Math.round(rateN * 1000)) > 1e-6;
   const lines = rows.map((r, i) => ({ ...r, q: checks[i].q, p: checks[i].p })).filter((_, i) => !checks[i].empty && !checks[i].badQty && !checks[i].badPrice);
   const sums = invoiceSums(lines.map((l) => ({ kind: l.kind, qty: l.q, price: l.p })), badRate ? 0 : rateN);
   const items = JSON.stringify(rows.map((r, i) => ({ kind: r.kind, description: r.description.trim(), qty: checks[i].q, price: checks[i].p })).filter((_, i) => !checks[i].empty));
-  const why = checks.some((c) => c.badQty) ? 'Check the quantities: more than 0, at most 1,000, with up to 2 decimals (like 1.5).'
+  const why = waitsQty ? (unit === 'per hour' ? 'Type the hours first.' : 'Type how many first.') : checks.some((c) => c.badQty) ? 'Check the quantities: more than 0, at most 1,000, with up to 2 decimals (like 1.5).'
     : checks.some((c) => c.badPrice) ? 'Check the prices: dollars and cents (like 12.50), at most $500,000 a line.'
     : checks.some((c) => c.noName) ? 'A line has a price but no description. Describe it or remove it.'
     : badRate ? 'Sales tax is a percent from 0 to 15, like 9.375.'
@@ -212,11 +217,12 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
               </select>
               <input className="inp" value={l.description} onChange={(e) => set(i, { description: e.target.value })} placeholder={t('Description')} maxLength={120} aria-label={t('Description')} aria-invalid={checks[i].noName || undefined} lang="en" />
               {/* quantity and price are read whole, never cut: the start of a pasted "$1,250.50   $200" is a sum too (Codex Part 6 review 17) */}
-              <input className="inp" inputMode="decimal" autoComplete="off" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} aria-label={t('Qty')} aria-invalid={checks[i].badQty || undefined} />
+              <input className="inp" inputMode="decimal" autoComplete="off" value={l.qty} onChange={(e) => { setTypedQty(true); set(i, { qty: e.target.value }); }} placeholder={t(i === 0 && unit === 'per hour' ? 'Hours' : 'Qty')} aria-label={t(i === 0 && unit === 'per hour' ? 'Hours' : 'Qty')} aria-invalid={(checks[i].badQty && !open(i)) || undefined} aria-describedby={open(i) ? 'qty-help' : undefined} />
               <input className="inp" inputMode="decimal" autoComplete="off" value={l.price} onChange={(e) => set(i, { price: e.target.value })} placeholder="$" aria-label={t('Price')} aria-invalid={checks[i].badPrice || undefined} />
               <button type="button" className="btn ghost sm" onClick={() => drop(i)} aria-label={t('Remove line {n}', { n: i + 1 })}>✕</button>
             </div>
-            {checks[i].badQty && <span className="err xs" role="alert">{t('Quantity: more than 0, at most 1,000, like 1.5.')}</span>}
+            {open(i) && <span className="qwarn xs" id="qty-help">{t(unit === 'per hour' ? 'How many hours did you work? The price is for one hour.' : 'How many? The price is for one.')}</span>}
+            {checks[i].badQty && !open(i) && <span className="err xs" role="alert">{t('Quantity: more than 0, at most 1,000, like 1.5.')}</span>}
             {checks[i].badPrice && <span className="err xs" role="alert">{t('Type the price like 12.50.')}</span>}
             {checks[i].noName && <span className="err xs" role="alert">{t('Describe this line: the client needs to see what the price is for.')}</span>}
           </div>
@@ -262,7 +268,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
         {id && state.error === CHANGED && !changedHere && <div className="chips" style={{ marginTop: 8 }}><button type="button" className="btn ghost sm" onClick={() => window.location.reload()}>{t('Open the draft again')}</button></div>}</div>)}
       {noLic && <div className="err sm" role="status">{t(licenseWords(jobSum, sums.tax > 0 || rest.tax), { sum: usd(jobSum / 100) })}</div>}
       {deal && <div className="err" role="alert">{t(DEAL_WHY[deal])}</div>}
-      {why && <span className="err xs" role="status">{t(why)}</span>}
+      {why && <span className={waitsQty ? 'mu xs' : 'err xs'} role="status">{t(why)}</span>}
       <div className="chips">
         <button className="btn" name="send" value="1" disabled={pending || Boolean(why) || Boolean(deal) || noLic || sayWhy}>{t(pending && sends ? 'Sending…' : 'Send to client')}</button>
         <button className="btn ghost" disabled={pending || Boolean(why) || Boolean(deal) || noLic}>{t(pending && !sends ? 'Saving…' : 'Save draft')}</button>

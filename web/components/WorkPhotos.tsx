@@ -66,14 +66,15 @@ export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices
         {photos.map((p) => {
           const svc = p.serviceId ? serviceById(p.serviceId) : null;
           const label = p.title || p.caption || (svc ? svcName(svc, lang) : '');
-          const k = real.indexOf(p);
+          const k = real.indexOf(p), when = p.kind === 'before' ? t('Before') : p.kind === 'after' ? t('After') : '', say = [when, label].filter(Boolean).join(' · ');
           return (
             <button key={p.id} type="button" className="work" data-k={k >= 0 ? k : undefined} onClick={() => { if (k >= 0) setOpen({ k, adopt: false, grow: true }); }}
-              aria-label={k >= 0 ? `${label || t('Work photo {n} of {m}', { n: k + 1, m: real.length })} · ${t('Open the photo full size')}` : undefined}>
+              aria-label={k >= 0 ? `${say || t('Work photo {n} of {m}', { n: k + 1, m: real.length })} · ${t('Open the photo full size')}` : undefined}>
               {p.url.startsWith('demo:')
                 ? <span className="wph"><Icon name={p.url === 'demo:electrical' ? 'bolt' : p.url === 'demo:handyman' ? 'tool' : 'drop'} size={28} /><small>{t('Sample photo')}</small></span>
-                : <img src={thumbOf(p.url)} alt={label || t('Work photo {n} of {m}', { n: k + 1, m: real.length })} loading="lazy"
+                : <img src={thumbOf(p.url)} alt={say || t('Work photo {n} of {m}', { n: k + 1, m: real.length })} loading="lazy"
                     onError={(e) => { if (e.currentTarget.src !== p.url) e.currentTarget.src = p.url; }} />}
+              {when && <em className="work-price work-when">{when}</em>}
               {p.price ? <em className="work-price">{usd(p.price)}</em> : null}
               {label && <span>{label}</span>}
             </button>

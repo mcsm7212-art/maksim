@@ -44,7 +44,7 @@ export function Problem({ p, chat, about, tr, lang }: { p: any; chat: any[] | nu
         : <span className="mu xs">⏳ {Date.now() < until ? tr('The other side has not answered yet: it has until {time}.', { time: sentAt(new Date(until).toISOString(), lang) }) : tr('The other side has not answered in 48 hours.')}</span>)}
       {p.kind === 'behavior' && <span className="mu xs">🔒 {tr('About behavior: only the person who wrote it and the team see this report. Your answer goes to them only.')}</span>}
       {(!chat || chat.length > 0) && <ChatLog rows={chat} who={{ client, pro }} office={b.company_name && { side: 'office', name: tr('{company}, office', { company: b.company_name }) }} about={byClient ? ['pro', 'office'] : ['client']} label={tr('The job’s chat')} tr={tr} lang={lang} />}
-      <ActionForm action={answerProblem} className="list"><input type="hidden" name="id" value={p.id} /><input type="hidden" name="seen" value={p.answered_at ?? ''} />
+      <ActionForm action={answerProblem} draft={`adm_problem_${p.id}`} className="list"><input type="hidden" name="id" value={p.id} /><input type="hidden" name="seen" value={p.answered_at ?? ''} />
         <label className="f">{tr(p.kind === 'behavior' ? 'Answer to the person who wrote it (they will see it on the order)' : 'Answer to both sides (they will see it on the order)')}<textarea className="inp" name="resolution" required minLength={5} maxLength={1000} rows={3} /></label>
         <button className="btn">{tr('Send the answer')}</button>
       </ActionForm>
@@ -69,7 +69,7 @@ export function ReviewReport({ r, author, tr, lang }: { r: any; author?: Person 
   const rv = r.review; const from = shownName(r.reporter?.full_name, tr, '—');
   return (
     <article className="card formcard">
-      <ActionForm action={decideReport} className="list" keep>
+      <ActionForm action={decideReport} draft={`adm_report_${r.id}`} className="list" keep>
         <input type="hidden" name="id" value={r.id} /><Of r={rv} />
         <span><b>{tr(REASON[r.reason])}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span><br /><span className="sm">{tr('From {a} about {b}', { a: from, b: shownName(rv.author_name, tr) })}</span></span>
         {r.details && <span className="rep-text">{r.details}</span>}
@@ -93,7 +93,7 @@ export function Flagged({ r, history, tr, lang }: { r: any; history: any[] } & S
       <Press action={decideFlagged} className="chips"><Of r={r} />
         <button className="btn" name="do" value="count">{tr('Count in full')}</button><button className="btn ghost" name="do" value="keep">{tr('Keep reduced')}</button></Press>
       <details className="rep-ask"><summary className="btn ghost sm">{tr('Hide (rule broken)')}</summary>
-        <ActionForm action={decideFlagged} className="list" style={{ marginTop: 10 }} keep><Of r={r} /><input type="hidden" name="do" value="hide" />
+        <ActionForm action={decideFlagged} draft={`adm_hide_${r.id}`} className="list" style={{ marginTop: 10 }} keep><Of r={r} /><input type="hidden" name="do" value="hide" />
           <Reasons tr={tr} />
           <label className="f">{tr('Why, for the journal (needed for “Other”)')}<textarea className="inp" name="words" rows={2} maxLength={500} /></label>
           <button className="btn">{tr('Hide review')}</button></ActionForm></details>

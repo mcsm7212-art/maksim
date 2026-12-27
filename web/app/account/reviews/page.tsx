@@ -54,7 +54,7 @@ export default async function MyReviews({ searchParams }: { searchParams: Promis
               {Number(r.helpful_count ?? 0) > 0 && <div className="mu xs">👍 {tr('{n} found this helpful', { n: r.helpful_count })}</div>}
               {r.body && <div>{r.body}</div>}
               {reply ? <div className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{reply.office_name ? tr('Reply from the office of {company}', { company: reply.office_name }) : tr('Your reply')} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div></div>
-                : !r.hidden && <ReplyForm review={r.id} waitUntil={avg < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
+                : !r.hidden && <ReplyForm review={r.id} words={r.body} waitUntil={avg < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
               {!r.hidden && rep && <p className="note sm" style={{ margin: 0 }}>{rep.status === 'open' ? tr('Being checked by a moderator since {date}, after your report. The review stays up meanwhile.', { date: dateLabel(rep.created_at, lang) })
                 : tr('Your report was looked at on {date}: the review stays.', { date: dateLabel(rep.decided_at ?? rep.created_at, lang) })}{rep.answer && <><br /><span className="rep-text">“{rep.answer}”</span></>}</p>}
               {!r.hidden && rep?.status !== 'open' && <ReportForm review={r.id} />}

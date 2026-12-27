@@ -26,7 +26,7 @@ export default function RateClientForm({ booking, client, tr, later, style }: { 
       <div className="row2">{pick('agreements', 'Kept agreements')}{pick('access', 'Access to the job')}{pick('payment', 'Paid on time', 'Not paid yet')}</div>
       <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save rating')}</button>
       {who}
-      <span className="mu xs">{tr('The client’s review of you is published once you both have rated.')}</span>
+      <span className="mu xs">{tr('The client’s review of you is published once you both have rated, or 14 days after it was written.')}</span>
     </ActionForm>
   );
 }

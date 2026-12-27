@@ -21,7 +21,7 @@ export default function BlockPerson({ id, name, blocked, back, pros, office, go,
   return (
     <Press action={blockStep} className="note blocked-note">
       <input type="hidden" name="id" value={id} /><input type="hidden" name="on" value="0" /><input type="hidden" name="back" value={back} />
-      <span>🚫 {tr('You blocked {name}: they cannot write to you, comment on your posts, ask to be friends or send you new requests.', { name })}</span>
+      <span>🚫 {tr('You blocked {name}: they cannot write to you, comment on your posts, answer your questions, ask to be friends or send you new requests.', { name })}</span>
       <button className="btn ghost sm">{tr('Unblock')}</button>
     </Press>
   );

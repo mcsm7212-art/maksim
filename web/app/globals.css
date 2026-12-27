@@ -404,7 +404,9 @@ input[type=color]{border:1px solid var(--line)!important;border-radius:10px;padd
 /* print sheet: US Letter, 2 × 5 cards (Avery 8371 / 5371 layout) */
 .sheet{width:8.5in;min-height:11in;padding:.5in .75in;display:grid;grid-template-columns:3.5in 3.5in;grid-auto-rows:2in;background:#fff;margin:0 auto 24px}
 .sheet .bcard{border-radius:0;box-shadow:none}
-@media print{@page{size:letter;margin:0}.sheet{margin:0;page-break-after:always;break-after:page}.sheet:last-child{page-break-after:auto}body{background:#fff!important}}
+@page cards{size:letter;margin:0} /* (only the cards run to the edge of the paper: a home printer cuts the first line of other pages) */
+.printwrap,.sheet{page:cards}
+@media print{.sheet{margin:0;page-break-after:always;break-after:page}.sheet:last-child{page-break-after:auto}body{background:#fff!important}}
 .printwrap{background:#e9e6e1;padding-top:16px}
 @media print{.printwrap{padding:0;background:none}.sheet{height:11in;overflow:hidden}main.wrap{min-height:0}}
 /* social: posts, colleagues */
@@ -1415,7 +1417,7 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 form:has(.guest-wait) button:not([type=button]){display:none}
 /* the same for Safari before 15.4 (no :has): its own rule, as a list with :has would be dropped there whole */
 form[data-guest-wait] button:not([type=button]){display:none}
-.guest-go{align-self:stretch}
+.guest-go{align-self:stretch;white-space:normal;max-width:100%}
 .sctl-sort{flex-wrap:wrap}
 .svc-q{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px}
 
@@ -1783,6 +1785,7 @@ form[data-guest-wait] button:not([type=button]){display:none}
 }
 
 /* After the viewer closes, the last photo's tile is scrolled clear of the sticky top bar and the phone's booking bar. */
+.work-when{right:auto;left:8px}
 .works .work{scroll-margin:calc(72px + env(safe-area-inset-top,0px)) 0 110px}
 
 /* ---- The pro's own work photos with job details (account) ---- */
@@ -2165,6 +2168,7 @@ ol.steps li.now{border-color:var(--cu);color:var(--ink);font-weight:600}
 .how-acts .btn{min-height:44px}
 .fees{display:block}
 .card.problem{display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.card.problem>.badge{align-self:flex-start}
 .stepbtn{display:flex;flex-direction:column;gap:8px;width:100%}
 .eta-pick{display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--card2)}
 .eta-pick .chip{min-height:44px;min-width:64px;font-size:15px}

@@ -112,7 +112,7 @@ export default async function Contact() {
       <div className="list">
         {(blocks ?? []).map((b) => ({ ...b, name: shownName(b.name, tr) })).map((b) => (
           <Press key={b.id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.id} />
-            <span><b>{b.name}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm" aria-label={`${tr('Unblock')}: ${b.name}`}>{tr('Unblock')}</button></Press>))}
+            <span><b>{b.name}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, answer your questions, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm" aria-label={`${tr('Unblock')}: ${b.name}`}>{tr('Unblock')}</button></Press>))}
         {!(blocks ?? []).length && <div className="card empty">{tr('Nobody is blocked. You can block a person in any chat, on their page, or when you report what they wrote.')}</div>}
       </div>
     </div></section>

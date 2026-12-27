@@ -35,6 +35,19 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) answered the problem report of (.+)\.$/, '{a} answered the problem report of {b}.'],
   [/^(.+) took back your block of (.+): they can write to the office and to you again\.$/, '{a} took back your block of {b}: they can write to the office and to you again.'],
   [/^NovaFides writes to you: ([^]+)$/, 'NovaFides writes to you: {a}'],
+  // The office hears of every bill its technician sends, cancels or marks paid; who left the team still hears of a review of their work (0109).
+  [/^(.+) sent invoice (\S+) to (.+) \(\$([\d.,]+)\)\.$/, '{a} sent invoice {b} to {c} (${d}).'],
+  [/^(.+) marked invoice (\S+) to (.+) \(\$([\d.,]+)\) as paid\.$/, '{a} marked invoice {b} to {c} (${d}) as paid.'],
+  [/^(.+) cancelled invoice (\S+) to (.+) \(\$([\d.,]+)\)\.$/, '{a} cancelled invoice {b} to {c} (${d}).'],
+  [/^(.+) left a review of your work\. You will see it on (\d{4}-\d{2}-\d{2})\.$/, '{a} left a review of your work. You will see it on {b}.'],
+  // A technician on the way who cannot come after all, and one who is late for the time the client was told but not for the visit (0109).
+  [/^(.+) is not on the way to you any more\. The office of (.+) will write to you about the visit\.$/, '{a} is not on the way to you any more. The office of {b} will write to you about the visit.'],
+  [new RegExp(`^(.+) comes about (\\d+) min later than the client was told: around ${S}\\. The visit is at ${S}\\.$`), '{a} comes about {b} min later than the client was told: around {c}. The visit is at {d}.'],
+  [/^(.+) will come after all: the office of (.+) kept them on your visit\.$/, '{a} will come after all: the office of {b} kept them on your visit.'],
+  [/^NovaFides checked (.+): the office can give them visits now\.$/, 'NovaFides checked {a}: the office can give them visits now.'],
+  // The clients of a pro whose license ended: the visit stays open, they decide (0112).
+  [new RegExp(`^(.+) cannot come on ${S} for now: the job needs a contractor license, and the license of this pro is not active in the official list\\. Ask them about it, or pick another pro\\.$`), '{a} cannot come on {b} for now: the job needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro.'],
+  [/^(.+) cannot do your job for now: it needs a contractor license, and the license of this pro is not active in the official list\. Ask them about it, or pick another pro\.$/, '{a} cannot do your job for now: it needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro.'],
   // How long a visit takes (0104).
   [new RegExp(`^The job with (.+) takes ${L} by your quote, but your next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by your quote, but your next visit starts at {c}. Move one of the two visits.'],
   [new RegExp(`^The job with (.+) takes ${L} by the quote of (.+), but their next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by the quote of {c}, but their next visit starts at {d}. Move one of the two visits.'],
@@ -68,6 +81,11 @@ const PATTERNS: [RegExp, string][] = [
   [/^One of your jobs is closed: NovaFides stopped the page of (.+)\.$/, 'One of your jobs is closed: NovaFides stopped the page of {a}.'],
   [new RegExp(`^The visit for ${S} is closed: NovaFides stopped the page of (.+)\\.$`), 'The visit for {a} is closed: NovaFides stopped the page of {b}.'],
   [/^NovaFides stopped the page of your company: the CSLB license #(.+) is not active in the official list\. Your open visits are closed and their clients know\.$/, 'NovaFides stopped the page of your company: the CSLB license #{a} is not active in the official list. Your open visits are closed and their clients know.'],
+  // (a technician's visits go back to the office, their own ones are closed: 0112)
+  [/^NovaFides stopped your page: ([^]+)\. Your open visits went back to your office\.$/, 'NovaFides stopped your page: {a}. Your open visits went back to your office.'],
+  [/^NovaFides stopped your page: ([^]+)\. Your open visits are closed or went back to your office, and their clients know\.$/, 'NovaFides stopped your page: {a}. Your open visits are closed or went back to your office, and their clients know.'],
+  [/^Your profile was not approved: ([^]+)\. Your open visits went back to your office\.$/, 'Your profile was not approved: {a}. Your open visits went back to your office.'],
+  [/^Your profile was not approved: ([^]+)\. Your open visits are closed or went back to your office, and their clients know\.$/, 'Your profile was not approved: {a}. Your open visits are closed or went back to your office, and their clients know.'],
   [/^NovaFides stopped your page: ([^]+)\. Your open visits are closed and their clients know\.$/, 'NovaFides stopped your page: {a}. Your open visits are closed and their clients know.'],
   [/^NovaFides stopped the page of your company: ([^]+)\. Your open visits are closed and their clients know\.$/, 'NovaFides stopped the page of your company: {a}. Your open visits are closed and their clients know.'],
   [/^Your profile was not approved: ([^]+)\. Your open visits are closed and their clients know\.$/, 'Your profile was not approved: {a}. Your open visits are closed and their clients know.'],
@@ -76,6 +94,9 @@ const PATTERNS: [RegExp, string][] = [
   [/^NovaFides stopped your page: ([^]+)\.$/, 'NovaFides stopped your page: {a}.'],
   [/^NovaFides stopped the page of your company: ([^]+)\.$/, 'NovaFides stopped the page of your company: {a}.'],
   [/^A warning from NovaFides: ([^]+)\.$/, 'A warning from NovaFides: {a}.'],
+  [/^Your CSLB license #(\S+) is not active in the official list\. Jobs of \$1,000 or more and jobs with a permit are closed until you send an active number\. Your own open visits that need this license: (\d+)\. They cannot start now, and their clients know\.$/, 'Your CSLB license #{a} is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number. Your own open visits that need this license: {b}. They cannot start now, and their clients know.'],
+  [/^Your CSLB license #(\S+) is not active in the official list\. The license of (.+) still covers your jobs\. Your own open visits that need this license: (\d+)\. They cannot start now, and their clients know\.$/, 'Your CSLB license #{a} is not active in the official list. The license of {b} still covers your jobs. Your own open visits that need this license: {c}. They cannot start now, and their clients know.'],
+  [/^We checked your page again: it is open, and clients can ask you for visits\. We could not confirm your CSLB license number, so it was removed\. The license of (.+) still covers your jobs\.$/, 'We checked your page again: it is open, and clients can ask you for visits. We could not confirm your CSLB license number, so it was removed. The license of {a} still covers your jobs.'],
   [/^Your CSLB license #(\S+) is not active in the official list\. Jobs of \$1,000 or more and jobs with a permit are closed until you send an active number\.$/, 'Your CSLB license #{a} is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.'],
   [/^Your CSLB license #(\S+) is not active in the official list\. The license of (.+) still covers your jobs\.$/, 'Your CSLB license #{a} is not active in the official list. The license of {b} still covers your jobs.'],
   [/^We checked your profile\. We could not confirm your CSLB license number, so it was removed\. The license of (.+) still covers your jobs\.$/, 'We checked your profile. We could not confirm your CSLB license number, so it was removed. The license of {a} still covers your jobs.'],
@@ -173,6 +194,7 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^(.+) cannot come to the job on ${S}\\.$`), '{a} cannot come to the job on {b}.'],
   [new RegExp(`^(.+) cannot come to the job on ${S} after all\\.$`), '{a} cannot come to the job on {b} after all.'],
   [new RegExp(`^(.+) called off the job on ${S}\\.$`), '{a} called off the job on {b}.'],
+  [new RegExp(`^You do not need to come to the job with (.+) on ${S}: the visit was cancelled or changed\\.$`), 'You do not need to come to the job with {a} on {b}: the visit was cancelled or changed.'],
   [new RegExp(`^(.+) moved the job to ${S}\\. Can you still come\\?$`), '{a} moved the job to {b}. Can you still come?'],
   [new RegExp(`^(.+) will bring a helper to your visit on ${S}: (.+)\\.$`), '{a} will bring a helper to your visit on {b}: {c}.'],
   [new RegExp(`^(.+) will come to your visit on ${S} without (.+)\\.$`), '{a} will come to your visit on {b} without {c}.'],
@@ -196,6 +218,7 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) confirmed your project\. It is now public\.$/, '{a} confirmed your project. It is now public.'],
   [/^(.+) did not confirm your project\.$/, '{a} did not confirm your project.'],
   [/^New verified pro on NovaFides: (.+)\.$/, 'New verified pro on NovaFides: {a}.'],
+  [/^A verified pro now works in ([^:]+): (.+)\.$/, 'A verified pro now works in {a}: {b}.'],
   // A colleague's personal link (0098).
   [/^(.+) joined NovaFides by your link\. You are friends now\.$/, '{a} joined NovaFides by your link. You are friends now.'],
   [/^(.+) opened your link\. You are friends now\.$/, '{a} opened your link. You are friends now.'],

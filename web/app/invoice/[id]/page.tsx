@@ -12,7 +12,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificToday } from '@/lib/time';
 import { claimsLicense, cslbNo } from '@/lib/claims';
-import { clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, lineCents, madeOf, nothingToPay, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
+import { clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, lineCents, madeOf, mayBill, nothingToPay, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import PrintButton from '@/components/PrintButton';
 import Press, { PressStep } from '@/components/Press';
@@ -31,13 +31,13 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // The notes that lead here (sent, the client says it is paid, a reminder went out) are read once the bill has been shown.
   const page = `/invoice/${id}`, unread = await notesTo(sb, me.id, page);
   const inv = read<any>(await sb.from('invoices')
-    .select('*, client_name, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status), jco:companies(license_no, status))')
+    .select('*, client_name, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status, company_id), jco:companies(license_no, status))')
     .eq('id', id).maybeSingle());
   if (!inv) { await notesSeen(sb, page, unread); notFound(); } // a bill that is no longer theirs: its notes lead nowhere
   const i = inv as any; const b = i.booking ?? {};
   const isClient = i.client_id === me.id;
   // Who changes it: the pro on the job and the office of its company (can_bill in the database). An administrator only reads it.
-  const mine = !isClient && (b.pro_id === me.id || me.companies.some((c) => c.id === b.company_id && c.role !== 'technician'));
+  const mine = !isClient && mayBill(me, b);
   const [acc, jobInvs, chats, writer] = await Promise.all([
     sb.from('quotes').select('title').eq('booking_id', i.booking_id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
     sb.from('invoices').select('id, status, subtotal, issued_at, submit_key').eq('booking_id', i.booking_id).order('created_at', { ascending: false }).then(read), // what the job is billed
@@ -47,9 +47,11 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
     // A company's bill is written by its office or by the technician: the office sees by whom.
     i.company_id && !isClient ? sb.rpc('public_name', { uid: i.created_by }).then(read) : null,
   ]);
-  // A question about the bill goes to the one who wrote it: the office about its own bill, else the pro on the job.
+  // A question about the bill goes to the one who wrote it: the office about its own bill, else the pro on the job. A technician who is
+  // not with the company any more answers for none of its bills (0109): then it is the office too, also when they wrote it.
   const proChat = (chats ?? []).find((c: any) => c.pro_id), coChat = (chats ?? []).find((c: any) => !c.pro_id);
-  const conv: any = i.company_id && i.created_by !== b.pro_id ? coChat ?? proChat : proChat ?? coChat;
+  const gone = Boolean(i.company_id && b.pro_id) && b.jpro?.company_id !== i.company_id;
+  const conv: any = gone ? coChat : i.company_id && i.created_by !== b.pro_id ? coChat ?? proChat : proChat ?? coChat;
   // The license a sent invoice was sent under (kept with it); a draft shows the license that would go on it now, the
   // one that covers the job (as the database picks it, job_license_no): a company job's company license, else the
   // technician's own; a pro's own job's own license (never the company the pro works for today). The job as it is now:

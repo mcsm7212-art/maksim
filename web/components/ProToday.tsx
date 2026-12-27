@@ -76,7 +76,8 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
  * match the tabs: requests to confirm are the Requests tab's, and waiting clients are the chats where the client spoke last
  * (pro_waiting_chats, also behind the Messages tab).
  */
-export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean;
+export default async function ProToday({ uid, tr, lang, newPro, hide, team, calendar }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean;
+  /** the pro's own calendar cannot be read since then (syncBusyLater); null: nothing to say */ calendar?: { good: string | null } | null;
   /** the company a technician works for: its name and a way to reach its office stay on top of Today */
   team?: { id: string; slug: string; name: string } | null }) {
   const [d, ready, invites, asks, office] = await Promise.all([proToday(uid), proReady(uid), myInvites().then((x) => x.open), friendAsks(),
@@ -94,6 +95,10 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
   const days = [pacificToday(), pacificDayPlus(1)]; const on = (v: InviteWith) => pacificToday(new Date(v.startsAt));
   // (one that began last night and still goes on is today's too: what is over is not in the list)
   const jobsToday = together.filter((v) => on(v) <= days[0]);
+  // The next job after today, whichever comes first: a visit of mine, or one promised to a colleague.
+  const mate = together.find((v) => on(v) > days[0]);
+  const ahead = mate && (!d.next?.starts_at || Date.parse(mate.startsAt) < Date.parse(d.next.starts_at)) ? { href: `/friends/job/${mate.id}`, label: 'Next job', at: mate.startsAt as string | null, what: `🤝 ${withWhom(mate)}`, who: '' }
+    : d.next && { href: `/orders/${d.next.id}`, label: 'Next visit', at: d.next.starts_at, what: job(d.next), who: first(d.next.client) };
   const keptInvites = d.kept ? await Promise.all(together.filter((v) => on(v) <= days[1]).slice(0, 10).map(async (v): Promise<KeptJob> => { const p = await invitePlace(v.id);
     return { id: v.id, service_id: null, status: on(v) < days[0] ? 'in_progress' : 'confirmed', starts_at: v.startsAt, address: p?.address || v.city, notes: `${v.task}${!v.mine && p?.phone ? `\n📞 ${p.phone}` : ''}`, title: withWhom(v), client: v.name }; })) : [];
   const kept = d.kept && [...d.kept, ...keptInvites].sort((a, b) => String(a.starts_at ?? '').localeCompare(String(b.starts_at ?? '')));
@@ -134,11 +139,14 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
   const groups: Group[] = [
     { id: 'past', more: ['/orders', 'All requests'], lines: past.map(({ j, note }) => ({ key: j.id, href: `/orders/${j.id}#how`, kind: tr('Visit'), hot: true,
       text: <><b>{job(j)}</b> · {when(j.starts_at)}{first(j.client) && ` · ${first(j.client)}`}</>, note })) },
+    // the hours clients are offered come from an old copy of the pro's own calendar, or from none
+    { id: 'calendar', lines: calendar ? [{ key: 'calendar', href: '/account/calendar#sync', kind: tr('Calendar'), hot: true, text: <b>{tr('Your own calendar cannot be read')}</b>,
+      note: calendar.good ? tr('Its busy times are from {t} ago: a client may ask for an hour that is taken.', { t: waitFor(calendar.good, tr) }) : tr('No busy times were read yet: a client may ask for an hour that is taken.') }] : [] },
     // a colleague asks me to help: they wait for my answer; and mine that nobody answered, one day before the job
     { id: 'invites', more: ['/friends?tab=friends#jobs', 'All job invites'], lines: invites.filter((v) => v.status === 'asked' && (!v.mine || new Date(v.startsAt).getTime() - Date.now() < 864e5)).map((v) => ({ key: v.id, href: `/friends/job/${v.id}`, kind: tr('Job invite'),
       hot: new Date(v.startsAt).getTime() - Date.now() < 864e5,
       text: <><b>{v.mine ? tr('{name} has not answered your invite', { name: first(v.name) }) : tr('{name} invites you to a job', { name: first(v.name) })}</b> · {when(v.startsAt)}</>,
-      note: v.mine ? tr('Write, call or invite somebody else') : `${tr('Needs your answer')} · ${tr('waiting {t}', { t: waitFor(v.createdAt, tr) })}` })) },
+      note: v.mine ? tr('Write, call or invite somebody else') : `${tr('Needs your answer')} · ${tr('waiting {t}', { t: waitFor(v.askedAt, tr) })}` })) },
     // what the reminders did so far, so the pro decides whether to remind now (on the invoice's page)
     { id: 'overdue', lines: d.overdue.map((v) => ({ key: v.id, href: `/invoice/${v.id}#reminders`, kind: tr('Invoice'), hot: true,
       text: <>{tr('Invoice')} {v.number} · {amt(v.total)}{first(v.client) && ` · ${first(v.client)}`}</>,
@@ -190,7 +198,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
         {rest.some((w) => w.href.startsWith('/orders')) && <> · <Link href="/orders">{tr('All requests')} →</Link></>}{rest.some((w) => w.href.startsWith('/messages')) && <> · <Link href="/messages">{tr('All messages')} →</Link></>}</p>}
     </section>}
     {cur && <NowJob j={cur} tr={tr} job={job(cur)} me={d.me} />}
-    {!cur && d.next && <Link className="card today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}{first(d.next.client) && ` · ${first(d.next.client)}`}</Link>}
+    {!cur && ahead && <Link className="card today-next" href={ahead.href}>{tr(ahead.label)}: <b>{when(ahead.at)}</b> · {ahead.what}{ahead.who && ` · ${ahead.who}`}</Link>}
 
     <div className="today-cols">
     {(total > 0 || (!waits.length && !stopped)) && <section className="card do-now" aria-labelledby="do-now-h">
@@ -215,8 +223,8 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
         : <p className="sm do-empty">{tr('Nothing waits for you right now. New requests and messages show up here.')} <Link href="/account/calendar">{tr('See your visits')} →</Link></p>}
     </section>}
 
-    {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next) || d.owedCount > 0 || Boolean(d.paid7?.count)) && <div className="today-side">
-    {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next)) && <section className="card today-visits" aria-labelledby="visits-h">
+    {(d.visits.length > 0 || jobsToday.length > 0 || (cur && ahead) || d.owedCount > 0 || Boolean(d.paid7?.count)) && <div className="today-side">
+    {(d.visits.length > 0 || jobsToday.length > 0 || (cur && ahead)) && <section className="card today-visits" aria-labelledby="visits-h">
       {/* the number is the list under it: the job of the moment stands above, and is not counted here again */}
       <h2 id="visits-h" className="do-h">{d.visits.length + jobsToday.length > 0 ? <>{tr(d.currentToday ? 'More visits today' : 'Visits today')} <span className="mu sm">({d.visits.length + jobsToday.length})</span></> : tr(d.currentToday ? 'No more visits today' : 'No visits today')}</h2>
       {d.visits.length > 0 && <ul className="today-list">{d.visits.slice(0, SHOW).map((v) => (
@@ -226,7 +234,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
         <li key={v.id}><Link href={`/friends/job/${v.id}`}><span className="num">{on(v) < days[0] ? tr('until {time}', { time: slotLabel(inviteEnd(v).toISOString(), tr)[1] }) : slotLabel(v.startsAt, tr)[1]}</span>
           <span>🤝 {withWhom(v)}</span><span className="mu">{v.city}</span></Link></li>))}</ul>}
       {(d.visits.length > SHOW || jobsToday.length > SHOW) && <Link className="sm" href="/account/calendar">{tr('See all ({n})', { n: d.visits.length + jobsToday.length })} →</Link>}
-      {d.next && <Link className="today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}</Link>}
+      {cur && ahead && <Link className="today-next" href={ahead.href}>{tr(ahead.label)}: <b>{when(ahead.at)}</b> · {ahead.what}</Link>}
     </section>}
     <MoneyCard d={d} tr={tr} lang={lang} hide={hide} />
     </div>}

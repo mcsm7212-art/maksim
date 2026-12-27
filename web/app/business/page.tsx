@@ -10,8 +10,8 @@ import { atPacific, dateLabel, inlineSlot, pacificParts, pacificToday, slotLabel
 import { lastAsked } from '@/lib/asked-at';
 import { companyOrders, officeWaits, reportsToAnswer } from '@/lib/order-count';
 import { visitUnclosed } from '@/lib/orders';
-import { read } from '@/lib/read';
-import { allRows, clientPhone, dayNo, lateness, officeBookable, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
+import { extra, read } from '@/lib/read';
+import { allRows, clientPhone, dayNo, lateness, officeBookable, soonFirst, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
 import { lengthWords } from '@/lib/visit-length';
 import AskCheck from '@/components/AskCheck';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
@@ -111,6 +111,11 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const amt = (xs: { total: number }[]) => (hide ? HIDDEN_AMOUNT : usd(sum(xs)));
   const jobOf = new Map<string, any>(bookings.map((b: any) => [b.id, b]));
   const orphanAsks = reqs.filter((r) => !jobOf.has(r.booking_id));
+  // A technician who had set off and could not make it: the client was told so at once and waits for word from the office (0109).
+  const cant = reqs.filter((r) => r.kind === 'cant_make').map((r) => r.booking_id);
+  const turned = cant.length ? ((extra(await sb.from('booking_events').select('booking_id, created_at').eq('type', 'turned_back').in('booking_id', cant)) ?? []) as { booking_id: string; created_at: string }[]) : [];
+  const cantWords = (r: { booking_id: string; created_at: string }, name: string) => (turned.some((e) => e.booking_id === r.booking_id && Date.parse(e.created_at) >= Date.parse(r.created_at))
+    ? `${tr('The client knows that {name} turned back, and waits for word from your office.', { name })} ${tr('To cancel the visit, open it.')}` : tr('The client does not see this note. To cancel the visit, open it.'));
   // the page is closed to clients, or it is open and nobody of the team can be booked: clients see it, so the owner must too
   const nobody = co.status === 'verified' && !(await officeBookable(sb, co.id)) ? whyNobody(plan) : null;
   const refusal = co.status === 'suspended' ? await refusalOf('company', co.id) : null; // (one stopped long ago may have no reason written)
@@ -149,7 +154,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
         <div className="mu xs rev-meta">{pro?.slug ? <Link href={`/pro/${pro.slug}#reviews`}>{pro.display_name}</Link> : pro?.display_name} · {jobName(r.booking ?? r, lang, tr('Job by agreement'))} · {dateLabel(r.created_at, lang)}</div>
         {r.body && <div>{r.body}</div>}
         {reply ? <div className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply')} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div></div>
-          : <ReplyForm review={r.id} waitUntil={n < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
+          : <ReplyForm review={r.id} words={r.body} waitUntil={n < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
       </div>
     );
   };
@@ -165,7 +170,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
       {sp.joined && co.status === 'pending' && <p className="okmsg" role="status">{tr('The company is registered. NovaFides checks the license by hand, and the answer comes to Notifications and by email. Technicians can join after the check.')}</p>}
       <AskCheck kind="company" id={co.id} tr={tr} lang={lang} mayAsk={owner} number={co.license_no} />
       <div className="chips" style={{ marginBottom: 14 }}>
-        <Link href="/business/board" className="btn">{tr("Open day board")}</Link>
+        <Link href="/business/board" className="btn">{tr("Open the schedule")}</Link>
         <Link href="/business/board?view=week" className="btn ghost">{tr('Week')}</Link>
         <Link href="/business/invoices" className="btn ghost">{tr('Company invoices')}</Link>
         <Link href="/business/team" className="btn ghost">{tr('Team')}</Link>
@@ -192,7 +197,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
                 <Link className="btn ghost sm" href={`/orders/${r.booking_id}`}>{tr('Open the visit')}</Link>
                 {keep(r)}
               </span>
-              <span className="mu xs">{tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : 'To cancel the visit, open it.')}</span>
+              <span className="mu xs">{r.kind === 'cant_make' ? cantWords(r, nameOf.get(r.author_id ?? '') ?? tr('A technician')) : tr('To cancel the visit, open it.')}</span>
             </div>))}
         </div>
       </>}
@@ -207,8 +212,8 @@ export default async function Business({ searchParams }: { searchParams: Promise
           // way needs nothing from the office). Four cards show, and every job with no technician or with an ask (an ask's
           // link opens its card); the rest open with "Show more", so the phone page stays short.
           const under = (b: any) => ['on_the_way', 'in_progress'].includes(b.status);
-          const rank = (b: any) => { const tm = timing(b); return !b.pro_id ? 0 : reqs.some((r) => r.booking_id === b.id) || visitUnclosed(b) ? 1 : b.status === 'requested' ? 2 : !under(b) && (tm.passed || tm.late || tm.askTime) ? 3 : 4; };
-          const sorted = [...bookings].sort((x: any, y: any) => rank(x) - rank(y));
+          const rank = (b: any) => { const tm = timing(b); return !b.pro_id ? 0 : reqs.some((r) => r.booking_id === b.id) || visitUnclosed(b) ? 1 : b.status === 'requested' ? 2 : !under(b) && (tm.passed || tm.late || tm.askTime) ? 3 : under(b) ? 4 : 5; };
+          const soonest = soonFirst(now), sorted = [...bookings].sort((x: any, y: any) => rank(x) - rank(y) || soonest(x, y)); // (of equals the nearest visit first)
           const shown = Math.max(4, sorted.filter((b: any) => rank(b) <= 1).length);
           const jobCard = (b: any) => { const ask = reqs.filter((r) => r.booking_id === b.id);
           const tm = timing(b, now, ask.length > 0);
@@ -244,7 +249,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
               {/* (a visit the technician set off for keeps its technician: the office calls or writes, or cancels it) */}
               <span className="mu xs" style={{ display: 'block' }}>{under(b) ? tr(way?.phone ? 'The technician is already on the way, so the visit cannot go to someone else now. Call them; to cancel the visit, open it.'
                 : way?.chat ? 'The technician is already on the way, so the visit cannot go to someone else now. Write to them; to cancel the visit, open it.' : 'The technician is already on the way, so the visit cannot go to someone else now. To cancel the visit, open it.')
-                : tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : keepers.has(b.pro_id) ? 'To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
+                : r.kind === 'cant_make' ? cantWords(r, b.pro?.display_name ?? tr('The technician')) : tr(keepers.has(b.pro_id) ? 'To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
             </div>)}
             {b.proposed && !tm.closed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
             {tm.late && <p className="note sm">{tr(b.quote_id && b.pro ? 'Too late to confirm: less than an hour is left. The agreed price stays, and the client picks another time.' : 'Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}

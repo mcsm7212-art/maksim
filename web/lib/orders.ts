@@ -78,7 +78,7 @@ const SAY: [RegExp, string][] = [
   [/cannot be moved/, 'This visit cannot be moved now. Write to the pro in the chat.'],
   [/pro not accepting/, 'This pro is not taking new jobs right now.'],
   [/address/, 'Please enter the job address.'],
-  [/problem limit/, 'You reached today’s limit. Try again tomorrow.'],
+  [/problem limit/, 'You reached the limit for 24 hours. Try again later.'],
   [/license needed/, 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the quote cannot be accepted. Write to the pro, or choose a licensed pro.'],
   [/license lapsed/, 'This quote was sent under a CSLB license that is not valid now, so it cannot be accepted. Ask the pro for a new quote.'],
 ];
@@ -164,6 +164,9 @@ export function swapError(m: string): string {
     : /bookings_no_overlap|bookings_no_double|technician busy/.test(m) ? 'The technician was not changed: the proposed technician is busy at that time. Your pro stays the same, and the office can propose someone else.'
     : /visit is under way/.test(m) ? 'The technician was not changed: the visit is already under way. Your pro stays the same.'
     : /proposal changed/.test(m) ? 'Nothing was changed: the office proposed another technician meanwhile. Look at the new proposal, then answer again.'
+    // (another page of the client, or an earlier press, has answered already, 0109)
+    : /you kept your pro/.test(m) ? 'Nothing was changed: you have kept your pro already. The office can propose someone else.'
+    : /you said yes already/.test(m) ? 'Nothing was changed: you have agreed to the new technician already.'
     : /no proposal/.test(m) ? 'The technician was not changed: the office has taken this proposal back. Your pro stays the same.'
     : /technician unavailable/.test(m) ? 'The technician was not changed: the proposed technician cannot take jobs now. Your pro stays the same, and the office can propose someone else.'
     : 'The technician was not changed: the request is no longer open. Your pro stays the same.';

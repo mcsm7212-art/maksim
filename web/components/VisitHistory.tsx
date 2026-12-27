@@ -18,12 +18,14 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
   const sb = await supabaseServer();
   const rows = (extra(await sb.rpc('visit_history', { b_id: id })) ?? []) as Row[]; // (without it the page of the visit still stands)
   if (!rows.length) return null;
-  const techIds = [...new Set(rows.filter((r) => ['assigned', 'reassigned', 'swap_proposed', 'tech_left'].includes(r.type))
+  const techIds = [...new Set(rows.filter((r) => ['assigned', 'reassigned', 'swap_proposed', 'tech_left', 'turned_back', 'tech_kept'].includes(r.type))
     .flatMap((r) => [r.payload?.from, r.payload?.to]).filter((x) => typeof x === 'string' && ID.test(x)))];
   const { data: ps } = techIds.length ? await sb.from('pros').select('id, display_name').in('id', techIds) : { data: [] as any[] };
   const tech = new Map<string, string>(((ps ?? []) as any[]).map((p) => [p.id, p.display_name]));
   const t = (x: unknown) => (typeof x === 'string' && x ? inlineSlot(x, tr) : '');
   const nm = (x: unknown) => (typeof x === 'string' && tech.get(x)) || tr('a technician');
+  // (somebody without a name is said by their part in it: "office", not "NovaFides member · office")
+  const by = (r: Row): string => (r.actor && !(r.actor === 'NovaFides member' && ROLE[r.actor_role]) ? shownName(r.actor, tr) : '');
   const what = (r: Row): string => {
     const p = r.payload ?? {};
     switch (r.type) {
@@ -36,6 +38,8 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
       case 'swap_accepted': return tr('The client agreed to the new technician');
       case 'swap_declined': return tr('The client kept the technician');
       case 'tech_left': return tr('{name} left the team: the visit needs another technician', { name: nm(p.from) });
+      case 'turned_back': return tr('{name} set off and then could not make it', { name: nm(p.from) });
+      case 'tech_kept': return tr('The office kept {name} on the visit', { name: nm(p.to) });
       case 'office_time': return tr('Set a new arrival time: {time}', { time: t(p.to) });
       case 'rescheduled': return tr('Moved the visit: {a} → {b}', { a: t(p.from), b: t(p.to) });
       case 'visit_hours': return tr('The visit takes {time}', { time: lengthWords(Number(p.to) || null, tr.lang) });
@@ -59,7 +63,7 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
         {rows.map((r, i) => <li key={i}>
           <span className="mu xs num">{t(r.created_at)}</span>
           <span className="sm">{what(r)}</span>
-          <span className="mu xs">{r.actor_role === 'site' ? tr('NovaFides') : [r.actor && shownName(r.actor, tr), ROLE[r.actor_role] ? tr(ROLE[r.actor_role]) : ''].filter(Boolean).join(' · ')}</span>
+          <span className="mu xs">{r.actor_role === 'site' ? tr('NovaFides') : [by(r), ROLE[r.actor_role] ? tr(ROLE[r.actor_role]) : ''].filter(Boolean).join(' · ')}</span>
         </li>)}
       </ol>
     </details>

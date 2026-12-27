@@ -3,6 +3,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
+import { goneSay } from '@/lib/gone';
 import { justNow, LOST, LOST_PRESS, pressedAgain, refused as said } from '@/lib/lost';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placedFrom, placePhotos } from '@/lib/photo-place';
@@ -20,10 +21,12 @@ const TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
 const writer = async () => (isLive() ? await getMe() : null), gone = (): S => ({ error: isLive() ? SIGNED_OUT : DEMO });
 async function who(next: string) { if (!isLive()) return null; const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return me; }
 /** What the database refused, in kind words: a phone or a rude word in the text, a block between the two, the daily limit. */
-const refused = (m: string) => openRefusal(m) ?? (/lounge: pick a day/.test(m) ? 'Pick today or a later day, up to 6 months ahead.' : null) ?? blockedSay(m) ?? (/limit/.test(m) ? 'You reached today’s limit. Try again tomorrow.' : NOT_SENT);
+const refused = (m: string) => openRefusal(m) ?? (/lounge: pick a day/.test(m) ? 'Pick today or a later day, up to 6 months ahead.' : null) ?? blockedSay(m) ?? (/limit/.test(m) ? 'You reached the limit for 24 hours. Try again later.' : NOT_SENT);
 /** Words that were not taken, and a button without words: refused, or no answer came (then nobody knows whether it was done, lib/lost). */
 const notSent = (e: { code?: string; message: string }) => (said(e.code) ? refused(e.message) : LOST);
 const notSaved = (e: { code?: string; message: string }): S => ({ error: blockedSay(e.message) ?? (said(e.code) ? NOT_SAVED : LOST_PRESS) });
+/** A button under a record that is not there any more says so (lib/gone). */
+const goneOr = async (sb: Awaited<ReturnType<typeof supabaseServer>>, table: Parameters<typeof goneSay>[1], id: string | number, e: { code?: string; message: string }): Promise<S> => { const gone = await goneSay(sb, table, id, e); return gone ? { error: gone } : notSaved(e); };
 /** The same words sent again: the answer to the first press was lost, or it was tapped twice. What this person wrote here within a day and is the
  *  same word for word stands already and is not written a second time (as with a request, lib/requests); anything changed is a new record. */
 const dayAgo = () => new Date(Date.now() - 864e5).toISOString();
@@ -71,7 +74,7 @@ export async function answerQuestion(_p: S, f: FormData): Promise<S> {
   const sb = await supabaseServer(), { error } = await sb.from('answers').insert({ question_id: q, pro_id: me.id, body });
   // (one answer from each pro: when these very words stand there, the first press did its work)
   const there = error && (await sb.from('answers').select('body').eq('question_id', q).eq('pro_id', me.id).maybeSingle()).data?.body === body;
-  if (error && !there) return { error: error.code === '23505' ? 'You already answered this question.' : notSent(error) };
+  if (error && !there) return { error: error.code === '23505' ? 'You already answered this question.' : (await goneSay(sb, 'questions', q, error)) ?? notSent(error) };
   revalidatePath(`/questions/${q}`); revalidatePath('/questions'); revalidateTag('answered-questions'); // shown from now on to people who type the same (/api/similar)
   return { ok: 'ok' };
 }
@@ -90,7 +93,7 @@ export async function voteAnswer(_p: S, f: FormData): Promise<S> {
   const sb = await supabaseServer(); const id = Number(f.get('id'));
   const { error } = f.get('on') === '1' ? await sb.from('answer_votes').insert({ answer_id: id, user_id: me.id })
     : await sb.from('answer_votes').delete().eq('answer_id', id).eq('user_id', me.id);
-  if (error && error.code !== '23505') return notSaved(error);
+  if (error && error.code !== '23505') return goneOr(sb, 'answers', id, error);
   revalidatePath(`/questions/${q}`);
   return { ok: 'ok' };
 }
@@ -99,8 +102,8 @@ export async function markBest(_p: S, f: FormData): Promise<S> {
   const q = str(f, 'question');
   const me = await who(`/questions/${q}`); if (!me) return { error: DEMO };
   const a = str(f, 'id');
-  const { error } = await (await supabaseServer()).rpc('mark_best', { q, a: a ? Number(a) : null });
-  if (error) return notSaved(error);
+  const sb = await supabaseServer(), { error } = await sb.rpc('mark_best', { q, a: a ? Number(a) : null });
+  if (error) return /answer not found/.test(error.message) ? goneOr(sb, 'answers', Number(a), error) : goneOr(sb, 'questions', q, error);
   revalidatePath(`/questions/${q}`);
   return { ok: 'ok' };
 }
@@ -155,7 +158,7 @@ export async function loungeReply(_p: S, f: FormData): Promise<S> {
   const talk = sb.from('lounge_replies').select('pro_id, body').eq('post_id', post), { data: last, error: unread } = await (pressedAgain(f)
     ? talk.eq('pro_id', me.id).eq('body', body).gte('created_at', justNow()) : talk.gt('created_at', dayAgo()).order('created_at', { ascending: false })).limit(1).maybeSingle(); if (unread) return { error: NOT_SENT };
   const { error } = last?.pro_id === me.id && last.body === body ? { error: null } : await sb.from('lounge_replies').insert({ post_id: post, pro_id: me.id, body });
-  if (error) return { error: notSent(error) };
+  if (error) return { error: (await goneSay(sb, 'lounge_posts', post, error)) ?? notSent(error) };
   revalidatePath('/lounge', 'layout');
   return { ok: 'ok' };
 }
@@ -176,7 +179,7 @@ export async function ideaVote(_p: S, f: FormData): Promise<S> {
   const sb = await supabaseServer(); const post = str(f, 'id');
   const { error } = f.get('off') ? await sb.from('lounge_votes').delete().eq('post_id', post).eq('pro_id', me.id)
     : await sb.from('lounge_votes').insert({ post_id: post, pro_id: me.id });
-  if (error && error.code !== '23505') return notSaved(error);
+  if (error && error.code !== '23505') return goneOr(sb, 'lounge_posts', post, error);
   revalidatePath('/lounge', 'layout');
   return { ok: 'ok' };
 }

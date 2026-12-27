@@ -53,7 +53,7 @@ export default async function Work() {
 
       {/* notes about these links lead here (#links) */}
       <h2 className="h3" id="links" style={{ scrollMarginTop: 90 }}>{tr('Reviews on other sites')}</h2>
-      <ActionForm action={saveExtLinks} className="card formcard" style={{ marginBottom: 18 }} okText>
+      <ActionForm action={saveExtLinks} draft="links" settings className="card formcard" style={{ marginBottom: 18 }} okText>
         <p className="mu sm" style={{ margin: 0 }}>{tr('Already have reviews on Yelp, Google or Thumbtack? Add the links: clients see buttons to your profiles there and can read your history. We show only links, never copy ratings.')}</p>
         {EXT_SITES.map((x) => <label key={x.key} className="f">{x.name}<input className="inp" name={x.key} type="url" defaultValue={p.ext_links?.[x.key] ?? ''} placeholder={x.hint} /></label>)}
         <span className="mu xs">{p.ext_checked_at ? `✓ ${tr('NovaFides checked that these profiles belong to this pro.')}` : tr('After you save, a NovaFides admin checks that the profiles are yours.')}</span>
@@ -61,7 +61,7 @@ export default async function Work() {
       </ActionForm>
 
       <h2 className="h3" id="terms" style={{ scrollMarginTop: 90 }}>{tr('My terms for clients')}</h2>
-      <ActionForm action={saveTerms} className="card formcard" style={{ marginBottom: 18 }} okText>
+      <ActionForm action={saveTerms} draft="terms" settings className="card formcard" style={{ marginBottom: 18 }} okText>
         <label className="f">{tr('Auto-reply when a client writes (in English, optional)')}
           <textarea className="inp" name="auto_reply" maxLength={300} defaultValue={p.auto_reply ?? ''} placeholder={tr('e.g. Thanks for your message! I am on a job and will answer after 6pm.')} style={{ minHeight: 64 }} /></label>
         <span className="mu xs">{tr('Sent once when a client writes and you have not written in that chat for 12 hours. It is marked as an auto-reply and does not count as your reply time.')}</span>
@@ -106,7 +106,7 @@ export default async function Work() {
       </ActionForm>
 
       <Link className="card desk-link" href="/friends?tab=friends" style={{ display: 'block', padding: '14px 16px', textDecoration: 'none', color: 'var(--ink)' }}>
-        <b>🛠 {tr('Friends and messages from other pros')}</b><br /><span className="mu sm">{tr('Moved to your pro network: friends, who can write to you, pros you need, stores and tools.')} →</span>
+        <b>🛠 {tr('Friends and messages from other pros')}</b><br /><span className="mu sm">{tr('They are in “My pro friends” now: friends, who can write to you, Pros I need, stores and tools.')} →</span>
       </Link>
     </div></section>
   );

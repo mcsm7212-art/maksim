@@ -5,13 +5,15 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { useLang, useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes } from '@/lib/code-kept';
+import { CODE_WAIT as WAIT, noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { keepFirstLang } from '@/lib/first-lang';
 import { pageUid } from '@/lib/drafts';
 import Phrase from '@/components/Phrase';
 
 const LAST = 'nf_last_email'; // this device remembers who signed in last, for "Continue as …"
-const WAIT = 60;              // seconds before a new code can be sent (the mail server allows one a minute)
-const LIFE = 60;              // minutes a code works (as the email says)
+/** Where to go after the sign-in, with the place on that page which the link named ("#review"): the server that sent the person here
+ *  does not see it, the browser keeps it in the address of this page. */
+const place = (next: string) => (next.includes('#') || !/^#[\w-]{1,80}$/.test(location.hash) ? next : next + location.hash);
 const mask = (e: string) => { const [u, d] = e.split('@'); return d ? `${u.slice(0, 1)}•••@${d}` : e; };
 
 // Email sign-in with a 6-digit code (the link in the email works too). No passwords, no other fields:
@@ -30,9 +32,8 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const router = useRouter(); const t = useT(); const lang = useLang();
   const codeRef = useRef<HTMLInputElement>(null);
-  const tried = useRef('');
+  const tried = useRef(''), cut = useRef(''); // the code sent last by itself; the one whose answer did not come
   const lock = useRef(false); // one send or check at a time, also between fast taps
-  const offline = (m: string) => /failed to fetch|load failed|network|fetch/i.test(m);
 
   useEffect(() => { try { const e = localStorage.getItem(LAST); if (e && e.includes('@')) setLast(e); } catch { /* private mode */ } }, []);
   // A code is on its way already (the phone loaded the page again while the person was in the mail program): its field comes back.
@@ -51,7 +52,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     if (lock.current) return;
     lock.current = true; setBusy(true);
     const { error } = await supabaseBrowser().auth.signInWithOtp({
-      email: addr, options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`, data: { terms_version: LEGAL_VERSION } },
+      email: addr, options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(place(next))}`, data: { terms_version: LEGAL_VERSION } },
     });
     lock.current = false; setBusy(false);
     // The mail server allows one code a minute and a few an hour for each email address. Asked again within the minute, it sends
@@ -59,10 +60,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     const before = error && !again ? sentJustNow(error.message) : null;
     if (error && before === null) {
       setMany(tooManyCodes(error.message));
-      setMsg(sentJustNow(error.message) !== null ? t('A code was sent less than a minute ago. Wait a minute, then send a new one.')
-        : tooManyCodes(error.message) ? t('Too many codes were sent to this email. Please wait an hour and try again, or use the last code you got.')
-        : offline(error.message) ? t('No connection. Check the internet and try again.')
-        : /invalid/i.test(error.message) ? t('This does not look like an email address. Check it and try again.') : t('The code was not sent. Check the connection and try again.'));
+      setMsg(sendError(error, t));
       return;
     }
     // Count the codes sent to this address only (another address starts again).
@@ -78,12 +76,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
     if (error) {
       lock.current = false; setBusy(false);
-      // The server says only "expired or invalid", so tell the two apart by the time the code was sent.
-      setMsg(offline(error.message) ? t('No connection. Check the internet and try again.')
-        : Date.now() - sentAt > LIFE * 60_000 ? t('This code has expired. Send a new code below.')
-        : /too many|rate/i.test(error.message) ? t('Too many tries. Wait a few minutes, then try again or send a new code.')
-        : sends > 1 ? t('That code is not right. Use the code from the newest email.')
-        : t('That code is not right. Check the 6 digits and try again.'));
+      setMsg(verifyError(error, sentAt, sends, t, cut.current === token)); if (noAnswer(error)) cut.current = token;
       return;
     }
     // Signed in: the form stays locked until the next page opens.
@@ -92,8 +85,8 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);
     // This tab was another account's until now (its sign-in had ended): a new load, and nothing of its pages is left here.
-    if (pageUid() && pageUid() !== data.user?.id) { location.replace(next); return; }
-    router.replace(next); router.refresh();
+    if (pageUid() && pageUid() !== data.user?.id) { location.replace(place(next)); return; }
+    router.replace(place(next)); router.refresh();
   }
   const left = Math.max(0, WAIT - Math.floor((now - sentAt) / 1000));
   // No more codes this hour, but the last one may still be good (it came to another phone, or this page was closed): its field.

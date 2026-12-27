@@ -31,7 +31,7 @@ export async function reportThing(_p: S, f: FormData): Promise<S> {
   const sb = await supabaseServer();
   const { error } = await sb.from('user_reports').insert({ what, thing_id: id, kind, body: words });
   // reported already: the block may still be what the person came for
-  if (error && error.code !== '23505') return { error: !refused(error.code) ? LOST : error.message.startsWith('report limit') ? 'You sent 10 reports today. Please try again tomorrow.' : error.message.startsWith('report: your own') ? 'This is yours. You can delete it yourself.' : 'Could not send. Please try again.' };
+  if (error && error.code !== '23505') return { error: !refused(error.code) ? LOST : error.message.startsWith('report limit') ? 'You sent 10 reports in 24 hours. Please try again later.' : error.message.startsWith('report: your own') ? 'This is yours. You can delete it yourself.' : 'Could not send. Please try again.' };
   const block = f.get('block') === '1' && t.authorId !== '' && t.authorId !== me.id;
   if (block) {
     const { error: e } = await sb.from('user_blocks').upsert({ user_id: me.id, blocked_id: t.authorId }, { onConflict: 'user_id,blocked_id', ignoreDuplicates: true });

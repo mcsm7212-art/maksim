@@ -39,7 +39,7 @@ const twinIds = (list?: Twin[]) => (list ?? []).map((x) => x.id).join(' ');
 const visitsSay = (tr: T, v: Visits | undefined, office: string | null) => {
   if (!v) return ''; const back = office ? v.back : 0, closes = v.closes + v.back - back;
   return [closes ? tr('Open visits that will be closed: {n}. The clients get a note.', { n: closes }) : '', back ? tr('Open visits that go back to the office of {company}: {n}. The clients get a note.', { company: office!, n: back }) : '',
-    v.on ? tr('Under way right now: {n}. These visits go on.', { n: v.on }) : ''].filter(Boolean).join(' ') || tr('There are no open visits.');
+    v.quotes ? tr('Open quotes that will be closed: {n}. The clients get a note.', { n: v.quotes }) : '', v.on ? tr('Under way right now: {n}. These visits go on.', { n: v.on }) : ''].filter(Boolean).join(' ') || tr('There are no open visits.');
 };
 
 /** "Do not approve", "Refuse again" or "Stop this page": says first what happens, and does not go without the reason the person will read. */
@@ -127,7 +127,7 @@ export function ProCheck({ p, r, at, visits, twins, tr, lang }: { p: any; r?: Re
       </div>
       <button className="btn">{tr('Approve')}</button>
     </ActionForm>);
-  const no = <RefuseStep key={r?.at} page={{ kind: 'pro', id: p.id, name: p.display_name, status: p.status, office: co?.status === 'verified' ? co.name : null, visits: visits ?? { closes: 0, back: 0, on: 0 }, card: p.card ?? '', ...stoodOf(r) }} at={at} tr={tr} />;
+  const no = <RefuseStep key={r?.at} page={{ kind: 'pro', id: p.id, name: p.display_name, status: p.status, office: co?.status === 'verified' ? co.name : null, visits: visits ?? { closes: 0, back: 0, on: 0, quotes: 0 }, card: p.card ?? '', ...stoodOf(r) }} at={at} tr={tr} />;
   const reach = <Reach who={p.id} name={p.display_name} />;
   if (shut(r)) return <Closed name={p.display_name} what={tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} r={r} reach={reach} tr={tr} lang={lang}>{form}</Closed>;
   return <article className="card formcard">{form}{no}{reach}</article>;
@@ -146,7 +146,7 @@ export function CompanyCheck({ c, r, at, auto, visits, twins, tr, lang }: { c: a
         {Boolean(twins?.length) && <label className="rep-opt"><input type="checkbox" name="both" required /> <span>{tr('Both pages may have this license')}</span></label>}<button className="btn">{tr('Approve')}</button></>
         : <span className="note sm">{tr('No right license number: a company cannot be approved without one. Refuse it and write that the number is needed.')}</span>}
     </ActionForm>);
-  const no = <RefuseStep key={r?.at} page={{ kind: 'company', id: c.id, name: c.name, status: c.status, office: null, visits: visits ?? { closes: 0, back: 0, on: 0 }, card: c.card ?? '', ...stoodOf(r) }} at={at} tr={tr} />;
+  const no = <RefuseStep key={r?.at} page={{ kind: 'company', id: c.id, name: c.name, status: c.status, office: null, visits: visits ?? { closes: 0, back: 0, on: 0, quotes: 0 }, card: c.card ?? '', ...stoodOf(r) }} at={at} tr={tr} />;
   const reach = c.owner_id ? <Reach who={c.owner_id} name={c.name} company /> : null;
   if (shut(r)) return <Closed name={c.name} what={trade} r={r} reach={reach} tr={tr} lang={lang}>{form}</Closed>;
   return <article className="card formcard">{form}{no}{reach}</article>;
@@ -187,6 +187,8 @@ export function LicenseCheck({ p, covered, twins, tr }: { p: any; covered?: stri
 /** A license that was confirmed once and is not active in the official list now. `who`: the pro, or the owner of the company. */
 export function LicenseEnded({ x, who, visits, covered, tr }: { x: any; who?: string | null; visits?: Visits; covered?: string; tr: T }) {
   const co = x.kind === 'company'; const fields = { kind: x.kind as string, id: x.id as string, lic: x.license_no as string };
+  // (the visits of a pro that only this license allows, licenses_lapsed in 0112: they stay open, and their clients decide)
+  const need = !co && x.visits > 0 ? ` ${tr('Open visits that need this license: {n}. They cannot start then, and the clients get a note.', { n: x.visits })}` : '';
   return (
     <article className="card formcard lic-q">
       <span><Link href={co ? `/company/${x.slug}` : `/pro/${x.slug}`} target="_blank"><b>{x.name}</b></Link> <span className="mu sm">· {co && `${tr('Company')} · `}{tr('License')} <b>#{x.license_no}</b></span></span>
@@ -195,7 +197,7 @@ export function LicenseEnded({ x, who, visits, covered, tr }: { x: any; who?: st
       <div className="chips">
         <Press action={licenseEnded}>{Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn">✓ {tr('Still active')}</button></Press>
         <PressStep act={licenseEnded} fields={{ ...fields, gone: '1' }} label={`✕ ${tr('It ended')}`} who={x.name} ask={tr('Has the license of {name} ended?', { name: x.name })}
-          note={co ? `${tr('Clients will not see the company page until a number that is active is sent.')} ${visitsSay(tr, visits, null)}` : covered ? tr(STAY, { company: covered }) : tr('Jobs of $1,000 or more and jobs with a permit are closed until the pro sends an active number. The pro gets a note.')} yes={tr('Yes, it ended')} />
+          note={co ? `${tr('Clients will not see the company page until a number that is active is sent.')} ${visitsSay(tr, visits, null)}` : `${covered ? tr(STAY, { company: covered }) : tr('Jobs of $1,000 or more and jobs with a permit are closed until the pro sends an active number. The pro gets a note.')}${need}`} yes={tr('Yes, it ended')} />
       </div>
       {who && <Reach who={who} name={x.name} company={co} />}
     </article>);

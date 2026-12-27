@@ -51,6 +51,8 @@ export default async function Question({ params }: Props) {
   const { q, answers } = data;
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
+  // my question without an answer: does any checked pro here do this trade? (an addition: a number that did not come says nothing)
+  const nobody = mineQ && !answers.length && q.trade && sb ? (await sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false).eq('trade', q.trade)).count === 0 : false;
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
   const { chat: closed } = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write
   return (
@@ -91,10 +93,10 @@ export default async function Question({ params }: Props) {
             </div>
           </article>
         ))}
-        {!answers.length && <div className="card empty">{tr(mineQ ? 'No answers yet. Local pros will see your question and reply here; you will get a notification.' : 'No answers yet.')}</div>}
+        {!answers.length && <div className="card empty">{tr(mineQ && nobody ? 'No answers yet. No checked pro of this trade is here yet. Your question waits: when one joins, the site shows it to them.' : mineQ ? 'No answers yet. Local pros will see your question and reply here; you will get a notification.' : 'No answers yet.')}</div>}
       </div>
 
-      {canAnswer && <ActionForm action={answerQuestion} className="card formcard" style={{ marginTop: 16 }}>
+      {canAnswer && <ActionForm action={answerQuestion} draft={`qa_${q.id}`} className="card formcard" style={{ marginTop: 16 }}>
         <b>{tr('Your answer')}</b><input type="hidden" name="question" value={q.id} />
         <textarea className="inp" name="body" aria-label={tr('Your answer')} maxLength={2000} required style={{ minHeight: 110 }} placeholder={tr('Explain what it likely is, what to check safely, and what a fix usually costs. Clients can book you right from your answer.')} />
         <OpenText />

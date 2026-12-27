@@ -10,6 +10,8 @@ export const BOOK_KEY = /^nf_book_/;
  *  one never come into the request after another. */
 export const bookKey = (who: { pro?: string; company?: string }, estimate: boolean, from = '') => `nf_book_${who.pro ?? `co_${who.company ?? ''}`}${estimate ? '_e' : ''}${from ? `_${from}` : ''}`;
 export const picsKey = (draft: string) => `${draft}_pics`;
+/** Where the photos stay that were picked in a form which keeps its words under this name (components/KeepForm): in this tab, until it is sent. */
+export const formPics = (id: string) => picsKey(`nf_book_form_${id}`);
 /** Marks in this tab that "Sign out" was pressed here, until the next page (components/SignOut, components/DraftOwner). */
 export const LEFT = 'nf_left';
 /** Whose account this browser is in: '' for a guest, and still the account after a sign-in that only ran out (components/DraftOwner,

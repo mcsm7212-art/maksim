@@ -14,6 +14,7 @@ import { ownPhotoUrl } from '@/lib/photos';
 import { readExtLinks } from '@/lib/ext-sites';
 import { OTHER_NOW, otherNow } from '@/lib/signed-out';
 import { knownFromForm, knownFromRows, MAX_SKILLS, mergeServices, wasOf } from '@/lib/profile-known';
+import { companyChanges, companyFromForm, companyFromRow, companyWas } from '@/lib/company-known';
 import { pacificParts } from '@/lib/time';
 import { HOURS_WRONG, mergeWeek, NO_DAY, saveWeek, weekOf } from '@/lib/week-hours';
 import { emptyJob, OWN_NAME, OWN_TWICE, ownLicense, ownNeedsLicense, ownProblem } from './own-jobs';
@@ -309,13 +310,14 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
 }
 
 /** The same checks at sign-up and in an edit of a company page, each refusal in words (the database keeps to the same limits:
- *  public.company_limits and companies_clean_words). */
-function companyProblem(f: FormData): string | null {
-  const name = str(f, 'name', 500), since = str(f, 'since'), warranty = str(f, 'warranty'), year = pacificParts(new Date()).y;
-  if (name.length < 3) return 'Enter the company name.';
+ *  public.company_limits and companies_clean_words). `changed`: only a changed text is checked, as in the database. */
+function companyProblem(f: FormData, changed: (k: 'name' | 'city' | 'since' | 'warranty' | 'about') => boolean = () => true): string | null {
+  const v = (k: 'name' | 'city' | 'since' | 'warranty' | 'about', max?: number) => (changed(k) ? str(f, k, max) : '');
+  const name = v('name', 500), since = v('since'), warranty = v('warranty'), year = pacificParts(new Date()).y;
+  if (changed('name') && name.length < 3) return 'Enter the company name.';
   if (name.length > 80) return 'The company name is up to 80 letters: make it shorter.';
-  if (badText([name, str(f, 'about', 2000), str(f, 'city', 60)].join(' '))) return 'Please remove rude or offensive words. Clients see this text.';
-  if (nonLatin([name, str(f, 'city', 60)].join(' ')) || notEnglish(str(f, 'about', 2000))) return ENGLISH_ONLY;
+  if (badText([name, v('about', 2000), v('city', 60)].join(' '))) return 'Please remove rude or offensive words. Clients see this text.';
+  if (nonLatin([name, v('city', 60)].join(' ')) || notEnglish(v('about', 2000))) return ENGLISH_ONLY;
   if (since && !(/^\d{4}$/.test(since) && Number(since) >= 1850 && Number(since) <= year)) return 'Check the year the company started: four digits, not later than this year.';
   if (warranty && !(/^\d{1,3}$/.test(warranty) && Number(warranty) <= 120)) return 'The labor warranty is from 0 to 120 months.';
   return null;
@@ -369,18 +371,25 @@ export async function updateCompany(_p: JoinState, f: FormData): Promise<JoinSta
   if (!co) redirect('/join/company');
   // Only the owner changes the page: the database changes nothing for a manager, and says nothing about it.
   if (co.role !== 'owner') return { error: 'Only the owner changes the company page.' };
-  const cp = companyProblem(f); if (cp) return { error: cp };
-  const logoUrl = str(f, 'logo_url', 500);
   const sb = await supabaseServer();
+  // Only what was changed on this page is written (lib/company-known), and the answer names the parts that are newer on the site.
+  const { data: cur, error: e0 } = await sb.from('companies').select('name, city, since_year, warranty_months, about, accent, base_theme, logo_url').eq('id', co.id).maybeSingle();
+  if (e0 || !cur) return { error: AGAIN };
+  const saved = companyFromRow(cur), { mine, newer } = companyChanges(companyFromForm(f), companyWas(f) ?? saved, saved);
+  const cp = companyProblem(f, mine); if (cp) return { error: cp };
+  const logoUrl = str(f, 'logo_url', 500);
   const patch: Record<string, unknown> = {
-    name: str(f, 'name', 80), city: str(f, 'city', 60), since_year: Number(str(f, 'since')) || null, warranty_months: Number(str(f, 'warranty')) || 0,
-    about: str(f, 'about', 800), accent: isHex(f.get('accent')) ? String(f.get('accent')) : '#B57A50',
-    base_theme: ['dark', 'graphite', 'light', 'teal'].includes(str(f, 'base')) ? str(f, 'base') : 'dark',
+    ...(mine('name') ? { name: str(f, 'name', 80) } : {}), ...(mine('city') ? { city: str(f, 'city', 60) } : {}), ...(mine('about') ? { about: str(f, 'about', 800) } : {}),
+    ...(mine('since') ? { since_year: Number(str(f, 'since')) || null } : {}), ...(mine('warranty') ? { warranty_months: Number(str(f, 'warranty')) || 0 } : {}),
+    ...(mine('accent') ? { accent: isHex(f.get('accent')) ? String(f.get('accent')) : '#B57A50' } : {}),
+    ...(mine('base') ? { base_theme: ['dark', 'graphite', 'light', 'teal'].includes(str(f, 'base')) ? str(f, 'base') : 'dark' } : {}),
+    ...(mine('logo') && (logoUrl ? ownPhotoUrl(logoUrl, me.id) : f.get('logo_removed') === '1') ? { logo_url: logoUrl || null } : {}), // (no picture: “Remove the logo”)
   };
-  if (logoUrl && ownPhotoUrl(logoUrl, me.id)) patch.logo_url = logoUrl;
-  else if (f.get('logo_removed') === '1') patch.logo_url = null; // “Remove the logo”
-  const { data: done, error } = await sb.from('companies').update(patch).eq('id', co.id).select('id');
-  return error ? { error: companyError(error.message) } : done?.length ? { saved: true } : { error: AGAIN };
+  if (Object.keys(patch).length) {
+    const { data: done, error } = await sb.from('companies').update(patch).eq('id', co.id).select('id');
+    if (error || !done?.length) return { error: error ? companyError(error.message) : AGAIN };
+  }
+  return { saved: true, ...(newer.length ? { newer } : {}) };
 }
 
 // "My trade is not in the list": saved for NovaFides admins.

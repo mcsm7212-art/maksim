@@ -12,7 +12,7 @@ import { callName } from '@/lib/display-name';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
-import { inviteById, invitePlace, mayInvite } from '@/lib/job-invites';
+import { inviteById, invitePlace, inviteState, mayInvite } from '@/lib/job-invites';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { asFriend, closedToMe, FRIEND_COLS, myFriends, type Friend } from '@/lib/social';
@@ -115,7 +115,9 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   const friends = all.filter((f) => f.kind === 'friend' && f.checked);
   const need = (helpers ?? []).map((h) => h.helper).filter((p) => p?.status === 'verified' && !p.is_demo && !friends.some((f) => f.id === p.id)).map((p) => asFriend(p, 'outgoing'));
   const { mate: closed } = await closedToMe([...friends, ...need, ...(to ? [to] : [])].map((f) => f.id));
-  const line = (f: Friend): WhoGroup['people'][number] => ({ id: f.id, name: f.name, state: licState(f), about: `${tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} · ${tr(licWord(f))}` });
+  // who said no to this very job is named as such: they are still in the list, for another day
+  const no = old && (old.status === 'no' || (old.status === 'cancelled' && old.closedBy === old.toId)) ? old.toId : null, noName = no ? [...all, ...need].find((f) => f.id === no)?.name ?? '' : '';
+  const line = (f: Friend): WhoGroup['people'][number] => ({ id: f.id, name: f.name, state: licState(f), about: `${tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} · ${tr(licWord(f))}${f.id === no ? ` · ${tr('said no to this job')}` : ''}` });
   const groups: WhoGroup[] = [{ label: tr('Friends'), people: friends.filter((f) => !closed.has(f.id)).map(line) }, { label: tr('Pros I need'), people: need.filter((f) => !closed.has(f.id)).map(line) }];
   const when = (iso: string) => slotLabel(iso, tr).join(' · ');
 
@@ -125,12 +127,14 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
 
   return page(<>
     <p className="mu sm" style={{ marginTop: 0 }}>{tr('They answer “Yes” or “Can’t make it”. After a “Yes” the job stands in both calendars, and they see the address and your phone.')}</p>
+    {no && !to && <p className="mu sm">{inviteState(old!, true, noName, tr).text}. {tr('Pick somebody else, or another day for the same colleague.')}</p>}
     {asked && !visit && <p className="note sm">{tr('Nobody can be invited to this visit now: it is not confirmed yet, its day has passed, or your company’s office staffs it. You can fill in the day and the address yourself.')}</p>}
-    <ActionForm action={sendInvite} className="card formcard" keep>
+    <ActionForm action={sendInvite} draft={`helper_${visit?.id ?? old?.id ?? uuid(sp.post) ?? ''}`} className="card formcard" keep>
       {to ? <><input type="hidden" name="who" value={to.id} />
           <Person f={to} tr={tr}><Link className="xs" href={keep({ to: null })}>{tr('Pick somebody else')}</Link></Person>
           <LawNote name={callName(to.name)} state={licState(to)} /></>
-        : <WhoPicker groups={groups} />}
+        : <><WhoPicker groups={groups} />
+          <span className="mu xs">{tr('Nobody here fits?')} <Link className="tap" href="/friends?tab=friends#find">{tr('Find a pro')}</Link> · <Link className="tap" href="/lounge?kind=help&new=1">{tr('Ask all pros in the Lounge')}</Link></span></>}
 
       {visit ? <div className="note sm" style={{ margin: 0 }}><input type="hidden" name="visit" value={visit.id} />
           {tr('For your visit')}: <Link href={`/orders/${visit.id}`}><b>{visit.name}</b></Link> · {when(visit.at)}{visit.client && ` · ${visit.client}`}<br />

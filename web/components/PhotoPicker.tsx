@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { isLive } from '@/lib/supabase/config';
 import { canRead, shrink, uploadClosedPhotos, uploadEach, type Up } from '@/lib/upload';
 import { MEDIUM_PX } from '@/lib/photo-info';
-import { dropForeign, onCameIn, unsent, writer } from '@/lib/drafts';
+import { dropForeign, formPics, onCameIn, unsent, writer } from '@/lib/drafts';
 import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
@@ -16,13 +16,15 @@ const asText = (b: Blob) => new Promise<string>((ok, bad) => { const r = new Fil
 const asFile = (x: string) => new File([Uint8Array.from(atob(x.slice(x.indexOf(',') + 1)), (c) => c.charCodeAt(0))], 'photo.jpg', { type: 'image/jpeg' });
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
-export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, tabKey, restore, given, lazy, saved, disabled, closed }: {
+export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, tabKey: ownKey, draft, restore, given, lazy, saved, disabled, closed }: {
   name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[], urls: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
   /** The photos of a form that is not sent yet stay in this tab under this key (sessionStorage) and come back after a reload: the
    *  addresses of those that went up, and a small copy of each one that waits here: for the sign-in (`lazy`: a guest goes to the mail
    *  program for the code, and the phone loads the page again), or because it did not go up. Those that cannot come back are said here, and the picker is marked
    *  `data-lost`, so the form does not go without them by itself. The form takes the key away once it was sent. */
   tabKey?: string;
+  /** The same for a form that keeps its words by components/KeepForm: the name it keeps them under. */
+  draft?: string;
   /** Addresses of photos that went up earlier and come back with the form's own draft (a form that keeps everything in one place). */
   restore?: string[];
   /** Addresses of photos that stand in the picker from the start (`tabKey`: until this tab has a list of its own for the form). */
@@ -36,6 +38,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
 }) {
   // up: uploading now (the tile shows at once and holds its place). failed: the upload did not go through; the photo
   // waits here (marked) and goes up again when the form is sent.
+  const tabKey = ownKey ?? (draft ? formPics(draft) : undefined);
   const [items, setItems] = useState<{ url: string; preview: string; file?: File; failed?: boolean; up?: boolean }[]>([]);
   const root = useRef<HTMLDivElement>(null); const itemsRef = useRef(items); itemsRef.current = items;
   const upload = (files: File[]): Promise<Up[]> => (closed ? uploadClosedPhotos(files, prefix) : uploadEach(files, prefix)).catch(() => files.map(() => ({ why: 'send' as const })));

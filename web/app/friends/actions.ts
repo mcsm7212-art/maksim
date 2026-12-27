@@ -58,15 +58,17 @@ async function addFriend(f: FormData): Promise<S> {
 /** "Decline": the request leaves my list; the sender is not told. */
 async function declineFriend(f: FormData): Promise<S> {
   if (!isLive()) return; const { sb } = await pro(f);
-  const { error } = await sb.rpc('decline_friend', { other: String(f.get('id')) });
-  if (silent(error)) return silent(error); backTo(f, error ? 'error' : 'declined');
+  const other = String(f.get('id')), { error } = await sb.rpc('decline_friend', { other });
+  // (said yes to on another page meanwhile: the database leaves a friend alone, and then nothing was declined)
+  if (silent(error)) return silent(error); backTo(f, error ? 'error' : (await friendKinds()).get(other) === 'friend' ? 'already' : 'declined');
 }
 /** Remove a friend, or take my request back: both sides are cleared, so nothing comes back as a new request. The button
  *  itself says which of the two it was (`was`): after a second tap there is nothing left to look at. */
 async function removeFriend(f: FormData): Promise<S> {
   if (!isLive()) return; const { sb } = await pro(f);
-  const { error } = await sb.rpc('remove_friend', { other: String(f.get('id')) });
-  if (silent(error)) return silent(error); backTo(f, error ? 'error' : f.get('was') === 'friend' ? 'removed' : 'taken');
+  const asked = f.get('was') !== 'friend', { error } = await sb.rpc('remove_friend', { other: String(f.get('id')), asked });
+  // (a request that was accepted meanwhile is a friendship: "Take back" on an old page does not end it, 0111)
+  if (silent(error)) return silent(error); backTo(f, /accepted meanwhile/.test(error?.message ?? '') ? 'accepted' : error ? 'error' : asked ? 'taken' : 'removed');
 }
 
 // "Pros I need": my private list of pros from any trade. Only I see it.

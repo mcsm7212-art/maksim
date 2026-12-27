@@ -4,14 +4,18 @@ import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useLang, useT } from './I18n';
 import { sendForm } from '@/lib/keep-form';
-import { sendError, verifyError } from '@/lib/code-msg';
+import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
-import { cameIn } from '@/lib/drafts';
+import { cameIn, keepInTab } from '@/lib/drafts';
 import { nameError } from '@/lib/first-name';
 import GuestCode from './GuestCode';
 import Phrase from './Phrase';
 
+/** The name and the email of a guest who has not sent anything yet: they stay in this tab, for every form of this kind, like the words of the
+ *  form itself (a reload, another language, a look at another page). Never the tick: that is given anew. Forgotten with the drafts (lib/drafts). */
+const WHO = 'nf_book_guest';
+const readWho = (): { name?: string; email?: string } => { try { return (JSON.parse(sessionStorage.getItem(WHO) ?? '{}') as object | null) ?? {}; } catch { return {}; } };
 /**
  * Put inside any request form. A visitor who is not signed in fills the form as usual, then gives a name and an
  * email here, types the 6-digit code from the email, and the same form is sent. Nothing typed is lost and there is
@@ -25,6 +29,8 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   const [info, setInfo] = useState<string | null>(null); const [sentAt, setSentAt] = useState(0); const [sends, setSends] = useState(0);
   const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const lock = useRef(false); // one send or check at a time, also between fast taps
+  const cut = useRef(''); // the code whose answer did not come
+  const keepWho = (x: { name: string; email: string }) => { try { if (x.name || x.email) keepInTab(WHO, JSON.stringify(x)); else sessionStorage.removeItem(WHO); } catch { /* storage off */ } };
   // What is missing in this part is said by the page itself, beside its field, from the first press on: the browser's own bubble
   // speaks the language of the browser, not of the page.
   const [tried, setTried] = useState(false);
@@ -39,7 +45,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   // phone may load the page again. (The box "I agree" was ticked before the code was sent.)
   const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: loginNext }); setEmail(x.email); setName(x.name ?? ''); setSends(x.n); setSentAt(x.at); setAgree(true); setMany(false); setStep('code'); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { const s = keptSent(loginNext); if (s) toCode(s); }, []);
+  useEffect(() => { const s = keptSent(loginNext), w = readWho(); if (s) toCode(s); else { if (w.name) setName((x) => x || String(w.name)); if (w.email) setEmail((x) => x || String(w.email)); } }, []);
   const form = () => box.current?.closest('form') ?? null;
   // Safari before 15.4 has no :has(): the open gate also marks its form, so the form's own send button is hidden there too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,7 +66,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     lock.current = false; setBusy(false);
     // Asked again within a minute, the mail server sends nothing, but the code on its way works: its field opens as after a send.
     const before = error && !again ? sentJustNow(error.message) : null;
-    if (error && before === null) { setMany(!again && tooManyCodes(error.message)); setMsg(sendError(error.message, t)); return; }
+    if (error && before === null) { setMany(!again && tooManyCodes(error.message)); setMsg(sendError(error, t)); return; }
     toCode({ email: email.trim(), name, at: before ?? Date.now(), n: Math.max(1, sends + (error ? 0 : 1)) });
     if (again) setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.'));
   };
@@ -68,8 +74,8 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     if (lock.current) return;
     lock.current = true; setBusy(true); setMsg(null); setInfo(null); const sb = supabaseBrowser();
     const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
-    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error.message, sentAt, sends, t)); return; }
-    dropSent(); if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
+    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, cut.current === code)); if (noAnswer(error)) cut.current = code; return; }
+    dropSent(); try { sessionStorage.removeItem(WHO); } catch { /* storage off */ } if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);
     lock.current = false; setSigned(true); setBusy(false);
@@ -83,8 +89,8 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
       <h3><i>✉</i>{t('How to reach you')}</h3>
       <span className="mu sm">{t('No password and no separate sign-up page: we email you a 6-digit code, you type it here and the request is sent. When the pro answers, a link to the answer comes to this email.')}</span>
       <div className="row2">
-        <div className="guest-f"><label className="f">{t('Your name')}<input className="inp" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} value={name} onChange={(e) => setName(e.target.value)} onInvalid={quiet} {...lacks.name.has} data-guest="name" /></label>{lacks.name.note}</div>
-        <div className="guest-f"><label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} readOnly={step === 'code'} onChange={(e) => { setEmail(e.target.value); setMany(false); }} onInvalid={quiet} {...lacks.email.has} data-guest="email" /></label>{lacks.email.note}</div>
+        <div className="guest-f"><label className="f">{t('Your name')}<input className="inp" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} value={name} onChange={(e) => { setName(e.target.value); keepWho({ name: e.target.value, email }); }} onInvalid={quiet} {...lacks.name.has} data-guest="name" /></label>{lacks.name.note}</div>
+        <div className="guest-f"><label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} readOnly={step === 'code'} onChange={(e) => { setEmail(e.target.value); keepWho({ name, email: e.target.value }); setMany(false); }} onInvalid={quiet} {...lacks.email.has} data-guest="email" /></label>{lacks.email.note}</div>
       </div>
       <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} {...lacks.agree.has} data-guest="agree" />
         <span><Phrase text={t('I am 18 or older and agree to the {terms} and the {privacy}.')} parts={{ terms: <a href="/terms" target="_blank">{t('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{t('Privacy Policy')}</a> }} /></span></label>

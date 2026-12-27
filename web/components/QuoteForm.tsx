@@ -547,7 +547,8 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
     }
   }, [recent, key]);
   const forget = () => { try { dropDraft(); } catch { /* storage off */ } };
-  const sent = () => { forget(); setTitle(''); setLines(FRESH); setEx(NONE); setSwap(''); setBase(null); };
+  const [went, setWent] = useState(''); // the job whose quote has just gone out: nothing is missing for it now
+  const sent = () => { forget(); setWent(ex.booking || job || ''); setTitle(''); setLines(FRESH); setEx(NONE); setSwap(''); setBase(null); };
   // Sending: mark the draft, and forget it as soon as the server says the quote went out, even if the pro already left the
   // chat (this keeps running; the form's own success step would not run then). Each send has its own mark, and its key is
   // kept with the quote in the database. The same quote sent again while its first send may still be on its way goes with
@@ -730,8 +731,8 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   if (!open) return <button type="button" className="btn ghost sm" onClick={start}>🧾 {t('Send a quote')}</button>;
   // A half-written quote comes back with the job it was begun for. The pro who came from another order is told so, or its price
   // would go to the first one.
-  const came = jobs.find((j) => j.id === job && j.id !== ex.booking);
-  const due = came || ex.booking || lostJob ? undefined : jobs.find((j) => !j.agreed);
+  const came = jobs.find((j) => j.id === job && j.id !== ex.booking && j.id !== went);
+  const due = came || ex.booking || lostJob ? undefined : jobs.find((j) => !j.agreed && !j.now && j.id !== went); // (one whose quote waits for the client's answer needs no other)
   return (
     <ActionForm action={send} className="card formcard quoteform" okText onOk={sent}>
       <input type="hidden" name="conv" value={conv} />

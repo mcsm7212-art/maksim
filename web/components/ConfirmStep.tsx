@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
+import KeepForm, { forgetKept } from '@/components/KeepForm';
 import { useAnswer } from '@/components/useAnswer';
 import { LOST, LOST_PRESS } from '@/lib/lost';
 import { sendKeeping } from '@/lib/keep-form';
@@ -19,7 +20,7 @@ type State = { error?: string; ok?: string } | undefined;
 const nothing = async (): Promise<State> => undefined;
 /** A button that asks once before it acts, in the page (no browser dialog): the question, what happens, "Yes" and "Go back".
  *  Texts come translated (the question names the invoice); `fields` are the form's hidden inputs. */
-export default function ConfirmStep({ action, act, fields, label, who, ask, note, words, must, yes, className = 'btn ghost' }: {
+export default function ConfirmStep({ action, act, fields, label, who, ask, note, words, must, yes, className = 'btn ghost', draft }: {
   action?: (f: FormData) => void | Promise<void>;
   /** instead of `action`: one that answers. What went wrong is said here, under the question; what was done (a text other than
    *  "ok"), beside the button that comes back */
@@ -30,9 +31,11 @@ export default function ConfirmStep({ action, act, fields, label, who, ask, note
   must?: boolean;
   /** whom it is about, for a screen reader: in a list of people the same word stands beside every name */
   who?: string;
+  /** the words stay in this browser under this name until they are sent (components/KeepForm) */
+  draft?: string;
 }) {
   const t = useT(); const [open, setOpen] = useState(false); const q = useRef<HTMLElement>(null); const opener = useRef<HTMLButtonElement>(null); const was = useRef(false); const sending = useRef(false);
-  const [answer, run, pending] = useAnswer<State>(act ?? nothing);
+  const [answer, run, pending] = useAnswer<State>(act ?? nothing, undefined, draft ? () => forgetKept(draft) : undefined);
   // "Go back" ends this question with what was said under it: asked anew, it is a new decision (`over`: the answer that is behind it).
   const [over, setOver] = useState<State>(undefined); const state = answer === over ? undefined : answer; const close = () => { setOver(answer); setOpen(false); };
   useEffect(() => { if (open) q.current?.focus(); else if (was.current) opener.current?.focus(); was.current = open; }, [open]);
@@ -52,6 +55,7 @@ export default function ConfirmStep({ action, act, fields, label, who, ask, note
       <FormError error={!words && state?.error === LOST ? LOST_PRESS : state?.error} />
       <div className="chips"><button className="btn sm">{yes}</button><button type="button" className="btn ghost sm" onClick={close}>{t('Go back')}</button></div>
       </Asked>
+      {draft && <KeepForm id={draft} />}
     </form>
   );
 }

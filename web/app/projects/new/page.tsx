@@ -26,13 +26,13 @@ export default async function NewProject({ searchParams }: { searchParams: Promi
       <div className="eyebrow">{tr('Your home, your story')}</div><h1 className="pt">📸 {tr('Share a project')}</h1>
       <p className="mu">{tr('Show finished work in your home and tag the pro who did it. It goes public after the pro confirms it was their job. Do not show faces, house numbers or anything private.')}</p>
       {!pros.length ? <div className="card empty">{tr('First book a pro or save one with ♥, then you can share a project with their work.')} <Link href="/search">{tr('Find a pro')}</Link></div> :
-      <ActionForm action={createProject} className="card formcard">
+      <ActionForm action={createProject} draft="project" className="card formcard">
         <label className="f">{tr('Who did the work')}
           <select className="inp" name="pro" defaultValue={pros.some((p) => p.id === sp.pro) ? sp.pro : ''} required>
             <option value="" disabled>{tr('Choose a pro')}…</option>
             {pros.map((p) => <option key={p.id} value={p.id}>{p.name} · {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.customTrade }))}</option>)}
           </select></label>
-        <PhotoPicker name="photo_url" prefix="project" max={6} label={tr('Add photos (before and after if you have them)')} required />
+        <PhotoPicker name="photo_url" prefix="project" draft="project" max={6} label={tr('Add photos (before and after if you have them)')} required />
         <label className="f">{tr('A few words (optional)')}<textarea className="inp" name="body" maxLength={1000} placeholder={tr('e.g. New tankless water heater in the garage. Clean work, done in one day.')} /></label>
         <OpenText />
         <button className="btn">{tr('Send to the pro to confirm')}</button>

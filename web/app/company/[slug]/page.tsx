@@ -149,7 +149,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const officeSays = solo ? tr('{company} has one technician: {name} comes to your visit.', { company: c.name, name: solo.name })
     : tr('The office picks an available technician. You see who is coming in your order before the visit.');
   // An estimate is a chat with the office: the booking form makes estimates only with a pro.
-  const estimate = tr('For an estimate, chat with the office below.');
+  const estimate = tr('To ask about a price, write to the office below.');
 
   // The job the client came with: its name, the price a technician here set and the two ways to ask, right under the
   // company's name, so all of it is on the first screen of a phone.

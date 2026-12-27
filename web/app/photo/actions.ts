@@ -28,7 +28,7 @@ async function quotaOk(): Promise<boolean | null> {
 export async function searchByPhoto(jpegBase64: string): Promise<PhotoSearchState> {
   if (!visionEnabled()) return { error: 'Photo search is not switched on yet. Describe the problem in words instead.' };
   if (!okPhoto(jpegBase64)) return { error: 'Could not read this photo. Try another one.' };
-  const left = await quotaOk(); if (!left) return { error: left === null ? 'Photo search is busy right now. Describe the problem in words instead.' : 'You reached today’s limit. Try again tomorrow.' };
+  const left = await quotaOk(); if (!left) return { error: left === null ? 'Photo search is busy right now. Describe the problem in words instead.' : 'You reached the limit for 24 hours. Try again later.' };
   const r = await recognizePhoto(jpegBase64, await getLang());
   if (!r) return { error: 'Photo search is busy right now. Describe the problem in words instead.' };
   if (r.kind !== 'home_job' || !r.services.length) return { error: r.kind === 'unclear' ? 'We could not tell what this is. Try a closer, brighter photo, or describe it in words.' : 'This does not look like a home repair. Try another photo.' };
@@ -47,7 +47,7 @@ export type PartSearchState = {
 export async function findPart(jpegBase64: string): Promise<PartSearchState> {
   if (!visionEnabled()) return { error: 'Photo search is not switched on yet. Describe the problem in words instead.' };
   if (!okPhoto(jpegBase64)) return { error: 'Could not read this photo. Try another one.' };
-  const left = await quotaOk(); if (!left) return { error: left === null ? 'Photo search is busy right now. Describe the problem in words instead.' : 'You reached today’s limit. Try again tomorrow.' };
+  const left = await quotaOk(); if (!left) return { error: left === null ? 'Photo search is busy right now. Describe the problem in words instead.' : 'You reached the limit for 24 hours. Try again later.' };
   const r = await identifyPart(jpegBase64, await getLang());
   if (!r) return { error: 'Photo search is busy right now. Describe the problem in words instead.' };
   if (!r.is_part) return { error: 'We could not tell what this is. Try a closer, brighter photo, or describe it in words.' };

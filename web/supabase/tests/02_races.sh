@@ -48,8 +48,9 @@
 #    third session holds the manager's team row a moment, as a removal does, and "I've paid" waits for it without
 #    holding the job's row (a removal takes the team row and then the job's rows, so the opposite order could be
 #    cancelled as a deadlock). Then "I've paid" first and a real removal at that moment (Codex Part 6 review 5): the
-#    removal waits, the manager was told, and the owner gets both notes once the manager is gone. Then the other way
-#    round: the note goes to the office, not to the manager who left (their open job went back to the office).
+#    removal waits, and the owner gets both notes once the manager is gone (the manager's own go with them since 0109:
+#    a bill of the company is closed to who left it). Then the other way round: the note goes to the office, not to the
+#    manager who left (their open job went back to the office).
 # 20) The client accepts a quote for a new job at the moment its pro joins another company (Codex Part 6 review 5): the
 #    accept waits for the move and is refused, because the client saw the license of the pro's old company; the job is
 #    never made for the new company under a license the client did not see (0078).
@@ -615,8 +616,8 @@ grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine t
 grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
 grep -q 'ERROR' "$T/w" && fail "the client's note failed: $(cat "$T/w")"
 grep -q 'ERROR' "$T/x" && fail "the removal failed: $(cat "$T/x")"
-[ "$(paid $M3 $I5),$(paid $OWN18 $I5),$(paid $OWN18 $I3),$(q "select coalesce(pro_id::text, 'office') from public.bookings where id = '$JOB19'")" = '1,1,1,office' ] \
-  || fail "after the manager left, the owner did not get the notes once each: manager $(paid $M3 $I5), owner $(paid $OWN18 $I5) and $(paid $OWN18 $I3)"
+[ "$(paid $M3 $I5),$(paid $OWN18 $I5),$(paid $OWN18 $I3),$(q "select coalesce(pro_id::text, 'office') from public.bookings where id = '$JOB19'")" = '0,1,1,office' ] \
+  || fail "after the manager left, the owner did not get the notes once each, or the manager kept one about a bill that is closed to them now: manager $(paid $M3 $I5), owner $(paid $OWN18 $I5) and $(paid $OWN18 $I3)"
 # the manager is back on the team and on the job; then the removal first
 q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$M3', 'manager'); update public.pros set company_id = '$CO18' where id = '$M3'; update public.bookings set pro_id = '$M3', status = 'confirmed', chosen_by = 'client' where id = '$JOB19';" >/dev/null
 rm -f "${T:?}"/*.pid

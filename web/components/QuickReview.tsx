@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { submitReview } from '@/app/orders/actions';
+import { soonInSight } from '@/lib/in-sight';
 import { sendKeeping } from '@/lib/keep-form';
 import { useT } from './I18n';
 import KeepForm, { forgetKept } from './KeepForm';
@@ -46,7 +47,7 @@ export function SkillSelects({ values }: { values?: Partial<Record<(typeof SKILL
  */
 export default function QuickReview({ id, name, office }: { id: string; name: string; office?: string }) {
   const t = useT();
-  const [state, run, pending] = useAnswer(submitReview, undefined, () => forgetKept(`review_${id}`));
+  const [state, run, pending] = useAnswer(submitReview, undefined, () => { forgetKept(`review_${id}`); soonInSight('review'); }); // (the thanks stand on the review, where this form was)
   const [n, setN] = useState(0); const [miss, setMiss] = useState(false);
   return (
     <form action={run} className="card quick-review" id="rate" aria-busy={pending}

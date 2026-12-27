@@ -184,7 +184,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           {verified
             ? <details className="fr-add" open={!tips.length}>
                 <summary className="add-own"><i aria-hidden>+</i><b>{tr(tab === 'stores' ? 'Add a store' : 'Add a tool')}</b></summary>
-                <ActionForm action={addTip} className="fr-tipform" okText>
+                <ActionForm action={addTip} draft={`tip_${kind}`} className="fr-tipform" okText>
                   <input type="hidden" name="kind" value={kind} />
                   <input className="inp" name="name" required minLength={2} maxLength={80} placeholder={tr(tab === 'stores' ? 'Store name, e.g. Ferguson' : 'Tool, e.g. Milwaukee M18')} aria-label={tr('Name')} />
                   <input className="inp" name="place" maxLength={60} placeholder={tr(tab === 'stores' ? 'City or area' : 'Where to buy')} aria-label={tr(tab === 'stores' ? 'City or area' : 'Where to buy')} />

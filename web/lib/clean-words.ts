@@ -4,7 +4,7 @@ import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_
 // Russian, also with tricks like sh1t or f*ck. Used to warn in the form; the database refuses them anyway.
 // The lists are kept letter for letter as in the database: scripts/check-open-text.mts compares them.
 /** Anywhere in a word: no ordinary word has these inside ("Matsushita", "niggling" and «скипидар», turpentine, are looked at). */
-export const RUDE_ANY = '(fuck|shit(?!a|o|su|zu|eru)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn(?!chai|sak|thip|tip)|pussy(?![ -]willow)|motherf|mierda|chingad|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп(?!ил|лен)|пидор|(?<!ски)пидар|гандон|pizd|blyad|blyat|pidor|zalup)';
+export const RUDE_ANY = '(fuck|shit(?!a|o|su|zu|eru)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn(?!chai|sak|thip|tip)|pussy(?![ -]willow)|motherf|mierda|chinga(?!ri)|hijuep|hijoput|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп(?!ил|лен)|пидор|(?<!ски)пидар|гандон|pizd|blyad|blyat|pidor|zalup)';
 /** Whole words only ("sex bolt" is a door bolt, "bastard file" is a file). */
 export const RUDE_WORD = '(^|[^a-zа-я])(cock|cocks|sex(?![ -]bolt)|sexy|anal|cum|tits|boobs?|penis|vagina|rape|slut|bastard(?![ -](file|cut|rasp|saw|thread|size))|retard|nude|ass|puta|puto|culo|verga|joto|pinche|жоп[аыуе]|сук[аи]|мудак|мраз[ьи]|еба[лт]|ебл[аио]|zhop[ae]|suka)($|[^a-zа-я])';
 /** At the start of a word: "страхуем" (we insure) and "ослаблять" (to loosen) are ordinary words with the same letters inside. */
@@ -41,6 +41,8 @@ export function looksSpanish(t: string | null | undefined): boolean {
 }
 /** Not English: other alphabets, or Spanish words. Use for texts; for names use nonLatin only. */
 export const notEnglish = (t: string | null | undefined) => nonLatin(t) || looksSpanish(t);
+/** Where another language is allowed, but everybody reads it (a post, a reply to a review): said while it is typed. */
+export const READS_ENGLISH = 'Most clients here read English. If you can, write in English: everyone sees this, and the site does not translate it.';
 export const ENGLISH_ONLY = 'Write in English (Latin letters): clients in California read English. The site translates only its own menus, not your text.';
 
 /** Turns the database refusals into words people understand. */

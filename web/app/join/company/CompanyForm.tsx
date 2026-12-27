@@ -4,7 +4,9 @@ import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { registerCompany, updateCompany } from '../actions';
 
 /** `status`: a page that was not approved sends a new license number with "Ask for another check" (components/AskCheck). */
-export interface CompanyInitial { name: string; trade: string; license: string; city: string; since: number | null; warranty: number; about: string; accent: string; base: string; logo: string | null; status: string }
+export interface CompanyInitial { name: string; trade: string; license: string; city: string; since: number | null; warranty: number; about: string; accent: string; base: string; logo: string | null; status: string;
+  /** what the site has saved, compared with the form on saving (lib/company-known) */ known: CompanyKnown }
+import { companyFromForm, type CompanyKnown } from '@/lib/company-known';
 import { uploadPhotos } from '@/lib/upload';
 import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import FormDraft from '@/components/FormDraft';
@@ -40,6 +42,9 @@ const keep = (k: string, v: string | null) => { try { if (v) unsent.setItem(k, v
 export default function CompanyForm({ uid, initial: I, named }: { /** whose page this is */ uid?: string; initial?: CompanyInitial; /** the trade the address names */ named?: Trade }) {
   const edit = Boolean(I); const tt = useT();
   const [state, action, pending] = useActionState(careful(edit ? updateCompany : registerCompany), undefined);
+  // What this page last knew as saved (the hidden field `was`): what it opened with, then what a save sent, once it went through.
+  const [known, setKnown] = useState(I?.known); const sent = useRef<CompanyKnown | null>(null);
+  useEffect(() => { const k = sent.current; if (state?.saved && k) { sent.current = null; setKnown((c) => (c ? { ...c, ...k } : c)); } }, [state]);
   const [accent, setAccent] = useState(I?.accent ?? '#2F7FE0');
   const [base, setBase] = useState(I?.base ?? 'graphite');
   const [name, setName] = useState(I?.name ?? '');
@@ -70,8 +75,9 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
     el.value = ''; setBusy(false);
   }
   return (
-    <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, action)} inert={pending} className="list co-form">
+    <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, (fd) => { sent.current = companyFromForm(fd); action(fd); })} inert={pending} className="list co-form">
       <PageOf uid={uid} />
+      {known && <input type="hidden" name="was" value={JSON.stringify(known)} />}
       <div className="card formcard">
         <h3 style={{ margin: 0 }}>{tt("Company")}</h3>
         <div className="row2">
@@ -117,6 +123,7 @@ export default function CompanyForm({ uid, initial: I, named }: { /** whose page
       <FormDraft form={formRef} id={draft} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
       {state?.error && <div className="err" role="alert">{tt(state.error)}</div>}
       {state?.saved && <div className="okmsg" role="status">{tt("Saved.")}</div>}
+      {state?.saved && state.newer && <div className="note sm" role="status">{tt('Changed meanwhile in another tab or on another device: {list}. Those newer changes stay as they are, but this page still shows the older ones.', { list: state.newer.map((x) => tt(x)).join(', ') })} <button type="button" className="linkbtn" onClick={() => location.reload()}>{tt('Show what is saved now')}</button></div>}
       {state?.demo && <div className="note">{tt("Demo mode: nothing was saved. Connect the database to accept real sign-ups.")}</div>}
       <button className="btn" disabled={pending || busy}>{tt(busy ? 'Uploading…' : pending ? 'Saving…' : edit ? 'Save changes' : 'Register company')}</button>
       {!edit && <span className="mu xs">{tt('After NovaFides checks the license, you invite your technicians on the Team page.')}</span>}

@@ -27,6 +27,7 @@ export async function NotMine({ to }: { to: Record<Exclude<NavKind, 'guest'>, [h
     <section className="sec pad"><div className="in" style={{ maxWidth: 560, textAlign: 'center', padding: '80px 0' }}>
       <div className="eyebrow">404</div>
       <h1 className="pt" style={{ overflowWrap: 'anywhere' }}>{me?.email ? t('This page is not in your account ({email}).', { email: me.email }) : t('This page could not be found.')}</h1>
+      {(kind === 'pro' || kind === 'company') && <p className="mu">{t('Did it open before? Then it is closed to you now: a visit can go to another technician, and the jobs and chats of a company close for who leaves its team.')}</p>}
       {me && <p className="mu">{t('If the link came in an email to another address, sign out and sign in with that one.')}</p>}
       <div className="chips" style={{ justifyContent: 'center' }}><Link className="btn" href={href}>{t(name)}</Link>{me ? <SignOut back label={t('Sign out')} className="btn ghost" /> : <SignInLink className="btn ghost">{t('Sign in')}</SignInLink>}</div>
     </div></section>

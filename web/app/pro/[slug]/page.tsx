@@ -36,6 +36,7 @@ import { dateLabel, monthLabel, pacificParts, slotLabel, shortDay } from '@/lib/
 import { getLang } from '@/lib/i18n';
 import { getTheme } from '@/lib/theme';
 import { FORMS, makeT, nForm, svcName, yearsWord } from '@/lib/i18n-core';
+import { replyParts, replyTime } from '@/lib/reply-time';
 import { shownName } from '@/lib/shown-name';
 import { mediumOf } from '@/lib/photo-info';
 import SaveButton from '@/components/SaveButton';
@@ -353,7 +354,7 @@ export default async function ProPage({ params, searchParams }: Props) {
     { key: 'p', name: tr('Punctuality'), icon: 'clock', score: sk.punctuality, desc: tr('Clients rate: did the pro arrive within the agreed time and warn about a change?'), sample: tr('Rated {n} of 5', { n: (sk.punctuality ?? 0).toFixed(1) }) },
     { key: 'q', name: tr('Workmanship'), icon: 'tool', score: sk.workmanship, desc: tr('Clients rate: was the work done well and explained clearly?'), sample: showJobs ? tr('{n} verified jobs on NovaFides', { n: pro.jobs }) : '' },
     { key: 'c', name: tr('Cleanliness'), icon: 'spark', score: sk.cleanliness, desc: tr('Clients rate: were floors and furniture protected and the place left clean?'), sample: tr('Rated {n} of 5', { n: (sk.cleanliness ?? 0).toFixed(1) }) },
-    { key: 'r', name: tr('Communication'), icon: 'chat', score: sk.communication, desc: tr('Clients rate: was it clear what happens before, during and after the visit?'), sample: pro.responseMin ? nForm(pro.responseMin, lang, FORMS.replyMin) : '' },
+    { key: 'r', name: tr('Communication'), icon: 'chat', score: sk.communication, desc: tr('Clients rate: was it clear what happens before, during and after the visit?'), sample: pro.responseMin ? tr('Replies in about {t}', { t: replyTime(pro.responseMin, tr, lang) }) : '' },
     { key: 't', name: tr('Pricing transparency'), icon: 'tag', score: sk.pricing, desc: tr('Clients rate: was the price clear before the work, and did the bill match it?'), sample: tr('Rated {n} of 5', { n: (sk.pricing ?? 0).toFixed(1) }) },
   ] : []).filter((r): r is SkillRow => r.score != null);
 
@@ -452,7 +453,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             : pro.reviewCount > 0 ? <><span className="num">{pro.reviewCount}</span><small>{nForm(pro.reviewCount, lang, FORMS.reviewsN).replace(/^\d+\s*/, '')}<br />{pro.reviewCount >= STARS_MIN ? <Link href="/rules#rating">{tr('The average shows once {n} of them count', { n: STARS_MIN })}</Link> : tr('The average shows from 3 reviews')}</small></>
             : <><span className="num" style={{ fontSize: 'clamp(20px,4.4vw,30px)' }}>{tr('New to NovaFides')}</span><small>{tr('No reviews yet')}</small></>}</div>
           {pro.years > 0 && <div><span className="num">{pro.years}</span><small>{yearsWord(pro.years, lang)}<br />{tr('reported by the pro')}</small></div>}
-          {pro.responseMin != null && <div><span className="num">{pro.responseMin}<span style={{ fontSize: '.45em' }}> {tr('min')}</span></span><small>{tr('typical response')}</small></div>}
+          {pro.responseMin != null && <div><span className="num">{replyParts(pro.responseMin, tr, lang)[0]}<span style={{ fontSize: '.45em' }}> {replyParts(pro.responseMin, tr, lang)[1]}</span></span><small>{tr('typical response')}</small></div>}
         </div>
 
         {/* Each check says when, and opens "What NovaFides checked" below (the license is under the name, linked to CSLB). */}
@@ -550,7 +551,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <Link className="btn ghost sm" href={`/pro/${pro.slug}/card`}>{tr('QR code')}</Link>
         </div>
-        {say && <p className={say.ok ? 'okmsg sm' : 'err sm'} role="status" id="me-tools">{say.ok ? '✓ ' : ''}{tr(say.text)}{sp.friend === 'friends' || sp.friend === 'sent' ? <> <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></> : null}</p>}
+        {say && <p className={say.ok ? 'okmsg sm' : 'err sm'} role="status" id="me-tools">{say.ok ? '✓ ' : ''}{tr(say.text)}{['friends', 'sent', 'already', 'accepted'].includes(sp.friend ?? '') ? <> <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></> : null}</p>}
         {sp.helper === '1' && <p className="okmsg sm" role="status" id="me-tools">✓ {tr('Saved in your Pros I need. Find them any time in My pro friends → Pros I need.')}</p>}
         {me && !isOwner && !pro.isDemo && <details className="send-pro" id="send">
           <summary className="btn ghost sm">📨 {tr('Send to a friend')}</summary>
@@ -617,7 +618,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <div className="list">{projects.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} meId={me?.id ?? null} admin={me?.role === 'admin'} />)}</div>
         </div>}
 
-        {(colleagues.length > 0 || isOwner) && <div className="blk">
+        {(colleagues.length > 0 || isOwner) && <div className="blk" id="recommends">
           <h2>{tr('{name} recommends', { name: first })} <small>{tr('trusted colleagues')}</small></h2>
           {isOwner && !colleagues.length && <p className="mu sm">{tr('Open another pro’s page and press “Recommend” to vouch for a colleague you trust: an electrician, a handyman, a drain specialist.')}</p>}
           <div className="colls">{colleagues.map((c) => (
@@ -633,10 +634,11 @@ export default async function ProPage({ params, searchParams }: Props) {
             <b>{tr('Do you trust {name}? Recommend them on your page.', { name: first })}</b>
             <input type="hidden" name="colleague" value={pro.id} /><input type="hidden" name="path" value={`/${pro.slug}`} />
             <input className="inp" name="note" maxLength={140} placeholder={tr('Why? E.g. “My go-to electrician, always on time.”')} aria-label={tr('Your note')} />
-            <OpenText names="note" />
+            <OpenText names="note" english />
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Recommend')}</button>
           </ActionForm>
         </div>}
+        {me?.pro && myRec && <div className="blk"><p className="okmsg sm" role="status" style={{ margin: 0 }}>✓ {tr('You recommend {name} on your page.', { name: first })} <Link href={`/pro/${me.pro.slug}#recommends`}>{tr('See it or take it back')} →</Link></p></div>}
 
         {/* (not while there is no job this pro may take: their prices are set, only not offered, and the note above says why) */}
         {!barred && <div className="blk" id="prices">
@@ -748,7 +750,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             {takes && <div className="chips"><Link className="btn sm" href={bookHref()}>{tr('Request a time')}</Link><Link className="btn ghost sm" href={estHref}>{tr('Ask for estimate')}</Link></div>}
           </div>}
           {/* Progress to detailed scores is the owner's business (audit p9): clients see the reviews and jobs that exist now. */}
-          {!stats && isOwner && <p className="mu xs" style={{ marginTop: 14 }}>{tr('Only you see this: level and detailed skill scores appear after {jobs} jobs and {reviews} reviews on NovaFides.', { jobs: STATS_MIN_JOBS, reviews: STATS_MIN_REVIEWS })}</p>}
+          {!stats && isOwner && <p className="mu xs" style={{ marginTop: 14 }}>{tr('Only you see this: on this page your level and skill marks appear after {jobs} jobs and {reviews} reviews on NovaFides. Your passport shows skill marks from {few} reviews.', { jobs: STATS_MIN_JOBS, reviews: STATS_MIN_REVIEWS, few: STARS_MIN })}</p>}
         </div>
         {/* Reviews on other sites come after our own record and reviews (Part 8): links only, never their stars. */}
         {sites.length > 0 ? (

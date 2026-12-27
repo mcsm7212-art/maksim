@@ -26,6 +26,8 @@ import AnswerButtons from '../AnswerButtons';
 
 export const generateMetadata = titled('Job invite', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
+/** An address without its street, as address_area writes it: "San Mateo, CA 94401", "San Mateo", "CA 94401". */
+const AREA = /^(?:[^\d,]+(?:, CA(?: \d{5})?)?|CA(?: \d{5})?)$/;
 
 /** One invite, for the two of them: what the job is, the colleague's "Yes" or "Can't make it", and after a "Yes" the
  *  address and the phone for the day. */
@@ -63,6 +65,9 @@ export default async function InviteView({ params, searchParams }: { params: Pro
   const note = v.status === 'yes' || v.status === 'no' ? v.answerNote : ''; const byMe = v.closedBy === me.id;
   // Two hours before the job the database tells the one who asked that there is no answer yet (invites_silent, 0103).
   const soon = asked && from.getTime() - Date.now() < 2 * 36e5;
+  // A visit that moved shows only its area until its pro confirms the new time (0102): it is no place to drive to yet.
+  const area = Boolean(v.bookingId && place?.address && (asked || agreed) && ahead && (mine ? (job as any)?.status === 'requested' : v.moved && AREA.test(place.address)));
+  const anew = v.moved && Date.parse(v.askedAt) > Date.parse(v.createdAt); // asked about the new time, and since then
   // Who hears that a promised helper does not come (close_invite, 0103): the other one of the two, and the client of the visit.
   const told = `${tr('They get a notification at once.')}${v.bookingId && from.getTime() > Date.now() ? ` ${tr('The client of the visit is told too.')}` : ''}`;
   return (
@@ -81,7 +86,8 @@ export default async function InviteView({ params, searchParams }: { params: Pro
         </Person>}
         <dl className="inv-facts">
           <div><dt>{tr('When')}</dt><dd><b>{todayWords(lang, from)}</b><br />{clock(v.startsAt)}–{clock(end.toISOString())} <span className="mu sm">({nForm(v.hours, lang, FORMS.hours)})</span></dd></div>
-          <div><dt>{tr('Where')}</dt><dd>{place?.address ? <>{place.address} <a className="xs" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.address)}`} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a></> : v.city}
+          <div><dt>{tr('Where')}</dt><dd>{place?.address ? <>{place.address}{area ? <><br /><span className="mu xs">{tr(mine ? 'The street comes when you confirm the new time of the visit.' : 'The street comes when {name} confirms the new time.', { name: first })}</span></>
+            : <> <a className="xs" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.address)}`} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a></>}</> : v.city}
             {!place && asked && <><br /><span className="mu xs">{tr('You see the address and the phone after you say yes.')}</span></>}</dd></div>
           <div><dt>{tr('What to do')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{v.task}</dd></div>
           <div><dt>{tr('Pay')}</dt><dd>{v.pay}</dd></div>
@@ -97,7 +103,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
             ? 'NovaFides is still checking your contractor license. You may take this job as a subcontractor only if the license is active at CSLB (California Business and Professions Code 7118).'
             : 'You have no active contractor license. If the whole job costs $1,000 or more or needs a building permit, you may come only as {name}’s employee, not as a subcontractor.', { name: first })}
             more={lic === 'pending' ? undefined : tr('An employee works under the direction of the pro who invited them and gets wages through payroll (California Business and Professions Code 7048, 7053, 7118). If you have your own business, ask CSLB or a lawyer first.')} />}
-          <ActionForm action={answerInvite} className="list" style={{ gap: 10 }} keep>
+          <ActionForm action={answerInvite} draft={`invite_${v.id}`} className="list" style={{ gap: 10 }} keep>
             <input type="hidden" name="id" value={v.id} /><input type="hidden" name="seen" value={v.startsAt} />
             {/* (a text box: in a one-line field the Enter key would press the first button, "Yes") */}
             <label className="f">{tr('A few words (optional)')}<textarea className="inp" name="words" maxLength={300} style={{ minHeight: 56 }} placeholder={tr('E.g. “I can come at 9, not at 8”')} /></label>
@@ -107,17 +113,17 @@ export default async function InviteView({ params, searchParams }: { params: Pro
         </>}
         {!mine && agreed && ahead && <>
           <span className="mu sm">✓ {tr('The job is in your calendar, and clients cannot book you for that time. The address closes 3 days after the job.')}</span>
-          <ConfirmStep act={closeInvite} fields={{ id: v.id }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={told} words={tr('Why (optional)')} yes={tr('Yes, tell them')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_${v.id}`} yes={tr('Yes, tell them')} className="btn ghost sm" />
         </>}
         {mine && asked && <>
           {soon ? <p className="note sm" role="status" style={{ margin: 0 }}>⏰ {tr(f?.phone ? 'The job starts in less than 2 hours, and {name} has not answered. Call them, or take the invite back and invite somebody else.'
               : 'The job starts in less than 2 hours, and {name} has not answered. Write to them, or take the invite back and invite somebody else.', { name: first })}</p>
-            : <span className="mu sm">{tr('Sent {time}. No answer yet.', { time: inlineSlot(v.createdAt, tr, lang) })}</span>}
-          <ConfirmStep act={closeInvite} fields={{ id: v.id }} label={tr('Take the invite back')} ask={tr('Take the invite back?')} note={v.wasYes ? `${tr('{name} had said yes before the visit moved.', { name: first })} ${told}` : tr('{name} can no longer answer it and gets no notification.', { name: first })} yes={tr('Yes, take it back')} className="btn ghost sm" />
+            : <span className="mu sm">{tr(anew ? 'The new time was sent {time}. No answer yet.' : 'Sent {time}. No answer yet.', { time: inlineSlot(v.askedAt, tr, lang) })}</span>}
+          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt }} label={tr('Take the invite back')} ask={tr('Take the invite back?')} note={v.wasYes ? `${tr('{name} had said yes before the visit moved.', { name: first })} ${told}` : tr('{name} can no longer answer it and gets no notification.', { name: first })} yes={tr('Yes, take it back')} className="btn ghost sm" />
         </>}
         {mine && agreed && ahead && <>
           <span className="mu sm">✓ {tr(v.bookingId ? 'The client of this visit knows who comes with you.' : 'The job is in both calendars. Tell your client that a helper comes with you.')}</span>
-          <ConfirmStep act={closeInvite} fields={{ id: v.id }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={told} words={tr('Why (optional)')} yes={tr('Yes, call it off')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id, seen: v.startsAt }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={told} words={tr('Why (optional)')} draft={`invite_${v.id}`} yes={tr('Yes, call it off')} className="btn ghost sm" />
         </>}
         {mine && !asked && !agreed && ahead && staff && <div className="chips"><Link className="btn sm" href={`/friends/invite?again=${v.id}`}>{tr('Invite somebody else')}</Link></div>}
         {!mine && v.status === 'cancelled' && !byMe && ahead && <span className="mu sm">{tr('This time is free in your calendar again.')}</span>}

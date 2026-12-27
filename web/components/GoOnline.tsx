@@ -4,7 +4,8 @@ import { useEffect, useState, useTransition } from 'react';
 import { goOnline, moveOnline } from '@/app/account/actions';
 import { setAccepting } from '@/app/account/work/actions';
 import { CITIES } from '@/lib/areas';
-import { useT } from './I18n';
+import { FORMS, nForm } from '@/lib/i18n-base';
+import { useLang, useT } from './I18n';
 
 const ServiceAreaMap = dynamic(() => import('./ServiceAreaMap'), { ssr: false, loading: () => <div className="sa-map" /> });
 const RADII = [5, 10, 15, 25];
@@ -15,7 +16,7 @@ const round = (n: number) => Math.round(Math.round(n / 0.03) * 3) / 100;
  *  `paused`: the pro takes no new jobs now. Going online ends the pause, and the button says so: a page that shows "online,
  *  takes jobs" and "not taking new jobs" at once tells clients nothing. */
 export default function GoOnline({ city, radius = 10, paused }: { city: string; radius?: number; paused?: boolean }) {
-  const t = useT(); const word = t(paused ? 'Take jobs again and go online' : 'Go online');
+  const t = useT(), lang = useLang(); const word = t(paused ? 'Take jobs again and go online' : 'Go online');
   const [open, setOpen] = useState(false); const [mode, setMode] = useState<'geo' | 'city'>('city'); // a city first: the phone's location only when the pro picks it
   const [pt, setPt] = useState<{ lat: number; lng: number } | null>(null); const [town, setTown] = useState(CITIES.some((c) => c.name === city) ? city : CITIES[0].name);
   const [r, setR] = useState(RADII.includes(radius) ? radius : 10); const [hours, setHours] = useState(4); const [live, setLive] = useState(false);
@@ -54,11 +55,11 @@ export default function GoOnline({ city, radius = 10, paused }: { city: string; 
         {mode === 'geo' && <label><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> <span><b>🚐 {t('I am on the road: update my area')}</b><br /><span className="mu xs">{t('Works while your account page stays open on the phone. Close the page and the area stays where it was.')}</span></span></label>}
       </fieldset>
       <div className="chips" role="group" aria-label={t('How far I go')}><span className="mu sm">{t('How far I go')}:</span>
-        {RADII.map((x) => <button type="button" key={x} className="chip" aria-pressed={r === x} onClick={() => setR(x)}>{x} mi</button>)}</div>
+        {RADII.map((x) => <button type="button" key={x} className="chip" aria-pressed={r === x} onClick={() => setR(x)}>{nForm(x, lang, FORMS.miles)}</button>)}</div>
       <div className="chips" role="group" aria-label={t('For how long')}><span className="mu sm">{t('For how long')}:</span>
         {[2, 4, 8].map((x) => <button type="button" key={x} className="chip" aria-pressed={hours === x} onClick={() => setHours(x)}>{x} {t('h')}</button>)}</div>
       {center ? <ServiceAreaMap key={`${center.lat},${center.lng},${r}`} readOnly lat={center.lat} lng={center.lng} radius={r} /> : <div className="sa-map go-wait">{finding ? t('Finding your location…') : t('Allow location or choose a city.')}</div>}
-      <span className="mu xs">{t('This circle is what clients see: the area where you take jobs now.')}</span>
+      <span className="mu xs">{t('Clients read the city you are in and how far you go. The circle shows where you take jobs now.')}</span>
       {msg && <span className="err xs" role="alert">{msg}</span>}
       <div className="chips"><button type="button" className="btn sm" disabled={!center || busy} onClick={go}>{busy ? t('Sending…') : word}</button><button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Cancel')}</button>
         {mode === 'geo' && !finding && <button type="button" className="btn ghost sm" onClick={locate}>↻ {t('Find me again')}</button>}</div>

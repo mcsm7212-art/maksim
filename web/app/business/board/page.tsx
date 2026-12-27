@@ -23,7 +23,7 @@ import CardSaid from '../CardSaid';
 import { savedAway, savedSay } from '../Saved';
 import TechWays from '../TechWays';
 
-export const generateMetadata = titled('Day board');
+export const generateMetadata = titled('Schedule');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // The status word is in the page's own text colour; its colour shows only in the card's edge and dot (readable on any screen).
 const STATUS: Record<string, [string, string]> = {
@@ -47,7 +47,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const name = (b: any) => jobName(b, lang, tr('Estimate visit'));
   // (the client's profile opens to the office with an agreed visit; until then the database gives "Ken T.")
   const client = (b: any) => shownName(b.client?.full_name || b.client_name, tr, 'Client');
-  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Day board")}</h1><p className="mu">{tr("Demo mode.")}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Schedule")}</h1><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const sp = await searchParams; const me = await getMe(); const dayQ = sp.day && KEY.test(sp.day) ? sp.day : undefined;
   const week = sp.view === 'week';
   // A link to one day (from an email or a bookmark) opens that day after sign-in too.
@@ -64,7 +64,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const [day, queue, waiting, reqRows, staff] = await Promise.all([
     sb.from('bookings').select(`*, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id)
       .or(standsFrom(r.start)).lt('starts_at', r.end.toISOString()).neq('status', 'cancelled').order('starts_at').limit(1000).then(read),
-    week ? [] : sb.from('bookings').select(`*, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id).in('status', ['assigning', 'requested']).is('pro_id', null).order('created_at').then(read),
+    sb.from('bookings').select(`*, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id).in('status', ['assigning', 'requested']).is('pro_id', null).order('created_at').then(read),
     // A job from an accepted quote waits for the client to pick the time and address: it has no time, so no day shows it.
     week ? [] : sb.from('bookings').select(`id, hours, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name), pro:pros!bookings_pro_id_fkey(display_name)`).eq('company_id', co.id).eq('status', 'needs_time').order('created_at').then(read),
     sb.from('office_requests').select('booking_id, kind').eq('company_id', co.id).is('closed_at', null).then(read),
@@ -73,9 +73,9 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   // the days shown; a job of several days stands on each of its days
   const days = Array.from({ length: week ? 7 : 1 }, (_, i) => r.dayAt(i));
   const jobs = ((day ?? []) as any[]).filter((b) => days.some((d) => dayNo(b, d.y, d.m, d.d) > 0));
-  // the jobs nobody has yet: those without a time, and those of the day shown (one of several days on each of them); the soonest first,
-  // because the first six show
-  const noTech = ((queue ?? []) as any[]).filter((b) => !b.starts_at || dayNo(b, r.y, r.m, r.d) > 0).sort(soonFirst(now));
+  // the jobs nobody has yet: those without a time, and those of the days shown (one of several days on each of them); the soonest first,
+  // because the first six show (in the week the first three: its days come after them)
+  const noTech = ((queue ?? []) as any[]).filter((b) => !b.starts_at || days.some((d) => dayNo(b, d.y, d.m, d.d) > 0)).sort(soonFirst(now)), most = week ? 3 : 6;
   // Everyone with a visit on the board has a column, also a technician who left the team during a visit (it stays theirs).
   const plan = await teamPlan(sb, co.id, new Date(Math.min(r.start.getTime(), now) - 864e5), new Date(Math.max(r.end.getTime(), now) + 15 * 864e5),
     jobs.map((b) => b.pro_id).filter(Boolean));
@@ -98,11 +98,11 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const invs = billable.length ? read(await sb.from('invoices').select('id, number, status, booking_id, created_at').in('booking_id', billable).neq('status', 'void').order('created_at')) : [];
   const invsOf = (bid: string) => ((invs ?? []) as any[]).filter((x) => x.booking_id === bid);
   const INV: Record<string, string> = { draft: 'Draft', sent: 'Awaiting payment', paid: 'Paid' };
-  // What the last press did stands in the card of its visit, in whatever column that is by now; a visit that went to another day has no
-  // card here: that is said above the columns, with the way to that day.
+  // What the last press did stands in the card of its visit, in whatever column that is by now; a visit that went to another day (and in the
+  // week every visit with a technician) has no card here: that is said above the columns, with the way to that day.
   const techName = (id: string | null) => (id ? { display_name: techOf.get(id)?.name ?? tr('a technician') } : null);
   const say = (b: any) => <CardSaid text={sp.saved === b.id ? savedSay({ ...b, pro: techName(b.pro_id), proposed: techName(b.swap_proposed_pro) }, sp.did, tr, lang) : null} at={now} />;
-  const away = sp.saved && !week && ![...jobs.filter((b) => b.pro_id), ...noTech].some((b) => b.id === sp.saved) ? await savedAway(sp.saved, sp.did, co.id, tr, lang, true) : {};
+  const away = sp.saved && ![...(week ? [] : jobs.filter((b) => b.pro_id)), ...noTech].some((b) => b.id === sp.saved) ? await savedAway(sp.saved, sp.did, co.id, tr, lang, true) : {};
 
   const Job = ({ b }: { b: any }) => {
     const [label, color] = STATUS[b.status] ?? [b.status, '#7A7068'];
@@ -198,8 +198,8 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
       {/* the requests nobody has yet: each a short card with its form folded, so that the day begins on the first screen */}
       {noTech.length > 0 && <section className="card formcard wait-box" aria-labelledby="wait-h">
         <h2 className="h3" id="wait-h">{tr('Waiting for a technician')} ({noTech.length})</h2>
-        <div className="wait-jobs">{noTech.slice(0, 6).map(waitJob)}</div>
-        {noTech.length > 6 && <details className="more-box"><summary className="btn ghost sm">{tr('Show {n} more', { n: noTech.length - 6 })}</summary><div className="wait-jobs">{noTech.slice(6).map(waitJob)}</div></details>}
+        <div className="wait-jobs">{noTech.slice(0, most).map(waitJob)}</div>
+        {noTech.length > most && <details className="more-box"><summary className="btn ghost sm">{tr('Show {n} more', { n: noTech.length - most })}</summary><div className="wait-jobs">{noTech.slice(most).map(waitJob)}</div></details>}
       </section>}
 
       {!week && <div className="board">

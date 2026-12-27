@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import LineCard, { linesFor } from '@/components/LineCard';
 import { mayTake } from '@/components/ProCard';
-import { serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
+import { priceUnit, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
 import { askReaches } from '@/lib/ask-reach';
 import { listPros } from '@/lib/data';
 import { getLang } from '@/lib/i18n';
@@ -14,6 +14,7 @@ import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
 import { ownPros, ownSay } from '@/lib/own-pros';
 import { listSaves } from '@/lib/list-saves';
+import { askDay } from '@/lib/time';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -41,6 +42,8 @@ export default async function ServicePage({ params }: Props) {
   const own = lines.length < 6 ? (await ownPros('', [s], s)).filter((x) => saves.get(x.p.id) !== 'hidden') : [], ownLines = own.length ? (await linesFor(own.map((x) => x.p), loc.pt))().slice(0, 6 - lines.length) : [];
   // Nobody does it yet: "Describe your job" (/ask) is offered only when somebody of the trade would get it there.
   const reaches = !lines.length && !ownLines.length && await askReaches(svcName(s, lang), s.trade, await listPros({ trade: s.trade }));
+  // "Same-day possible" stands here while one of them has a free time today or takes urgent calls now.
+  const sameDay = [...lines, ...ownLines].some((l) => !l.demo && l.open && ((l.shown && askDay(l.shown) === 'today') || l.team.some((c) => c.p.urgent)));
   const related = SERVICES.filter((x) => x.group === s.group && x.trade === s.trade && x.id !== s.id).slice(0, 8);
   // The site publishes the page; the work is done by independent pros, so NovaFides is the publisher, not the provider.
   // Offers are listed only when real pros on the page take this job, priced from their own prices (never the usual Bay
@@ -57,10 +60,10 @@ export default async function ServicePage({ params }: Props) {
       <h1 className="pt">{svcName(s, lang)}</h1>
       {GAS_SERVICES.has(s.id) && <GasAlert t={tr} more />}
       <div className="card svc-price">
-        <div><span className="mu sm">{tr('Typical total in the Bay Area')}</span><br /><b className="num" style={{ fontSize: 'clamp(30px,6vw,44px)' }}>{usd(s.lo)}–{usd(s.hi)}</b>{s.unit !== 'job' && <span className="mu"> {tr(s.unit)}</span>}</div>
+        <div><span className="mu sm">{tr('Typical total in the Bay Area')}</span><br /><b className="num" style={{ fontSize: 'clamp(30px,6vw,44px)' }}>{usd(s.lo)}–{usd(s.hi)}</b>{priceUnit(s) && <span className="mu"> {tr(priceUnit(s)!)}</span>}</div>
         <div className="chips">
           {s.permit && <span className="badge p">{tr('Permit usually required')}</span>}
-          {s.emergency && <span className="badge urg">⚡ {tr('Same-day possible')}</span>}
+          {s.emergency && sameDay && <span className="badge urg">⚡ {tr('Same-day possible')}</span>}
           {s.handymanOk && !s.permit && s.hi < 1000 && <span className="badge n">{tr('A handyman can do it')}</span>}
         </div>
         <div className="chips"><Link className="btn" href={`/search?svc=${s.id}`}>{tr('Find a pro')}</Link><Link className="btn ghost" href={`/questions?ask=1&trade=${s.trade}`}>{tr('Ask in Questions')}</Link></div>

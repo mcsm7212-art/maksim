@@ -15,6 +15,7 @@ import { getPro, openSlots, resolveHandle } from '@/lib/data';
 import { showDemo } from '@/lib/demo-view';
 import { getLang } from '@/lib/i18n';
 import { listSaves } from '@/lib/list-saves';
+import { replyTime } from '@/lib/reply-time';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { amPm, monthLabel, slotLabel, TZ } from '@/lib/time';
 import type { Pro } from '@/lib/types';
@@ -140,7 +141,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     [tr('Next free time'), (p) => { if (!offers(p)) return <span className="mu xs">{cant(p)}</span>; if (p.busyUnknown && p.accepting && !p.isDemo) return <span className="mu xs">{tr('Open times could not be checked: ask the pro')}</span>; const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu xs">{tr(p.isDemo ? 'Demo profile' : !p.accepting ? 'Not taking jobs now' : 'No open time this week')}</span>; }],
     [tr('Working hours'), (p) => (p.availability.length ? <>{hoursLines(p).map((l, i) => <span key={l} className={i ? 'mu xs' : undefined} style={{ display: 'block' }}>{l}</span>)}</> : ask(p))],
     [tr('Limits'), (p) => { const l = limits(p); return l.length ? <ul className="cmp-limits">{l.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="mu xs">{tr('None compared with the others')}</span>; }],
-    [tr('Usually replies'), (p) => (p.responseMin ? <>{tr('~{n} min', { n: p.responseMin })}{star(win.reply === p.id)}</> : <span className="mu xs">{tr('No reply time yet')}</span>)],
+    [tr('Usually replies'), (p) => (p.responseMin ? <>~{replyTime(p.responseMin, tr, lang)}{star(win.reply === p.id)}</> : <span className="mu xs">{tr('No reply time yet')}</span>)],
     // A count that can be opened (audit p7): the jobs behind the number.
     [tr('Jobs on NovaFides'), (p) => { const n = svc ? (p.services.find((x) => x.id === svc.id)?.jobs ?? 0) : p.jobs; if (p.jobs < JOBS_COUNTER_MIN) return <span className="mu xs">{tr('Fewer than {n}', { n: JOBS_COUNTER_MIN })}</span>; if (n < 1) return <span className="mu xs">{tr('None yet')}</span>; return !p.isDemo ? <Link href={`/pro/${p.slug}/jobs`}>{n} →</Link> : n; }],
     [tr('Experience'), (p) => (p.years ? nForm(p.years, lang, FORMS.yrs) : <span className="mu xs">{tr('Not given')}</span>)],

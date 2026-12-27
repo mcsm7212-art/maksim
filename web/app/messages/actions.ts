@@ -9,6 +9,7 @@ import { signInAgain } from '@/lib/again';
 import { saveFirstName } from '@/lib/first-name';
 import { justNow, LOST, LOST_PRESS, pressedAgain, refused, silent as noAnswer, WENT_FIRST } from '@/lib/lost';
 import { whyNot } from '@/lib/requests';
+import { openTextError } from '@/lib/open-text';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { blockedSay } from '@/lib/things';
 import { OFFICE_JOB } from './words';
@@ -129,7 +130,7 @@ export async function offerHandoff(_p: { error?: string; ok?: string } | undefin
   const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const conv = String(f.get('conv') ?? ''); const colleague = String(f.get('colleague') ?? '');
   if (!colleague) return { error: 'Pick a colleague.' };
-  const words = String(f.get('note') ?? '').replace(/\r\n?/g, '\n').slice(0, 600);
+  const words = formText(f.get('note'), 600); const bad = openTextError(words); if (bad) return { error: bad }; // (the form promises: no phone, no address)
   const sb = await supabaseServer();
   // Pressed once more because no answer came: the first press has suggested this colleague, and the client may have said yes or no by now. It is
   // not suggested a second time. (One that was taken back is not of this press: the form stands there anew since.)
@@ -138,7 +139,7 @@ export async function offerHandoff(_p: { error?: string; ok?: string } | undefin
     if (was.length) { revalidatePath(`/messages/${conv}`); return was.some((x) => x.note.trim() === words.trim()) ? { ok: 'Sent. The client decides.' } : { error: WENT_FIRST }; }
   }
   const { error } = await sb.rpc('offer_handoff', { conv, colleague, words });
-  if (error) return { error: !refused(error.code) ? LOST : /^company job/.test(error.message) ? OFFICE_JOB : /polite/.test(error.message) ? 'Please keep it polite.' : /limit/.test(error.message) ? 'You can pass up to 10 jobs a day.' : /already/.test(error.message) ? 'The client has not answered your last suggestion yet.' : blockedSay(error.message) ?? 'Could not send. Pick a verified colleague from your list.' };
+  if (error) return { error: !refused(error.code) ? LOST : /^company job/.test(error.message) ? OFFICE_JOB : /polite/.test(error.message) ? 'Please keep it polite.' : /limit/.test(error.message) ? 'You can pass on up to 10 jobs in 24 hours. Try again later.' : /already/.test(error.message) ? 'The client has not answered your last suggestion yet.' : blockedSay(error.message) ?? 'Could not send. Pick a verified colleague from your list.' };
   revalidatePath(`/messages/${conv}`);
   return { ok: 'Sent. The client decides.' };
 }

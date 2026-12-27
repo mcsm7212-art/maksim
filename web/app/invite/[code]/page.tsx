@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import { getMe } from '@/lib/auth';
+import { NO_NAME, saveFirstName } from '@/lib/first-name';
 import { LOST_PRESS, refused } from '@/lib/lost';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
@@ -19,6 +20,9 @@ async function accept(_p: { error?: string } | undefined, form: FormData): Promi
   // What the invite is for is asked first: without that answer nothing is accepted, or the page after it would speak of another role.
   const asked = await sb.rpc('invite_status', { invite_code: code }); if (asked.error) return { error: LOST_PRESS };
   const st = asked.data as InviteStatus | null;
+  // A manager may have no name here yet: the owner, the technicians and the history of a visit would show “NovaFides member”.
+  const me = st?.role === 'manager' ? await getMe() : null, noName = me && await saveFirstName(sb, me, form);
+  if (noName) return { error: noName === NO_NAME ? 'Please write your name: the owner and your colleagues see it.' : noName };
   // `leaving`: the team this page said they would leave ('' = none; not sent with an office invite, which takes nobody off a team).
   const leaving = form.get('leaving');
   const { error } = await sb.rpc('accept_invite', { invite_code: code, leaving: leaving === null ? null : String(leaving) }); if (error && !refused(error.code)) return { error: LOST_PRESS };
@@ -63,7 +67,7 @@ export default async function Invite({ params, searchParams }: { params: Promise
             <h1 className="pt">{tr(pv.role === 'manager' ? '{company} invites you to its office' : '{company} invites you to its team', { company })}</h1>
             {pv.inviter && <p className="mu">{tr('Sent by {name} from {company}.', { name: pv.inviter, company })}</p>}
             <p>{tr(pv.role === 'manager'
-              ? 'As an office manager you see the jobs, the day board and the office chats, and assign technicians. You do not need a pro profile.'
+              ? 'As an office manager you see the jobs, the schedule and the office chats, and assign technicians. You do not need a pro profile.'
               : 'As a technician you get visits from the office of {company} on your phone. Your reviews and job counts stay yours, also if you leave.', { company })}</p>
             <ol className="sm" style={{ paddingLeft: 18 }}>
               <li>{tr('Sign in with your own email: we send a 6-digit code, no password.')}</li>
@@ -112,10 +116,12 @@ export default async function Invite({ params, searchParams }: { params: Promise
     <p className="mu">{tr(INVITE_PROBLEM[st.state === 'used' && st.role === 'manager' ? 'used_manager' : st.state] ?? INVITE_PROBLEM.missing, { company })}</p>{back}</>);
 
   if (st.role === 'manager') return box(tr('Join {company} as an office manager', { company }), <>
-    <p className="mu">{tr('Office access: open jobs, the day board, assigning technicians and the office chat. You do not need a pro profile for this.')}</p>
+    <p className="mu">{tr('Office access: open jobs, the schedule, assigning technicians and the office chat. You do not need a pro profile for this.')}</p>
     {st.my_role === 'technician' && <p className="mu">{tr('You are a technician of {company} now. As a manager you also run its office; your pro page and your visits stay with you.', { company })}</p>}
     <p className="mu">{tr('The owner of {company} confirms you after you accept. Until then the office stays closed.', { company })}</p>
-    <ActionForm action={accept}><input type="hidden" name="code" value={code} /><button className="btn">{tr('Accept and send to the owner')}</button></ActionForm>
+    <ActionForm action={accept} className="list" keep><input type="hidden" name="code" value={code} />
+      {!me.name.trim() && <label className="f">{tr('Your name')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={tr('First and last name')} /></label>}
+      <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Accept and send to the owner')}</button></ActionForm>
   </>);
   return box(tr('Join {company} as a technician', { company }), <>
     <p className="mu">{tr('The office of {company} sees your schedule and assigns you jobs. Your reviews and job counts stay yours.', { company })}</p>

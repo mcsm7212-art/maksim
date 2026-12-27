@@ -18,8 +18,12 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   // a team invite: what comes after the code depends on the link (a manager's, a profile the office prepared, a bare link)
   const code = /^\/invite\/([A-Za-z0-9_-]{4,64})$/.exec(next)?.[1];
   const pv = code && isLive() ? (extra(await (await supabaseServer()).rpc('invite_preview', { invite_code: code })) as { role?: string; prepared?: boolean } | null) : null;
-  const flow = next.startsWith('/join/pro') ? <><b>{tr('Pro sign-up · step 1 of 2')}</b><br />{tr('Enter your email and the code we send. Next you fill in your profile: photo, trade, license, services, prices and hours.')}</>
-    : next.startsWith('/join/company') ? <><b>{tr('Company sign-up · step 1 of 2')}</b><br />{tr('Enter your email and the code we send. Next you add the company: name, license, colors. Then you invite your technicians.')}</>
+  // the link a pro gives to people they worked for ("Confirm the job and leave a review")
+  const past = /^\/pro\/([\w-]{1,80})\/confirm$/.exec(next)?.[1];
+  const asks = past && isLive() ? (extra(await (await supabaseServer()).from('pros').select('display_name').eq('slug', past).maybeSingle()) as { display_name?: string } | null)?.display_name : null;
+  const flow = asks ? <><b>{tr('{name} asks you to confirm a past job', { name: asks })}</b><br />{tr('Enter your email and the code we send. Next you say what the job was and how it went.')}</>
+    : next.startsWith('/join/pro') ? <><b>{tr('Pro sign-up · step 1 of 2')}</b><br />{tr('Enter your email and the code we send. Next you fill in your profile: photo, trade, license, services, prices and hours.')}</>
+    : next.startsWith('/join/company') ? <><b>{tr('Company sign-up · step 1 of 2')}</b><br />{tr('Enter your email and the code we send. Next you add the company: name, license, colors. After NovaFides checks the license, you invite your technicians on the Team page.')}</>
     : next.startsWith('/invite/') ? <><b>{tr('Team invite · step 1 of 2')}</b><br />{tr(pv?.role === 'manager' ? 'Enter your email and the code we send. Next you accept the invite, and the owner approves it.'
       : pv && !pv.prepared ? 'Enter your email and the code we send. Next you add your photo and services and join the team.'
       : 'Enter your email and the code we send. Next you check the profile your office prepared and join the team.')}</>

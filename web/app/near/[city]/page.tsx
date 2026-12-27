@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { cache } from 'react';
 import LineCard, { linesFor } from '@/components/LineCard';
 import { CITIES, milesBetween } from '@/lib/areas';
-import { covers, miles, placeOf } from '@/lib/geo';
+import { worksNear } from '@/lib/geo';
 import { canAsk } from '@/lib/ask-who';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
@@ -16,12 +17,19 @@ import type { Pro } from '@/lib/types';
 
 type Props = { params: Promise<{ city: string }> };
 
+// Trade by trade, so no trade is cut off by the others.
+const KINDS: Trade[] = [...TRADE_KEYS, 'other'];
+const people = cache(() => Promise.all(KINDS.map((t) => listPros({ trade: t }))));
+/** Real pros (no examples) who work in or near this city. */
+const anybody = (found: Pro[][], here: { lat: number; lng: number }) => found.flat().some((p) => !p.isDemo && worksNear(p, here));
+
 export async function generateMetadata({ params }: Props) {
   const c = cityBySlug((await params).city.toLowerCase()), tr = makeT(await getLang());
   if (!c) return { title: tr('City not found'), robots: { index: false } };
   return {
     title: tr('Plumbers, electricians, handymen and builders in {city}', { city: c.name }),
-    description: `Home pros who work in and near ${c.name}, CA: real photos, real work, honest reviews. What NovaFides checked is shown on every profile. Compare pros and ask up to three; your request goes only to the ones you choose. Free for clients.`,
+    description: anybody(await people(), { lat: c.lat, lng: c.lon }) ? `Home pros who work in and near ${c.name}, CA: real photos, real work, honest reviews. What NovaFides checked is shown on every profile. Compare pros and ask up to three; your request goes only to the ones you choose. Free for clients.`
+      : `NovaFides is new in ${c.name}, CA: no pros are listed here yet. See home pros in nearby cities and typical Bay Area prices, and get a message when a pro joins here. Free for clients.`,
     alternates: { canonical: `${SITE}/near/${citySlug(c.name)}` },
   };
 }
@@ -36,15 +44,11 @@ export default async function CityPage({ params }: Props) {
   const { city } = await params, c = cityBySlug(city.toLowerCase()); if (!c) notFound();
   if (citySlug(c.name) !== city) redirect(`/near/${citySlug(c.name)}`); // capital letters in the address
   const lang = await getLang(); const tr = makeT(lang);
-  // Trade by trade, so no trade is cut off by the others. Pros this client hid are in no list.
-  const kinds: Trade[] = [...TRADE_KEYS, 'other'];
-  const [found, saves, me] = await Promise.all([Promise.all(kinds.map((t) => listPros({ trade: t }))), listSaves(), getMe()]);
+  // Pros this client hid are in no list.
+  const kinds = KINDS, [found, saves, me] = await Promise.all([people(), listSaves(), getMe()]);
   const hidden = (p: Pro) => saves.get(p.id) === 'hidden'; const all = found.flat().filter((p) => !hidden(p));
   const here = { lat: c.lat, lng: c.lon };
-  const home = (p: Pro) => { const at = placeOf(p.area); return at ? miles(here, at) : 99; };
-  // The pro's own map decides, as "Works in my area" of the search does (the area they drew, or where they are online right
-  // now); without a map, 12 miles from the city they named: being online far away takes nobody off the page of their city.
-  const isNear = (p: Pro) => covers(p, here) ?? home(p) <= 12; const near = all.filter(isNear);
+  const isNear = (p: Pro) => worksNear(p, here), near = all.filter(isNear), somebody = anybody(found, here);
   // As in the results: a company is one line, a good reputation comes first, then the nearest to this city.
   const lines = await linesFor(near, here);
   // "Ask up to 3 at once" (/ask): when at least two of them would get the request there. The trade is asked there first.
@@ -54,8 +58,8 @@ export default async function CityPage({ params }: Props) {
     <section className="sec pad"><div className="in" style={{ maxWidth: 900 }}>
       <div className="eyebrow">{tr('Bay Area · San Francisco to San Jose')}</div>
       <h1 className="pt">{tr('Home pros in {city}', { city: c.name })}</h1>
-      <p className="mu" style={{ maxWidth: '64ch' }}>{tr('Pros who work in and near {city}: real photos, their own work and honest reviews. Each profile shows what NovaFides checked. Compare them and ask up to three; your request goes only to the ones you choose.', { city: c.name })}</p>
-      {!found.flat().some((p) => !p.isDemo && isNear(p)) && <div className="note" style={{ margin: '12px 0' }}>🕓 <b>{tr('Coming soon to {city}', { city: c.name })}.</b> {tr('No pros work here yet. Pros from nearby cities may still come: use the search.')} <Link href="/join">{tr('Are you a pro here? Join free')}</Link></div>}
+      {somebody && <p className="mu" style={{ maxWidth: '64ch' }}>{tr('Pros who work in and near {city}: real photos, their own work and honest reviews. Each profile shows what NovaFides checked. Compare them and ask up to three; your request goes only to the ones you choose.', { city: c.name })}</p>}
+      {!somebody && <div className="note" style={{ margin: '12px 0' }}>🕓 <b>{tr('Coming soon to {city}', { city: c.name })}.</b> {tr('No pros work here yet. Pros from nearby cities may still come: use the search.')} <Link href="/join">{tr('Are you a pro here? Join free')}</Link></div>}
       <div className="chips"><Link className="btn" href={`/search?loc=${encodeURIComponent(c.name)}`}>{tr('Find a pro')}</Link>{askable && <Link className="btn ghost wrapbtn" href={`/ask?loc=${encodeURIComponent(c.name)}`}>{tr('Ask up to 3 at once')}</Link>}<Link className="btn ghost" href="/services">{tr('Services and typical prices')}</Link></div>
       {kinds.map((t, i) => {
         const list = lines({ keep: (p) => p.trade === t }).slice(0, 4), n = new Set(all.filter((p) => p.trade === t).map(lineKey)).size, search = `/search?trade=${t}&loc=${encodeURIComponent(c.name)}&new=1`;

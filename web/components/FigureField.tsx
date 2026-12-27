@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { avatarFrom, cropImage, cutOut, flipImage } from '@/lib/cutout';
+import { avatarFrom, cropImage, cutOut, flipImage, NO_TOOL } from '@/lib/cutout';
 import CropBox from './CropBox';
 import PhotoTips from './PhotoTips';
 import { findFeet } from './FigStand';
@@ -60,11 +60,12 @@ export default function FigureField({ name, initialFigure, initialPhoto, accent,
   }
   const pick = (file?: File) => file && step(t('Removing the background… (the first time takes up to a minute)'), async () => {
     if (!(await canRead(file))) throw new Error('Could not read this photo. Try another one.');
-    const c = await cutOut(file).catch(() => null);
+    let why = 'We could not find you in full height, so this photo is used as a simple picture. For the glowing figure, take a photo from head to shoes.';
+    const c = await cutOut(file).catch((e: Error) => { if (e.message === NO_TOOL) why = NO_TOOL; return null; });
     if (c && c.personShare >= 0.06) { await putFigure(c.blob); onAccent(c.accent); setGone(false); await checkStance(c.blob); return; }
-    // No full-height person found: keep the photo as a simple picture (no figure).
+    // No full-height person found, or nothing to look with: the photo stays as a simple picture (no figure).
     await putPhoto(file); onAccent(null); setGone(false);
-    setErr(t('We could not find you in full height, so this photo is used as a simple picture. For the glowing figure, take a photo from head to shoes.'));
+    setErr(t(why));
   });
   // Shoes not in the photo: suggest another one (only a hint, the photo is kept).
   async function checkStance(b: Blob) {

@@ -12,7 +12,7 @@ export async function askCheck(_: { error?: string; ok?: string } | undefined, f
   const { error } = await (await supabaseServer()).rpc('ask_check', { p_kind: kind, who: kind === 'pro' ? me.id : String(f.get('id') ?? ''), words: formText(f.get('words'), 500), number: String(f.get('number') ?? '').trim() || null });
   const m = error?.message ?? '';
   if (m.includes('check: say what you corrected')) return { error: 'Write in a few words what you corrected.' };
-  if (m.includes('check: asked already')) return { error: 'You asked today already. You can ask once a day.' };
+  if (m.includes('check: asked already')) return { error: 'You have asked already. You can ask once in 24 hours.' };
   if (m.includes('license format')) return { error: 'A CSLB license number has 5 to 8 digits.' };
   if (m.includes('check: nothing to ask')) return { error: 'There is nothing to check again: reload the page.' };
   if (error) return { error: 'Could not send. Please try again.' };

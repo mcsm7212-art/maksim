@@ -54,7 +54,7 @@ export default async function LoungeRecord({ params }: { params: Promise<{ id: s
                 {p.kind === 'help' && mine && may === 'yes' && r.proId !== me.id && r.slug && loungeOpen(p) && p.replies.findIndex((x) => x.proId === r.proId) === i && !noInvite.has(r.proId) && <> · <Link className="tap" href={`/friends/invite?to=${r.slug}&post=${p.id}`}>🗓 {tr('Invite to this job')}</Link></>}
                 {r.proId !== me.id && <> · <ReportLink what="reply" id={r.id} tr={tr} admin={admin} /></>}</span></div>
           ))}
-          {pro && <ActionForm action={loungeReply} className="cmt-form"><input type="hidden" name="post" value={p.id} />
+          {pro && <ActionForm action={loungeReply} draft={`lr_${p.id}`} className="cmt-form"><input type="hidden" name="post" value={p.id} />
             <input className="inp" name="body" maxLength={1000} required placeholder={tr('Reply…')} aria-label={tr('Reply…')} /><button className="btn sm">{tr('Send')}</button><OpenText quiet /></ActionForm>}
         </div>
       </LoungeCard>

@@ -13,10 +13,11 @@ import FormError from '@/components/FormError';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { sendForm } from '@/lib/keep-form';
-import { sendError, verifyError } from '@/lib/code-msg';
+import { noAnswer, sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
+import type { Costs, Rise } from '@/lib/book-costs';
 import { keepLater, madePage } from '@/lib/book-later';
 import { bookKey, cameIn, dropForeign, keepInTab, newKey, onCameIn, picsKey, writer } from '@/lib/drafts';
 import { nameError } from '@/lib/first-name';
@@ -25,7 +26,9 @@ import Phrase from '@/components/Phrase';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
 type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; /** the company of the technician: its office reads a visit too (an estimate request is a chat with the technician only) */ office?: string; /** "pro’s own price", as the orders name it */ own: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; /** a company is asked for a day: each choice in the words of the order page ("This week" is the next seven days) */ days?: Record<string, string>; trip: string;
-  /** the extra for an urgent visit: only for a visit of today (`slots`: today's times), as the database counts it */ urgent?: { fee: string; slots: string[] } };
+  /** the extra for an urgent visit: only for a visit of today (`slots`: today's times), as the database counts it */ urgent?: { fee: string; sum: number; slots: string[] };
+  /** the visit fee and the smallest job of the pro as numbers: they go along with the request (lib/book-costs) */ costs?: { fee: number | null; least: number | null } };
+const RISE: Record<Rise['k'], string> = { price: 'Price', fee: 'Visit fee', today: 'Urgent visit', least: 'Smallest job' };
 export const OTHER = '__other';
 /** A part of the form that is not asked now ("My job is not in the list" asks no time and no address yet): it keeps what was typed
  *  and picked for the way back, and sends nothing. */
@@ -61,6 +64,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const id = /^\/orders\/([0-9a-f-]{36})\?sent=was/.exec(to)?.[1]; if (id) later(id, (k) => String(f.get(k) ?? ''), f.getAll('photo_url').map(String));
     forget();
   }), undefined);
+  // The client's own open request for the same job was named here: the next press sends one more on purpose.
+  const [more, setMore] = useState(''); useEffect(() => { if (state?.twice) setMore(state.twice); }, [state]);
+  const asked = useRef(''); // the job of the last press: with another one now, what was said then is not about it
   const ref = useRef<HTMLFormElement>(null);
   const [v, setV] = useState<Record<string, string>>({});
   // read: the form was read at least once; from then on a time that is not ticked is no time (a day switched without
@@ -92,7 +98,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const [info, setInfo] = useState<string | null>(null); const [sentAt, setSentAt] = useState(0); const [sends, setSends] = useState(0);
   const [codeTo, setCodeTo] = useState(''); // the email the code went to
   const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
-  const lock = useRef(false); // one send or check at a time, also between fast taps
+  const lock = useRef(false), cut = useRef(''); // one send or check at a time, also between fast taps; the code whose answer did not come
   const [going, setGoing] = useState(false); // from the press to its answer, also while the photos go up: nothing in the form changes
   useEffect(() => { if (!pending) { lock.current = false; setGoing(false); } }, [pending]);
   const [look, setLook] = useState(false), unsure = useRef(false); // looking whether the last send has made its order (below); the site could not say it yet
@@ -253,7 +259,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // A refusal from the server (the time was just taken, …) or a lost connection keeps the draft. After a refusal nothing has gone
   // out with that press; when no answer came, nobody knows. `off`: the request of before was called off, the next press sends a new one.
   const before = useRef(false);
-  useEffect(() => { if (state?.off) { key.current = newKey(); tried.current = false; } else if (state && state.error !== LOST) tried.current = before.current; if (state?.error || state?.off) saveDraft();
+  useEffect(() => { if (state?.off) { key.current = newKey(); tried.current = false; } else if (state && state.error !== LOST) tried.current = before.current; if (state) saveDraft();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
   const told = useRef(false);
@@ -266,7 +272,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (!(await flushOk())) { lock.current = false; setGoing(false); return; }
     // The first press takes a key of its own: a tab somebody copied holds the same draft, and its request is another one.
     if (!tried.current) key.current = newKey();
-    const fd = new FormData(form); fd.set('key', key.current); before.current = tried.current; tried.current = true; saveDraft();
+    const fd = new FormData(form); fd.set('key', key.current); before.current = tried.current; tried.current = true; asked.current = String(fd.get('svc') ?? ''); saveDraft();
     startTransition(() => action(fd));
   };
 
@@ -320,7 +326,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     lock.current = false; setBusy(false);
     // Asked again within a minute, the mail server sends nothing, but the code on its way works: its field opens as after a send.
     const before = error && !again ? sentJustNow(error.message) : null;
-    if (error && before === null) { setMany(!again && tooManyCodes(error.message)); setMsg(sendError(error.message, t)); return; }
+    if (error && before === null) { setMany(!again && tooManyCodes(error.message)); setMsg(sendError(error, t)); return; }
     toCode({ email, name: v.g_name, at: before ?? Date.now(), n: Math.max(1, sends + (error ? 0 : 1)) });
     if (again) setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.'));
   };
@@ -340,7 +346,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     lock.current = true; setBusy(true); setMsg(null); setInfo(null);
     const sb = supabaseBrowser();
     const { data, error } = await sb.auth.verifyOtp({ email: codeTo, token: code, type: 'email' });
-    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error.message, sentAt, sends, t)); return; }
+    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error, sentAt, sends, t, cut.current === code)); if (noAnswer(error)) cut.current = code; return; }
     dropSent(); if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);
@@ -356,6 +362,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // The extra for an urgent visit: for a time of today, and before a time is chosen while today has open ones.
   const at = (readOnce ? v.t : summary.t) ?? '';
   const urgent = mode === 'book' && summary.urgent && (at ? summary.urgent.slots.includes(at) : summary.urgent.slots.length > 0) ? summary.urgent.fee : null;
+  // What this page names as the cost right now: when the pro has raised it since, the site says so before anything is sent.
+  const costs: Costs | null = mode === 'book' && summary.costs ? { job: v.svc ?? summary.svc ?? '', t: at, price: svc?.price ?? null, ...summary.costs, today: at && urgent ? summary.urgent!.sum : null } : null;
+  const money = (n: number | null, k: Rise['k']) => (n == null ? t(k === 'price' ? 'comes in the quote' : k === 'fee' ? 'not set' : 'none') : `${k === 'today' ? '+' : ''}$${n.toLocaleString('en-US')}`);
 
   // Back to this very link: under it the draft in this tab brings back everything the client chose and typed.
   const signIn = <a className="nobr" href={`/login?next=${encodeURIComponent(`/book?${new URLSearchParams({ ...Object.fromEntries(Object.entries(hidden).filter(([k]) => k !== 'key')), ...(summary.svc ? { svc: summary.svc } : {}), ...(summary.t ? { t: summary.t } : {}) })}`)}`}
@@ -367,6 +376,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       {came && <div className="note came" role="status" tabIndex={-1}>{came.off ? t('The request you sent from this page before was declined or cancelled. What you send now is a new request.') : `✓ ${t('The request you sent from this page before has arrived. What you write here now is a new request.')}`} <Link href={`/orders/${came.id}`}>{t('Open that request')} →</Link></div>}
       {Object.entries(hidden).map(([k, x]) => k !== 'as' && <input key={k} type="hidden" name={k} value={x} />)}
       <PageOf uid={hidden.as} />
+      {costs && <input type="hidden" name="costs" value={JSON.stringify(costs)} />}
+      {more && <input type="hidden" name="more" value={more} />}
       {/* nothing is changed from the press on (inert: the photos go up first, and fields that are switched off would not be read) */}
       <fieldset className="bare" disabled={pending} inert={going || look}>
       {children}
@@ -421,6 +432,12 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       </div>}
       <FormError error={state?.error} className="err" />
       {state?.off && !pending && <div className="note" role="alert">{t('The request you sent from this page before was declined or cancelled. What you send now is a new request.')} <Link href={`/orders/${state.off}`}>{t('Open that request')} →</Link></div>}
+      {!pending && (state?.dearer || state?.twice) && asked.current === (v.svc ?? summary.svc ?? '') && <div className="note" role="alert">
+        {state.dearer && <><b>{t('Not sent yet: the price has changed since you opened this page.')}</b>
+          <ul style={{ margin: '4px 0', paddingLeft: 18 }}>{state.dearer.map((x) => <li key={x.k}>{t(RISE[x.k])}: {money(x.was, x.k)} → <b className="num">{money(x.now, x.k)}</b></li>)}</ul></>}
+        {state.twice && <><b>{t(state.dearer ? 'You already have an open request to {name} for this job.' : 'Not sent yet: you already have an open request to {name} for this job.', { name: summary.to })}</b> <Link href={`/orders/${state.twice}`}>{t('Open that request')} →</Link><br /></>}
+        {t(state.dearer ? 'If this suits you, press the button again.' : 'If you want one more visit, press the button again.')}</div>}
+      {!pending && state?.yours && <div className="err" role="alert">{t('Not sent: at that time you already have a visit with {name}. Open it, or pick another time here.', { name: summary.to })} <Link href={`/orders/${state.yours}`}>{t('Open order')} →</Link></div>}
       {msg && step !== 'code' && <div className="err" role="alert">{msg}</div>}
       {state?.demo && <div className="note">{t('Demo mode: the request was not sent. When the database is connected, this creates a real booking.')}</div>}
       {step === 'code'

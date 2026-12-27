@@ -228,7 +228,7 @@ export async function cantMakeIt(_p: S, f: FormData): Promise<S> {
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
   const { error } = await sb.rpc('cant_make_it', { b_id: id, note: str(f, 'note', 500), seen_start: str(f, 'seen', 40) || null, seen_status: str(f, 'seen_status', 20) || null }); if (silent(error)) return { error: LOST };
   revalidatePath(`/orders/${id}`); revalidatePath('/pro'); revalidatePath('/business'); revalidatePath('/business/board');
-  return error ? { error: officeAskError(error.message) } : { ok: 'Sent to the office. The visit stays yours until the office decides.' };
+  return error ? { error: officeAskError(error.message) } : { ok: f.get('told') ? 'Sent to the office. The client knows that you are not on the way any more. The visit stays yours until the office decides.' : 'Sent to the office. The visit stays yours until the office decides.' };
 }
 
 /** The client of a company visit asks the office for another technician (0088). The reason goes only to the office. */
@@ -446,7 +446,7 @@ export async function updateReview(_p: S, f: FormData): Promise<S> {
   });
   if (silent(error)) return { error: LOST };
   const no = error?.message.includes('already') ? await standing(sb.from('reviews').select('overall, punctuality, workmanship, cleanliness, communication, pricing, body, at:changed_at').eq('booking_id', id).maybeSingle(),
-    (r) => sameReview(r, f, stars), f, 'The review was already updated once.') : error ? (error.message.includes('solved') ? 'This is possible after the problem is marked as solved.' : 'Could not save. Try again.') : undefined;
+    (r) => sameReview(r, f, stars), f, 'The review was already updated once.') : error ? (error.message.includes('solved') ? 'This is possible after the problem is marked as solved.' : error.message.includes('review hidden') ? 'A moderator hid this review, so it cannot be changed now.' : 'Could not save. Try again.') : undefined;
   if (no && no !== WENT_FIRST) return { error: no };
   revalidatePath(`/orders/${id}`); revalidatePath('/account/reviews');
   return no ? { error: no } : { ok: 'Your review is updated.' };

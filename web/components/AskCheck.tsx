@@ -28,7 +28,7 @@ export default async function AskCheck({ kind, id, tr, lang, mayAsk = true, numb
       {r.again_at && <p className="note sm" role="status" style={{ margin: 0 }}>{tr('Another check was asked for {t}: “{words}”. The answer comes to Notifications and by email.', { t: agoWords(r.again_at, lang), words: (r.again_words ?? '').replace(/[.\s]+$/, '') })}</p>}
       {!mayAsk ? <p className="mu sm" style={{ margin: 0 }}>{tr('Only the owner of the company can ask for another check.')}</p>
         : wait ? !r.again_at && <p className="mu sm" style={{ margin: 0 }}>{tr('You can ask for another check once a day, next time from {time}.', { time: sentAt(new Date(next).toISOString(), lang) })}</p>
-        : <ActionForm action={askCheck} className="refusal-ask" okText>
+        : <ActionForm action={askCheck} draft={`check_${id}`} className="refusal-ask" okText>
           <input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} />
           <label className="f">{tr('What did you correct?')}<textarea className="inp" name="words" rows={2} maxLength={500} required /></label>
           {!noNumber && <label className="f">{tr('License number, only if it changed')}<input className="inp" name="number" inputMode="numeric" maxLength={12} placeholder={number ? `#${number}` : undefined} style={{ maxWidth: 220 }} /></label>}

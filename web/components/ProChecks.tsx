@@ -105,7 +105,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
     {team && teamName && doneJobs < 3 && <div className="card todo-card first-jobs" style={{ marginBottom: 12 }}>
       <b>{tr('Working for {company}', { company: teamName })}</b>
       <ul>
-        <li>{tr('The office gives you visits: they show up here on Today and in Orders, and you get a notification.')}</li>
+        <li>{tr('The office gives you visits: they show up here on Today and in Requests, and you get a notification.')}</li>
         <li>{tr('Open each new visit: the office sees that you saw it.')}</li>
         <li>{tr('Press “On my way” when you set off: the client and the office see when you arrive. Late? Press “Running late”: both are told.')}</li>
         <li>{tr('Can’t make it to a visit? Open it and tap “I can’t make it”: the office decides who goes.')}</li>

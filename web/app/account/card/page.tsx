@@ -3,9 +3,10 @@ import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import { CardBack, CardFront } from '@/components/BizCard';
 import { getMe } from '@/lib/auth';
-import { cardData } from '@/lib/card-data';
+import { cardData, cardLang } from '@/lib/card-data';
 import { getPro } from '@/lib/data';
-import { getLang, getT, titled } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
+import { LANG_NAME, LANGS } from '@/lib/i18n-base';
 import { read } from '@/lib/read';
 import { siteUrl } from '@/lib/site';
 import { isLive } from '@/lib/supabase/config';
@@ -15,8 +16,8 @@ import HandleForm from './HandleForm';
 
 export const generateMetadata = titled('My business card');
 
-export default async function CardPage() {
-  const tr = await getT();
+export default async function CardPage({ searchParams }: { searchParams: Promise<{ card?: string }> }) {
+  const tr = await getT(), card = cardLang((await searchParams).card);
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My business card')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/account/card');
@@ -25,7 +26,7 @@ export default async function CardPage() {
   if (!pro) redirect('/account');
   const sb = await supabaseServer();
   const priv = read(await sb.from('pro_private').select('card_phone').eq('pro_id', me.id).maybeSingle()); // (a phone that was not read is not "no phone")
-  const d = await cardData(pro, priv?.card_phone ?? null, tr, await getLang());
+  const d = await cardData(pro, priv?.card_phone ?? null, card);
   const site = await siteUrl();
   const url = `${site}/${pro.slug}`;
   return (
@@ -42,7 +43,9 @@ export default async function CardPage() {
       <div className="card formcard" style={{ marginBottom: 16 }}>
         <h2 className="h3" style={{ margin: 0 }}>2. {tr('Card preview')}</h2>
         {!pro.photoUrl && <div className="note">{tr('Add your real photo in “Edit profile”: cards with a face get more calls.')}</div>}
-        <div className="cardpair"><CardFront d={d} /><CardBack d={d} /></div>
+        {/* (printed for clients: its language is chosen here, whatever language this page is in) */}
+        <div className="chips" role="group" aria-label={tr('Language of the card')} style={{ alignItems: 'center' }}><span className="mu sm">{tr('Language of the card')}:</span>{LANGS.map((l) => <Link key={l.code} className="chip" lang={l.code} scroll={false} aria-current={l.code === card ? 'true' : undefined} href={`/account/card${l.code === 'en' ? '' : `?card=${l.code}`}`}>{LANG_NAME[l.code]}</Link>)}</div>
+        <div className="cardpair" lang={card}><CardFront d={d} /><CardBack d={d} /></div>
         <ActionForm action={saveCardPhone} className="list" style={{ gap: 8 }} okText keep>
           <label className="f">{tr('Phone on the card (optional, printed only, not shown on the site)')}<input className="inp" name="phone" type="tel" defaultValue={priv?.card_phone ?? ''} maxLength={30} autoComplete="tel" placeholder="(650) 555-0100" /></label>
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save phone')}</button>
@@ -52,7 +55,7 @@ export default async function CardPage() {
       <div className="card formcard">
         <h2 className="h3" style={{ margin: 0 }}>3. {tr('Print and share')}</h2>
         <div className="chips">
-          <Link className="btn" href="/account/card/print" target="_blank">{tr('Print 10 cards (Letter sheet)')}</Link>
+          <Link className="btn" href={`/account/card/print${card === 'en' ? '' : `?card=${card}`}`} target="_blank">{tr('Print 10 cards (Letter sheet)')}</Link>
           <a className="btn ghost" href={`/api/qr/${pro.slug}?format=png`}>{tr('QR code for phone / Instagram (PNG)')}</a>
           <a className="btn ghost" href={`/api/qr/${pro.slug}`} download>{tr('QR code for print shops (SVG)')}</a>
           <a className="btn ghost" href={`/api/vcard/${pro.slug}`}>{tr('Contact file (vCard)')}</a>

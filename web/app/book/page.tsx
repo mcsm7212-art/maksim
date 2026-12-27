@@ -20,8 +20,9 @@ import SvcQuestions from '@/components/SvcQuestions';
 import { getMe } from '@/lib/auth';
 import { dayViews, getCompany, getPro, listPros } from '@/lib/data';
 import { callName } from '@/lib/display-name';
-import { pacificParts, prefLabel, slotLabel } from '@/lib/time';
+import { inlineSlot, pacificParts, prefLabel, slotLabel } from '@/lib/time';
 import BookForm, { OTHER } from './BookForm';
+import CarryDraft, { CarrySaid } from '@/components/CarryDraft';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { officeBookable } from '@/lib/office';
@@ -35,7 +36,9 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { getLoc } from '@/lib/loc';
 import { bookKey, picsKey } from '@/lib/drafts';
+import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { ownPriceWords } from '@/lib/order-price';
+import { orderPhrase } from '@/lib/orders';
 import { ownWords } from '@/lib/request-frame';
 import { showStars } from '@/lib/levels';
 
@@ -167,6 +170,10 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const nobody = Boolean(db && company && !(await officeBookable(db, company.id)));
   const noForm = noVisit || iBlocked || mine || nobody;
   const here = `/book?${new URLSearchParams(Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === 'string'))}`;
+  // What the client has with this pro or company already stands above the form: the answer to a send can get lost, and the tab with
+  // it, and nobody should ask for a second visit without knowing of the first one.
+  const already = db && meNow && !mine && !estimate ? ((read(await db.from('bookings').select(`id, status, quote_id, client_confirmed_at, starts_at, hours, day_pref, created_at, ${JOB_NAME_COLS}`).eq('client_id', meNow.id)
+    .eq(pro ? 'pro_id' : 'company_id', pro ? pro.id : company!.id).in('status', ['assigning', 'needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress']).order('created_at', { ascending: false }).limit(3)) ?? []) as any[]) : [];
 
   // The city or ZIP typed in the search comes along (in the link of the pro's card, else as remembered); a town outside the
   // short list is added to it.
@@ -193,7 +200,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <div className="tbtn">
           {askDays.map(([v, l]) => <label key={v}><input type="radio" name="day" value={v} defaultChecked={v === sp.day} />{tr(l)}</label>)}
         </div>)}
-      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(own ? { own: String(own.id) } : svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...(sp.loc ? { loc: sp.loc } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
+      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(own ? { own: String(own.id) } : svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...(sp.loc ? { loc: sp.loc } : {}), ...(follows ? { after: follows } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
     </div>);
   const whereStep = mode === 'estimate' ? cityStep(2) : (
     <div key="where" className="card step">
@@ -210,7 +217,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {/* The title above names the pro: here only the face, whom they work for and the way back to the page. */}
       {pro && <div className="card book-who">
         <span className="bw-fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span className="sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{showStars(pro) ? <span className="nobr"> · ★ {pro.rating!.toFixed(1)}</span> : ''}</span>
+        <span className="sm">{pro.company?.name ?? (pro.inCompany ? tr('Technician at a company') : pro.businessName ?? tr('Independent pro'))}{showStars(pro) ? <span className="nobr"> · ★ {pro.rating!.toFixed(1)}</span> : ''}</span>
         <Link href={`/pro/${pro.slug}`} className="btn ghost sm">{tr('Profile')}</Link>
       </div>}
       {/* California: before a client books a pro without a checked license, say plainly what that pro may take. */}
@@ -229,8 +236,9 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <b>{minLic ? `⚠ ${tr(minWhy(pro!), { name: first, sum: usd(pro!.minJob!) })}` : `⏸ ${tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}`}</b>
         <div className="chips">
           <Link className="btn sm wrapbtn" href={`/search?${new URLSearchParams(lookFor ? { svc: lookFor.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
-          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(lookFor ? { svc: lookFor.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr(paused ? 'Ask for an estimate: they answer when they are back' : 'Ask for estimate')}</Link>
+          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(lookFor ? { svc: lookFor.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...(follows ? { after: follows } : {}) })}`}>{tr(paused ? 'Ask for an estimate: they answer when they are back' : 'Ask for estimate')}</Link>
         </div>
+        <CarrySaid from={bookKey({ pro: pro!.slug }, false, follows)} />
       </div>}
       {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: first, job: svcName(asked, lang) })} <Link href={`/search?svc=${asked.id}`}>{tr('Find another pro for this job')} →</Link></div>}
       {ownAsked && !own && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('That job is not in the list of {name} any more. Choose another one below, or describe yours.', { name: first })}</div>}
@@ -245,10 +253,15 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       </div>}
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
-      {!noForm && <BookForm off={Boolean(demo)} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
+      {already.length > 0 && <div className="note" role="note" style={{ marginBottom: 16 }}>📌 {tr('You already have an open order with {name}:', { name: first })}
+        <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{already.map((b) => <li key={b.id}><Link href={`/orders/${b.id}`}>{jobName(b, lang, tr('Estimate visit'))}</Link>{b.starts_at ? ` · ${inlineSlot(b.starts_at, tr, lang)}` : b.status === 'assigning' && b.day_pref ? ` · ${prefLabel(b.day_pref, b.created_at, tr)}` : ''} · <span className="mu">{tr(orderPhrase(b, 'client').text)}</span></li>)}</ul></div>}
+      {!noForm && estimate && <CarryDraft key={`carry ${here}`} from={bookKey({ pro: pro!.slug }, false, /^[0-9a-f-]{36}$/i.test(sp.after ?? '') ? sp.after : '')} to={bookKey({ pro: pro!.slug }, true, follows)} link={chosen ?? ''} jobs={options.map((o) => o.id)} />}
+      {/* (`key`: another address is another form. The browser's Back from "an estimate instead" showed the time and the address of before in the summary, over empty fields.) */}
+      {!noForm && <BookForm key={here} off={Boolean(demo)} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(follows ? { from: follows } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), ...(meNow ? { as: meNow.id } : {}), key: randomUUID() }}
         summary={{ mode, to: name, office: pro?.company?.name, own: tr(ownPriceWords('client', Boolean(pro?.company))), svc: chosen, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
-          urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
+          costs: pro && !estimate ? { fee: pro.tripFee ?? null, least: pro.minJob ?? null } : undefined,
+          urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, sum: pro.urgentFee, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
           services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])), ...(pro ? {} : { days: Object.fromEntries(askDays.map(([v]) => [v, prefLabel(v, new Date().toISOString(), tr)])) }) }}
         guest={guest} askName={askName} lastPhone={lastPhone} lastAddress={againAddr} lastWords={before.words} keepsPhone={Boolean(accPhone)} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}

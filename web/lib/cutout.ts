@@ -7,6 +7,8 @@ import type { ImageSegmenter } from '@mediapipe/tasks-vision';
 const WASM = '/mediapipe'; // copied from node_modules at build time (scripts/copy-mediapipe.mjs)
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
 
+/** The tool itself did not come (no signal, a blocked address): the photo may be a good one. */
+export const NO_TOOL = 'The tool that cuts you out of the background did not load, so this photo is used as a simple picture. For the glowing figure check the connection and choose the photo once more.';
 let seg: Promise<ImageSegmenter> | null = null;
 function segmenter() {
   seg ??= (async () => {
@@ -31,7 +33,7 @@ export async function cutOut(file: File, maxH = 1400): Promise<Cutout> {
   const src = document.createElement('canvas'); src.width = w; src.height = h;
   const sx = src.getContext('2d', { willReadFrequently: true })!; sx.drawImage(bmp, 0, 0, w, h);
 
-  const s = await segmenter();
+  const s = await segmenter().catch(() => { throw new Error(NO_TOOL); });
   const res = s.segment(src);
   const masks = res.confidenceMasks ?? [];
   if (masks.length < 5) throw new Error('Could not find a person in this photo.');

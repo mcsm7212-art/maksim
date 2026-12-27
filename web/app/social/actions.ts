@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { signInAgain } from '@/lib/again';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
+import { goneSay } from '@/lib/gone';
 import { failed, justNow, LOST_PRESS, pressedAgain, refused, WENT_FIRST } from '@/lib/lost';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placedFrom, placePhotos } from '@/lib/photo-place';
@@ -39,14 +40,14 @@ export async function toggleLike(postId: string, like: boolean): Promise<SocialS
   const me = await signedIn(`/feed/${postId}`, 'like'); if (!me) return { error: DEMO }; // the post's own page: there the button is not lost among others
   const sb = await supabaseServer();
   const { error } = like ? await sb.from('post_likes').insert({ post_id: postId, user_id: me.id }) : await sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', me.id);
-  return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? failed(error, NOT_SAVED, false) } : { ok: 'ok' };
+  return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? (await goneSay(sb, 'posts', postId, error)) ?? failed(error, NOT_SAVED, false) } : { ok: 'ok' };
 }
 
 export async function toggleHelpful(reviewId: string, on: boolean, back: string): Promise<SocialState> {
   const me = await signedIn(back, 'helpful'); if (!me) return { error: DEMO };
   const sb = await supabaseServer();
   const { error } = on ? await sb.from('review_helpful').insert({ review_id: reviewId, user_id: me.id }) : await sb.from('review_helpful').delete().eq('review_id', reviewId).eq('user_id', me.id);
-  return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? failed(error, NOT_SAVED, false) } : { ok: 'ok' };
+  return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? (await goneSay(sb, 'reviews', reviewId, error)) ?? failed(error, NOT_SAVED, false) } : { ok: 'ok' };
 }
 
 export async function createPost(_p: SocialState, f: FormData): Promise<SocialState> {
@@ -85,7 +86,7 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
     if (error.message.startsWith('twice:')) { await dropPhotos(sb, picked); return posted(); }
     const now = key || pressedAgain(f) ? await stands() : null; if (now) return now;
   } // (no answer: the post may stand there, with these files)
-  if (error) return { error: openRefusal(error.message) ?? (error.message.startsWith('post limit') ? 'You can post up to 3 times a day.' : failed(error, 'Could not send. Please try again.')) };
+  if (error) return { error: openRefusal(error.message) ?? (error.message.startsWith('post limit') ? 'You can post up to 3 times in 24 hours. Try again later.' : failed(error, 'Could not send. Please try again.')) };
   return posted();
 }
 
@@ -131,7 +132,7 @@ export async function addComment(_p: SocialState, f: FormData): Promise<SocialSt
   const there = pressedAgain(f) ? await sb.from('post_comments').select('id').eq('post_id', post).eq('user_id', me.id).eq('body', body).gte('created_at', justNow()).limit(1) : null;
   const { error } = there?.error || there?.data?.length ? { error: there.error } : await sb.from('post_comments').insert({ post_id: post, user_id: me.id, body });
   // (`twice`: the first press was still on its way and has put these words here a moment ago; said_twice, 0109)
-  if (error && !error.message.startsWith('twice:')) return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.startsWith('comment limit') ? 'Too many comments today. Try again tomorrow.' : failed(error, 'Could not send. Please try again.')) };
+  if (error && !error.message.startsWith('twice:')) return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.startsWith('comment limit') ? 'You reached the limit for 24 hours. Try again later.' : (await goneSay(sb, 'posts', post, error)) ?? failed(error, 'Could not send. Please try again.')) };
   refresh(path, '/feed');
   return { ok: 'ok' };
 }

@@ -17,6 +17,7 @@ import { licenseOf } from '@/lib/license-of';
 import { minBars, minOwn } from '@/lib/pro-price';
 import { proReady } from '@/lib/pro-today';
 import { extra } from '@/lib/read';
+import { replyTime } from '@/lib/reply-time';
 
 /* eslint-disable @next/next/no-img-element */
 const Di = ({ n, size = 44 }: { n: string; size?: number }) => <img className="di" src={`/icons/desk/${n}.webp`} alt="" width={size} height={Math.round(size * 0.69)} loading="lazy" />;
@@ -60,7 +61,7 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
             {/* the stars exactly as clients see them: only once enough reviews count */}
             {showStars({ rating: rep.rating, reviewCount: rep.reviews, counted: rep.counted }) ? <>★ <b>{rep.rating!.toFixed(1)}</b> · {nForm(rep.reviews, lang, FORMS.reviewsN)}</>
               : rep.reviews ? `${nForm(rep.reviews, lang, FORMS.reviewsN)} · ${tr('clients see stars once {n} reviews count', { n: STARS_MIN })}` : tr('No reviews yet')}
-            {' · '}{rep.reply != null ? tr('you usually reply in {t} (last 90 days)', { t: rep.reply < 60 ? tr('{n} min', { n: rep.reply }) : tr('{n} h', { n: Math.round(rep.reply / 60) }) }) : tr('your reply time shows after 3 chats with new clients')}
+            {' · '}{rep.reply != null ? tr('you usually reply in {t} (last 90 days)', { t: replyTime(rep.reply, tr, lang) }) : tr('your reply time shows after 3 chats with new clients')}
             {' · '}<Link href="/account/reviews#how">{tr('how it is counted')}</Link></span>}
           </span>
         </div>
@@ -82,7 +83,7 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
           {/* "Online now": where and until when, then a plain button to go offline */}
           {online
             ? <div className="online-now"><span className="online-st">{!bars && <><i className="dot-live" aria-hidden /> </>}<b>{row?.online_area ? tr('Online in {city}', { city: row.online_area }) : tr('Online')}</b>
-                <span className="mu xs">{tr('until {time}', { time: inlineSlot(row.online_until, tr, lang) })}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''}</span></span>
+                <span className="mu xs">{tr('until {time}', { time: inlineSlot(row.online_until, tr, lang) })}{row?.online_radius_mi ? ` · ${nForm(row.online_radius_mi, lang, FORMS.miles)}` : ''}{row?.online_live ? ' · 🚐' : ''}</span></span>
                 {/* who sees the place: clients an approximate area (GoOnline rounds it), the office the miles to its visits */}
                 <span className="mu xs" style={{ display: 'block', flexBasis: '100%' }}>{tr(bars ? (row?.company_id ? 'Clients do not see that you are online. Your office sees about how far you are from your visits.' : 'Clients do not see that you are online.') : row?.company_id ? 'Clients see only your area, never your exact position. Your office sees about how far you are from your visits.' : 'Clients see only your area, never your exact position.')}</span>
                 <Press action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm">{tr('Go offline')}</button></Press></div>

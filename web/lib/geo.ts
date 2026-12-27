@@ -86,6 +86,12 @@ export function covers(p: { serviceArea?: { lat: number; lng: number; radius: nu
   if (poly && poly.length >= 3) return inPolygon(pt, poly);
   return miles(p.serviceArea, pt) <= p.serviceArea.radius + 0.5;
 }
+/** Does this pro work in this city? The pro's own map decides, as "Works in my area" of the search does (the area they drew, or where they are
+ *  online right now); without a map, 12 miles from the city they named: being online far away takes nobody off the page of their city. */
+export function worksNear(p: Parameters<typeof covers>[0] & { area: string }, here: { lat: number; lng: number }): boolean {
+  const at = placeOf(p.area);
+  return covers(p, here) ?? Boolean(at && miles(here, at) <= 12);
+}
 /** Miles from a point to the nearest side of a polygon of [lat, lng] points (flat map: fine for a few miles). */
 function toEdge(pt: { lat: number; lng: number }, poly: [number, number][]): number {
   const kx = 69 * Math.cos((pt.lat * Math.PI) / 180), ky = 69;

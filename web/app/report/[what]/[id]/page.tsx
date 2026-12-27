@@ -61,7 +61,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   if (sp.done && sp.done !== 'before') return (
     <Page h={tr(sp.done === 'kept' ? 'It stays on the site' : 'It is removed')}>
       <div className="card formcard" role="status">
-        <p style={{ margin: 0 }}>{tr(sp.done === 'kept' ? 'The reports are closed, and the people who sent them got a note.' : 'Nobody sees it now. The writer got a note with your reason and may ask once to look again.')}</p>
+        <p style={{ margin: 0 }}>{tr(sp.done === 'kept' ? 'The reports are closed, and the people who sent them got a note.' : sp.done === 'removed-gone' ? 'Nobody sees it now. The writer’s account is closed, so nobody gets a note.' : 'Nobody sees it now. The writer got a note with your reason and may ask once to look again.')}</p>
         <div className="chips"><Link className="btn" href={sp.done === 'kept' ? back : say.home}>{tr('Go back')}</Link><Link className="btn ghost" href="/admin#removed">{tr('Removed posts and comments')}</Link></div>
       </div>
     </Page>);
@@ -87,7 +87,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   return (
     <Page h={tr(say.link)}>
       <Record />
-      <ActionForm action={reportThing} className="card formcard rep-form" keep>
+      <ActionForm action={reportThing} draft={`report_${what}_${id}`} className="card formcard rep-form" keep>
         <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />
         <fieldset className="rep-why"><legend><b>{tr('What is wrong with it?')}</b></legend>
           {REASONS.map((r) => <label key={r} className="rep-opt"><input type="radio" name="kind" value={r} required /> <span>{tr(REASON_SAY[r])}</span></label>)}

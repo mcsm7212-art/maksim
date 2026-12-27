@@ -1,10 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { notEnglish, READS_ENGLISH } from '@/lib/clean-words';
 import { toneCheck } from '@/lib/tone';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { reportReview, replyToReview } from './actions';
 import { useRouter } from 'next/navigation';
 import FormError from '@/components/FormError';
+import KeepForm, { forgetKept } from '@/components/KeepForm';
 import { useLang, useT } from '@/components/I18n';
 import { MOST } from '@/lib/more';
 import { momentClock } from '@/lib/time';
@@ -12,7 +14,7 @@ import { sendKeeping } from '@/lib/keep-form';
 import { useAnswer } from '@/components/useAnswer';
 import { unsent } from '@/lib/drafts';
 
-export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: string | null }) {
+export function ReplyForm({ review, words, waitUntil }: { review: string; /** the client's own: whoever wrote in Spanish may be answered so */ words?: string | null; waitUntil: string | null }) {
   const [state, action, pending] = useAnswer(replyToReview); const tt = useT(); const lang = useLang();
   const [text, setText] = useState('');
   // the unsaved reply stays in this browser (a reload or leaving the page does not lose it) until it is posted
@@ -30,6 +32,7 @@ export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: st
       <input type="hidden" name="review" value={review} />
       <textarea className="inp" name="body" maxLength={600} value={text} onChange={(e) => change(e.target.value)} aria-label={tt('Your reply')} placeholder={tt('Thank the client, explain briefly what happened, say what you will do. One reply only.')} />
       <span className="mu xs">{text.length}/600 {hint && <span className="err"> · {tt(hint)}</span>}</span>
+      {notEnglish(text) && !notEnglish(words) && <span className="note sm" role="status">{tt(READS_ENGLISH)} {tt('A reply cannot be changed later.')}</span>}
       <FormError error={state?.error} className="err" />
       <button className="btn sm" disabled={pending || Boolean(hint)} style={{ alignSelf: 'flex-start' }}>{tt('Post reply')}</button>
     </form>
@@ -37,7 +40,7 @@ export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: st
 }
 
 export function ReportForm({ review }: { review: string }) {
-  const [state, action, pending] = useAnswer(reportReview); const tt = useT();
+  const draft = `rv_report_${review}`; const [state, action, pending] = useAnswer(reportReview, undefined, () => forgetKept(draft)); const tt = useT();
   const [open, setOpen] = useState(false); const [why, setWhy] = useState('');
   if (state?.ok) return <div className="okmsg">{tt(state.ok)}</div>;
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>{tt('Report review')}</button>;
@@ -54,6 +57,7 @@ export function ReportForm({ review }: { review: string }) {
         <option value="other">{tt('Other')}</option>
       </select>
       <textarea className="inp" name="details" maxLength={1000} required={why === 'other'} minLength={why === 'other' ? 5 : undefined} aria-label={tt('Explain for the moderator (not public)')} placeholder={tt('Explain for the moderator (not public)')} />
+      <KeepForm id={draft} />
       <FormError error={state?.error} className="err" />
       <span className="mu xs">{tt('A review is not removed for being negative. Only rule-breaking reviews are hidden.')}</span>
       <button className="btn sm" disabled={pending} style={{ alignSelf: 'flex-start' }}>{tt('Send to moderator')}</button>

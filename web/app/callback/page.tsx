@@ -46,7 +46,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
       <h1 className="pt">{msg ? tr('Write to {name}', { name: first }) : tr('Ask {name} to call you back', { name: first })}</h1>
       <div className="card pc" style={{ marginBottom: 14 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{pro.callHours ? ` · ${tr('Calls')}: ${pro.callHours}` : ''}</span>
+        <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? (pro.inCompany ? tr('Technician at a company') : pro.businessName ?? tr('Independent pro'))}{pro.callHours ? ` · ${tr('Calls')}: ${pro.callHours}` : ''}</span>
           {!pro.isDemo && <><br /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} company={pro.licenseFrom === 'company'} /></>}</span>
         <Link href={`/${pro.slug}`} className="btn ghost sm side" style={{ justifySelf: 'start' }}>{tr('Profile')}</Link>
       </div>

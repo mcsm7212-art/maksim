@@ -42,6 +42,10 @@ function assignError(m: string): string {
   return 'Could not save. Please try again.';
 }
 async function need() { const me = await getMe(); if (!me) redirect('/login?next=/business'); return await supabaseServer(); }
+/** A page of the office that was left open by somebody who has left it since, or was taken off it: nothing they press there is done. */
+const OUT = 'You are not in this company’s office any more, so nothing was changed.';
+const out = (e: { message: string } | null) => Boolean(e?.message.includes('not allowed'));
+const inOffice = async (company: string) => Boolean((await getMe())?.companies.some((c) => c.id === company && c.role !== 'technician'));
 
 /** What a form of the office gives back: words under its button (the form stays as it was typed). */
 export type OfficeState = { error?: string; ok?: string } | undefined;
@@ -86,6 +90,7 @@ export async function assign(_p: AssignState, f: FormData): Promise<AssignState>
   const { data: did, error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: iso, seen_start: s(f, 'seen') || null,
     seen_pro: f.has('shown') ? s(f, 'shown') : null, hrs });
   if (error) {
+    if (out(error)) return { error: OUT };
     // Someone changed the visit meanwhile: the page is drawn again with what is true now.
     if (/changed|closed|under way/.test(error.message)) { revalidatePath('/business'); revalidatePath('/business/board'); return { error: assignError(error.message), changed: true }; }
     // The same technician and time, only longer, and their next visit or a promise to a colleague stands in the way: the database
@@ -103,6 +108,7 @@ export async function confirmVisit(_p: OfficeState, f: FormData): Promise<Office
   const sb = await need(); const id = s(f, 'id'), pro = s(f, 'seen_pro');
   const { error } = await sb.rpc('set_booking_status', { b_id: id, new_status: 'confirmed', seen_start: s(f, 'seen') || null, ...(/^[0-9a-f-]{36}$/i.test(pro) ? { seen_pro: pro } : {}) });
   if (noAnswer(error)) return { error: LOST_PRESS };
+  if (out(error)) return { error: OUT };
   revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/board');
   // (both pages are drawn again with this answer: nobody has to reload them to see who is on the visit now)
   if (error) return no(error, /technician changed|step changed/.test(error.message) ? CHANGED : jobStepError(error.message));
@@ -115,6 +121,7 @@ export async function keepTechnician(_p: OfficeState, f: FormData): Promise<Offi
   const { error } = await sb.rpc('close_office_request', { req: s(f, 'req') });
   const { data: b, error: silent } = await sb.from('bookings').select('pro_id, status').eq('id', id).maybeSingle();
   if (noAnswer(error) || silent) return { error: LOST_PRESS };
+  if (out(error)) return { error: OUT };
   revalidatePath('/business'); revalidatePath('/business/board');
   if (error) return { error: 'Could not save. Reload the page and try again.' };
   if (!b || ['done', 'cancelled'].includes(b.status) || (f.has('shown') && b.pro_id !== s(f, 'shown'))) return { error: CHANGED };
@@ -135,6 +142,7 @@ const LINK_READY = 'The link is ready: it stands above. Send it yourself, the si
 async function newInvite(f: FormData, v: { role: 'technician' | 'manager'; email?: string; prefill?: { name: string } & Record<string, unknown> }): Promise<OfficeState> {
   const me = await getMe(); if (!me) redirect('/login?next=/business/team');
   const sb = await supabaseServer(), company = s(f, 'company');
+  if (!(await inOffice(company))) return { error: OUT };
   const { data: open, error: silent } = await sb.from('company_invites').select('email, prefill, created_by, created_at').eq('company_id', company).eq('role', v.role).is('used_by', null)
     .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(100);
   if (silent) return no(silent, 'Could not create the invite link.', Boolean(v.email || v.prefill));
@@ -188,6 +196,7 @@ export async function addTechnician(_p: OfficeState, f: FormData): Promise<Offic
 export async function joinOwnTeam(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const sb = await need();
   const into = s(f, 'into') === 'yes';
+  if (!(await inOffice(s(f, 'company')))) return { error: OUT };
   const { error } = await sb.rpc('join_own_team', { c_id: s(f, 'company'), join_it: into });
   const m = error?.message ?? '';
   if (m.includes('no pro page')) return { error: 'You have no pro page yet. Make it first, then come back here.' };
@@ -206,6 +215,7 @@ const removeError = (m: string) => (m.includes('owner cannot') ? 'The owner cann
 // Remove someone from the team: office access closes at once, their open visits come back to Open jobs.
 export async function removeMember(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const sb = await need();
+  if (!(await inOffice(s(f, 'company')))) return { error: OUT };
   const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: s(f, 'member') });
   if (error) return no(error, removeError(error.message));
   revalidatePath('/business'); revalidatePath('/business/team'); revalidatePath('/business/board');
@@ -237,6 +247,7 @@ export async function leaveTeam(_p: OfficeState, f: FormData): Promise<OfficeSta
 // The office cancels an invite link it no longer wants (or clears an expired one): the link stops working at once.
 export async function cancelInvite(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const sb = await need();
+  if (!(await getMe())?.companies.some((c) => c.role !== 'technician')) return { error: OUT };
   const { data, error } = await sb.from('company_invites').delete().eq('code', s(f, 'code')).is('used_by', null).select('code');
   if (error) return no(error, 'Could not cancel the link. Reload the page and try again.');
   // Nothing was deleted: someone joined with the link meanwhile, or it is gone already (a second tap), which is what was asked.
@@ -252,7 +263,8 @@ export async function saveOfficePhone(_p: { error?: string; ok?: string } | unde
   const sb = await need();
   const phone = s(f, 'phone').replace(/\s+/g, ' ').trim().slice(0, 30);
   const company = s(f, 'company');
-  if (phone && (!/^[0-9+().\- ]{7,30}$/.test(phone) || (phone.match(/[0-9]/g) ?? []).length < 7)) return { error: 'Enter a phone number, like (650) 555-0123.' };
+  if (!(await inOffice(company))) return { error: OUT };
+  if (phone && (!/^[0-9+().\- ]{10,30}$/.test(phone) || phone.replace(/\D/g, '').length < 10)) return { error: 'Enter a phone number with area code.' }; // (a technician taps it: without its area code the call goes nowhere)
   const { error } = phone
     ? await sb.from('company_private').upsert({ company_id: company, office_phone: phone, updated_at: new Date().toISOString() })
     : await sb.from('company_private').delete().eq('company_id', company);

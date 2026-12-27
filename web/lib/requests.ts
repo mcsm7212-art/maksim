@@ -17,7 +17,7 @@ export const whyNot = (m: string | null | undefined): WhyNot => {
 /** The same said to the sender (as errors of a form are: the English text is the key). */
 export const WHY_SAY: Record<WhyNot, string> = {
   own: 'This is your own page: choose another pro.', blocked: 'You blocked this person. Unblock them first: My account → Who can contact me.', closed: 'This pro does not take messages right now.',
-  gone: 'This pro is not available.', busy: 'You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.', error: 'Could not send. Please try again.', lost: LOST,
+  gone: 'This pro is not available.', busy: 'You opened too many new chats in the last 24 hours. You can open new ones later. The chats you already have stay open.', error: 'Could not send. Please try again.', lost: LOST,
 };
 
 /** `same`: this very request stood in the chat already, so nothing went out a second time. */

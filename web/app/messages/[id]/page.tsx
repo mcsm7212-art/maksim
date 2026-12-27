@@ -5,6 +5,7 @@ import { callPhone, messageText, OFFICE_JOB } from '../words';
 import { InviteLine } from '@/app/friends/JobInvites';
 import { SITE } from '@/lib/seo';
 import NextSteps from '@/components/NextSteps';
+import OpenText from '@/components/OpenText';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
@@ -46,7 +47,7 @@ const loadChat = cache(async (id: string) => {
   const me = await getMe(); if (!me) return null;
   const sb = await supabaseServer();
   const c = read<any>(await sb.from('conversations')
-    .select('id, client_id, pro_id, company_id, peer_id, between_pros, client_name, pro_name, company_name, client_gone, pro:pros(id, display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name)')
+    .select('id, client_id, pro_id, company_id, peer_id, between_pros, client_name, pro_name, company_name, client_gone, pro:pros(id, display_name, slug, company_id), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name)')
     .eq('id', id).maybeSingle());
   if (!c) return null;
   const cc = c as any;
@@ -179,6 +180,10 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const theirs = iAmPro && isClientChat ? (read(await sb.rpc('client_office', { cl: cc.client_id })) as string | null) : null;
   const officeVisit = theirs ? [visit, ...((visits ?? []) as any[])].find((b) => b?.company_id === theirs && b.pro_id === me.id && b.status !== 'in_progress') ?? null : null;
   const officeClient = theirs && !officeVisit ? me.companies.find((c) => c.id === theirs) ?? null : null, leftOffice = Boolean(theirs && !officeVisit && !officeClient);
+  // The client's newest job with this pro was done for a company, and the pro is not with it any more: its office answers for that job (0109).
+  const was = iAmClient && cc.pro && isClientChat ? extra(await sb.from('bookings').select('id, status, company_id, company_name, company:companies(slug, name)').eq('client_id', me.id).eq('pro_id', cc.pro_id)
+    .in('status', ['confirmed', 'on_the_way', 'in_progress', 'done']).order('created_at', { ascending: false }).limit(1).maybeSingle()) as any : null;
+  const formerFirm = was?.company_id && was.company_id !== cc.pro.company_id && was.status === 'done' ? { order: was.id as string, name: (was.company?.name ?? was.company_name ?? tr('the company')) as string, slug: (was.company?.slug ?? null) as string | null } : null;
   // "Question about this bill?" opens this chat with the invoice named in the box (the client's own invoice only).
   const about = spx.inv && /^[0-9a-f-]{36}$/.test(spx.inv) ? (extra(await sb.from('invoices').select('number, client_id').eq('id', spx.inv).maybeSingle()) as any) : null;
   const prefill = about && about.client_id === me.id && about.client_id === cc.client_id ? `${tr('About invoice {n}:', { n: about.number })} ` : undefined;
@@ -254,7 +259,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         <div className="list" style={{ gap: 10, marginTop: 8, justifyItems: 'start' }}>
           {!blocked && <BlockPerson id={otherId} name={other} blocked={false} back={`/messages/${id}`} pros={colleagueChat} office={iAmOffice && 'chat'} tr={tr} className="btn ghost sm" />}
           {reports.map((r, i) => <p key={i} className="sm" style={{ margin: 0 }}>{r.say}{wrote(r.mine)}</p>)}
-          {!reports.some((r) => r.status === 'open') && <ActionForm action={reportUser} className="list" style={{ gap: 8 }} okText>
+          {!reports.some((r) => r.status === 'open') && <ActionForm action={reportUser} draft={`report_chat_${id}`} className="list" style={{ gap: 8 }} okText>
             <input type="hidden" name="conv" value={id} />
             <label className="sm">{tr('Report to NovaFides')} <select className="inp" name="kind" defaultValue={spx.report === 'scam' ? 'scam' : ''} required style={{ width: 'auto', maxWidth: '100%', padding: '6px 8px' }}><option value="" disabled>{tr('What happened?')}</option>
               {[['rude', 'Insults or threats'], ['spam', 'Advertising or spam'], ['scam', 'Asks for money, gift cards or codes'], ['unsafe', 'Unsafe behavior'], ['other', 'Something else']].map(([k, l]) => <option key={k} value={k}>{tr(l)}</option>)}</select></label>
@@ -276,17 +281,20 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       {ho && cc.client_id === me.id && ho.status === 'agreed' && <div className="note">🤝 {tr('This job was passed to {name}.', { name: ho.to?.display_name ?? '' })}{ho.new_conversation_id && <> <Link href={`/messages/${ho.new_conversation_id}`}>{tr('Open the chat')}</Link></>}</div>}
       {ho && iAmPro && ho.status !== 'withdrawn' && <div className="note">🤝 {tr(ho.status === 'asked' ? 'You suggested {name}. Waiting for the client to answer.' : ho.status === 'agreed' ? 'The client agreed: the job went to {name}.' : 'The client preferred not to be passed to {name}.', { name: ho.to?.display_name ?? '' })}
         {ho.status === 'asked' && <Press action={withdrawHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><button className="linkbtn">{tr('Take it back')}</button></Press>}</div>}
+      {formerFirm && <div className="note sm" role="note" style={{ margin: '6px 0 0' }}>{tr('{name} is not with {company} any more. Questions and payments for the job they did for {company} go to its office.', { name: first, company: formerFirm.name })}{' '}
+        {formerFirm.slug ? <Press action={openChat} nav><input type="hidden" name="company" value={formerFirm.slug} /><button className="linkbtn">💬 {tr('Write to the office')}</button></Press> : <Link className="tap" href={`/orders/${formerFirm.order}`}>{tr('Open the order')}{'\u00a0'}→</Link>}</div>}
       {!shut && officeVisit && <p className="note sm" role="note" style={{ margin: '6px 0 0' }}>{tr(OFFICE_JOB)} <Link className="tap" href={`/orders/${officeVisit.id}`}>{tr('Open the order')}{'\u00a0'}→</Link></p>}
       {!shut && officeClient && <div className="note sm" role="note" style={{ margin: '6px 0 0' }}>{tr('This client came from your office. If they need something you can’t do, tell the office.')}
         <Press action={openChat} nav><input type="hidden" name="company" value={officeClient.slug} /><button className="linkbtn">💬 {tr('Write to the office')}</button></Press></div>}
       {!shut && leftOffice && <p className="note sm" role="note" style={{ margin: '6px 0 0' }}>{tr('This client came to you through a company: its office decides who comes.')}</p>}
       {iAmPro && isClientChat && !shut && !theirs && ho?.status !== 'asked' && <details className="notes-box handoff-box">
         <summary className="xs mu">🤝 {tr('Cannot take it? Pass the job to a colleague')}</summary>
-        {colleagues.length ? <ActionForm action={offerHandoff} className="list" style={{ gap: 8, marginTop: 8 }} okText>
+        {colleagues.length ? <ActionForm action={offerHandoff} draft={`handoff_${id}`} className="list" style={{ gap: 8, marginTop: 8 }} okText>
           <input type="hidden" name="conv" value={id} />
           <select className="inp" name="colleague" defaultValue="" required aria-label={tr('Colleague')}><option value="" disabled>{tr('Pick a colleague')}</option>
             {colleagues.map((x: any) => <option key={x.id} value={x.id}>{x.display_name}</option>)}</select>
           <textarea className="inp" name="note" maxLength={600} style={{ minHeight: 56 }} placeholder={tr('What the job is, in a few words. No client name, phone or address.')} />
+          <OpenText names="note" say="Your client reads this first, then the colleague." quiet />
           <span className="mu xs">{tr('The client is asked first. Your colleague sees the job only after the client agrees.')}</span>
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the client')}</button>
         </ActionForm> : <p className="mu sm">{tr('Add a pro to your friends first: open their page and press “Add as a friend”.')}</p>}

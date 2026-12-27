@@ -119,7 +119,7 @@
   {"id":"sink","k":2,"s":"bathroom-vanity-and-sink-installation","n":["Replace the sink","Cambiar el lavabo","Заменить раковину"],"i":"swap","at":[962,513],"v":[800,400,1020,560]},
   {"id":"vanity","k":2,"s":"bathroom-vanity-and-sink-installation","n":["Replace the vanity","Cambiar el mueble","Заменить тумбу"],"i":"swap","at":[1112,692]}
  ]},
- {"id":"shower","n":["Shower faucet","Grifo de la ducha","Кран душа"],"w":[["Shower","Regadera","Душ"],83.3,48.2,-48,0],"x":1393,"y":454,"b":[[1343,418,1430,507],[1286,428,1344,601]],"m":1,"o":[1282,216,1496,600],"q":[1350,416,1424,490],"p":[
+ {"id":"shower","n":["Shower faucet","Grifo de la ducha","Кран душа"],"w":[["Shower","Ducha","Душ"],83.3,48.2,-48,0],"x":1393,"y":454,"b":[[1343,418,1430,507],[1286,428,1344,601]],"m":1,"o":[1282,216,1496,600],"q":[1350,416,1424,490],"p":[
   {"id":"new","k":1,"s":"shower-valve-cartridge-replacement","n":["Replace the cartridge or valve","Cambiar el cartucho o la válvula","Заменить картридж или смеситель"],"i":"swap","at":[1402,440],"v":[1330,400,1446,506]},
   {"id":"stuck-on","s":"shower-valve-cartridge-replacement","n":["Water does not shut off","El agua no se cierra","Вода не выключается"],"i":"drop","at":[1424,214],"v":[1300,130,1560,420],"w":[1424,212,770],"fx":"water","l":1},
   {"id":"temp","s":"shower-valve-cartridge-replacement","n":["Temperature cannot be set","No se regula la temperatura","Не регулируется температура"],"i":"therm","at":[1372,432],"v":[1330,400,1446,506],"l":1},

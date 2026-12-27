@@ -6,7 +6,7 @@ import { officeOf, offices, people, type Person } from '@/app/admin/data';
 import type { Lang, T } from '@/lib/i18n-base';
 import { cut, howMany } from '@/lib/more';
 import { CLOSED, ourPhotos } from '@/lib/photos';
-import { read } from '@/lib/read';
+import { extra, read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isThing, reasonSay, thingSay, type Thing } from '@/lib/things';
@@ -16,13 +16,15 @@ import ModerateThing, { type ThingReport } from './ModerateThing';
 import PhotoGrid from './PhotoGrid';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Group = { key: string; what: Thing; id: string; author: string; authorId: string; body: string; photos: string[]; link: string | null; reports: ThingReport[]; /** the writer deleted it meanwhile */ gone?: boolean; /** a post for friends, or a comment under one */ friends?: boolean };
+type Group = { key: string; what: Thing; id: string; author: string; authorId: string; body: string; photos: string[]; link: string | null; reports: ThingReport[]; /** the writer deleted it meanwhile */ gone?: boolean; /** the record it stands under was removed (0112): nobody sees this one either, and it would come back with it */ under?: boolean; /** a post for friends, or a comment under one */ friends?: boolean };
 const TABLE: Record<Thing, string> = { post: 'posts', comment: 'post_comments', question: 'questions', answer: 'answers', lounge: 'lounge_posts', reply: 'lounge_replies', project: 'client_projects', ask: 'neighbor_asks', rec: 'neighbor_recs' };
 /** `n`: how many cards the address asks for; the number of all of them stands in the heading (adminWaiting). */
 type Cards<R> = { list: R[]; more: boolean; n: number };
 export type OpenReports = { groups: Cards<Group>; chats: any[]; about: Map<string, Person>; cos: Map<string, Person> };
 
-const REMOVED = 'id, what, thing_id, link, body, photos, reason, words, objection, objected_at, decision, answer, decided_at, created_at, author:profiles!removed_things_author_id_fkey(full_name)';
+/** The record itself, and (a removed one is not handed out, also not here) the one it stands under. */
+const STANDS: Partial<Record<Thing, string>> = { post: 'id, audience', comment: 'id, over:posts(audience)', answer: 'id, over:questions!answers_question_id_fkey(id)', reply: 'id, over:lounge_posts(id)', rec: 'id, ask_id, over:neighbor_asks(id)' };
+const REMOVED = 'id, author_id, what, thing_id, link, body, photos, reason, words, objection, objected_at, decision, answer, decided_at, created_at, author:profiles!removed_things_author_id_fkey(full_name)';
 /** What people reported, for the owner of the site: the chats first (somebody may be in trouble there), then the records. */
 export async function openReports(ask?: string): Promise<OpenReports> {
   const sb = await supabaseServer(); const n = howMany(ask);
@@ -41,8 +43,11 @@ export async function openReports(ask?: string): Promise<OpenReports> {
     // Which of them are still there: one question per kind of record; when one fails, nothing is said about that kind.
     ...[...new Set(list.map((g) => g.what))].map(async (what) => {
       const of = list.filter((g) => g.what === what);
-      const { data, error } = await sb.from(TABLE[what]).select(what === 'post' ? 'id, audience' : what === 'comment' ? 'id, post:posts(audience)' : 'id').in('id', of.map((g) => g.id));
-      if (!error) { const there = new Map(((data ?? []) as any[]).map((x) => [String(x.id), (x.audience ?? x.post?.audience) === 'friends'])); for (const g of of) { g.gone = !there.has(g.id); g.friends = there.get(g.id); } }
+      const { data, error } = await sb.from(TABLE[what]).select(STANDS[what] ?? 'id').in('id', of.map((g) => g.id));
+      if (!error) {
+        const there = new Map(((data ?? []) as any[]).map((x) => [String(x.id), x]));
+        for (const g of of) { const x = there.get(g.id); g.gone = !x; g.friends = (x?.audience ?? x?.over?.audience) === 'friends'; g.under = Boolean(x && 'over' in x && !x.over && (what !== 'rec' || x.ask_id)); }
+      }
     }),
     // The chat of every reported chat, ten at a time; one that could not be read says so on its card.
     (async () => { for (let i = 0; i < talk.list.length; i += 10) await Promise.all(talk.list.slice(i, i + 10).map(async (r) => { const { data, error } = await sb.rpc('admin_report_chat', { r_id: r.id }); r.log = error ? null : ((data ?? []) as any[]).reverse(); })); })(),
@@ -52,8 +57,13 @@ export async function openReports(ask?: string): Promise<OpenReports> {
 }
 /** Removed records: the ones whose writer asks to look again, or all of them, the newest first. */
 export async function removedThings(which: 'again' | 'all', ask?: string): Promise<Cards<any>> {
-  const n = howMany(ask); const q = (await supabaseServer()).from('removed_things').select(REMOVED);
-  return { ...cut((read(which === 'again' ? await q.not('objection', 'is', null).is('decision', null).order('objected_at').limit(n + 1) : await q.or('objection.is.null,decision.not.is.null').order('created_at', { ascending: false }).limit(n + 1)) ?? []) as any[], n), n };
+  const n = howMany(ask), sb = await supabaseServer(); const q = sb.from('removed_things').select(REMOVED);
+  const got = cut((read(which === 'again' ? await q.not('objection', 'is', null).is('decision', null).order('objected_at').limit(n + 1) : await q.or('objection.is.null,decision.not.is.null').order('created_at', { ascending: false }).limit(n + 1)) ?? []) as any[], n);
+  // whose writer has closed the account: nobody would answer for it any more, so it is not put back (decide_removed, 0112)
+  const ids = [...new Set(got.list.map((r) => r.author_id as string | null).filter((x): x is string => Boolean(x)))];
+  const closed = new Set(ids.length ? (extra(await sb.rpc('closed_people', { ids })) as string[] | null) ?? [] : []);
+  for (const r of got.list) r.closed = closed.has(r.author_id);
+  return { ...got, n };
 }
 
 /** The reasons as the form of a chat words them (app/messages/[id]). */
@@ -73,7 +83,7 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
           <span><b>{tr('Chat')}: {tr(CHAT_WHY[r.kind] ?? reasonSay(r.kind))}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span><br /><span className="sm">{tr('From {a} about {b}', { a: from, b: to })}</span></span>
           {r.body && <span className="rep-text">{r.body}</span>}
           <ChatLog rows={r.log} who={{ reporter: from, other: to }} office={side} about={['other']} label={tr('The chat')} tr={tr} lang={lang} />
-          <ActionForm action={closeChatReport} className="list"><input type="hidden" name="id" value={r.id} />
+          <ActionForm action={closeChatReport} draft={`adm_chat_${r.id}`} className="list"><input type="hidden" name="id" value={r.id} />
             <label className="f">{tr('Your answer to {name}', { name: from })}<textarea className="inp" name="words" rows={3} minLength={5} maxLength={500} required /></label>
             <button className="btn">{tr('Send the answer and close the report')}</button></ActionForm>
           <PersonTools p={office ? d.cos.get(r.chat.company.id) : d.about.get(r.target_id)} at="reports" tr={tr} />
@@ -81,10 +91,10 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
     })}
     {d.groups.list.map((g) => (
       <article key={g.key} className="card formcard rep-card">
-        <span><b>{tr(thingSay(g.what, g.friends).name)}</b> · {shownName(g.author, tr, '—')} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && <><br /><Link className="tap sm" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
+        <span><b>{tr(thingSay(g.what, g.friends).name)}</b> · {shownName(g.author, tr, '—')} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && !g.under && <><br /><Link className="tap sm" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
         {g.body && <blockquote className="rep-text rep-was">{g.body}</blockquote>}
         <PhotoGrid photos={g.photos} tr={tr} />
-        <ModerateThing what={g.what} id={g.id} reports={g.reports} gone={g.gone} tr={tr} lang={lang} />
+        <ModerateThing what={g.what} id={g.id} reports={g.reports} gone={g.gone} under={g.under} tr={tr} lang={lang} />
         <PersonTools p={d.about.get(g.authorId)} at="reports" tr={tr} />
       </article>))}</>);
 }
@@ -98,10 +108,10 @@ export function Again({ list, tr, lang }: { list: any[] } & Say) {
       <PhotoGrid photos={ourPhotos(r.photos)} tr={tr} />
       <span className="sm"><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <> <span className="rep-text">“{r.words}”</span></>}</span>
       <span className="note sm"><b>{tr('The writer says:')}</b> <span className="rep-text">{r.objection}</span></span>
-      <ActionForm action={putBack} className="list" keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value="none" />
+      {!r.closed && <ActionForm action={putBack} draft={`adm_back_${r.id}`} className="list" keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value="none" />
         <label className="f">{tr('Your answer to the writer (optional)')}<textarea className="inp" name="words" maxLength={500} style={{ minHeight: 56 }} /></label>
-        <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Put it back on the site')}</button></ActionForm>
-      <ActionForm action={staysRemoved} className="list" keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value="none" />
+        <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Put it back on the site')}</button></ActionForm>}
+      <ActionForm action={staysRemoved} draft={`adm_stays_${r.id}`} className="list" keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value="none" />
         <label className="f">{tr('Why it stays removed (the writer will see it)')}<textarea className="inp" name="words" maxLength={500} required style={{ minHeight: 56 }} /></label>
         <button className="btn ghost" style={{ alignSelf: 'flex-start' }}>{tr('It stays removed')}</button></ActionForm>
     </article>))}</>);
@@ -114,7 +124,7 @@ export function Removed({ list, tr, lang }: { list: any[] } & Say) {
       <Head r={r} tr={tr} lang={lang} />
       {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
       <span className="sm"><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <> <span className="rep-text">“{r.words}”</span></>}</span>
-      {r.decision === 'back' ? <span className="badge ok">{tr('Back on the site')}</span>
+      {r.decision === 'back' ? <span className="badge ok">{tr('Back on the site')}</span> : r.closed ? <span className="mu sm">{tr('The writer’s account is closed, so it cannot be put back: nobody would answer for it.')}</span>
         : <ActionForm action={putBack} keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value={r.decision ?? 'none'} /><button className="btn ghost sm">{tr('Put it back on the site')}</button></ActionForm>}
     </article>))}</>);
 }

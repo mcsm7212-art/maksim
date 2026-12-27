@@ -134,11 +134,32 @@ $$;
 revoke all on function public.license_answer(uuid, text, boolean, text) from public, anon;
 grant execute on function public.license_answer(uuid, text, boolean, text) to authenticated;
 
+-- The open visits of a pro that need a contractor license and have no other one than the pro's own (a visit of a checked company is done under the
+-- license of that company). One under way is brought to its end.
+create or replace function public.own_license_visits(who uuid) returns setof public.bookings
+language sql stable security definer set search_path = public as $$
+  select b.* from public.bookings b
+   where b.pro_id = who and b.status in ('needs_time', 'requested', 'confirmed', 'on_the_way') and not public.visit_day_passed(public.visit_last_day(b.starts_at, b.hours))
+     and (b.company_id is null or public.company_license_no(b.company_id) is null) and public.booking_job_needs_license(who, b);
+$$;
+revoke all on function public.own_license_visits(uuid) from public, anon, authenticated;
+
+-- An open visit that needs a contractor license while there is none for it now: its client, its pro and the office read it on the visit. It stood there as
+-- "Visit scheduled" until the day came, the site did not let the pro set off, and the client waited at home.
+create or replace function public.license_missing(b_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.bookings b where b.id = b_id and b.pro_id is not null and b.status in ('needs_time', 'requested', 'confirmed', 'on_the_way')
+    and public.is_booking_party(b_id) and public.booking_job_needs_license(b.pro_id, b) and not public.job_licensed(b.pro_id, b));
+$$;
+revoke all on function public.license_missing(uuid) from public, anon;
+grant execute on function public.license_missing(uuid) to authenticated;
+
 -- "Licenses that ended": the card must still stand in that list. "Still active" pressed in another window took it out.
--- {"company": name}: the license of that company still covers the pro, so no job was closed.
+-- {"company": name}: the license of that company still covers the pro, so no job was closed. {"clients": n}: so many open visits need the license that
+-- ended, and their clients were told. (The visits stay: the pro may send an active number, and the client may ask or pick somebody else.)
 create or replace function public.license_decide(p_kind text, who uuid, num text, gone boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare nm text; co text;
+declare nm text; co text; b public.bookings; n int := 0; tail text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if p_kind = 'pro' then
@@ -161,10 +182,16 @@ begin
     update public.pro_custom_services set needs_approval = true where pro_id = who and (price >= 1000 or public.permit_name(name));
   end if;
   co := public.license_from(who);
+  for b in select * from public.own_license_visits(who) x order by x.id loop
+    perform public.notify(b.client_id, case when b.starts_at is null then format('%s cannot do your job for now: it needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro.', nm)
+      else format('%s cannot come on %s for now: the job needs a contractor license, and the license of this pro is not active in the official list. Ask them about it, or pick another pro.', nm, public.pacific_stamp(b.starts_at)) end, '/orders/' || b.id);
+    n := n + 1;
+  end loop;
+  tail := case when n > 0 then format(' Your own open visits that need this license: %s. They cannot start now, and their clients know.', n) else '' end;
   perform public.notify(who, case when co is not null then format('Your CSLB license #%s is not active in the official list. The license of %s still covers your jobs.', num, co)
-    else format('Your CSLB license #%s is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.', num) end, '/account/profile#license');
+    else format('Your CSLB license #%s is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.', num) end || tail, '/account/profile#license');
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'License ended', left(nm, 200), num);
-  return case when co is null then '{}' else jsonb_build_object('company', co) end; -- whose license covers the jobs: they stay open
+  return jsonb_strip_nulls(jsonb_build_object('company', co, 'clients', nullif(n, 0))); -- company: whose license covers the jobs, they stay open
 end;
 $$;
 
@@ -220,6 +247,13 @@ $$;
 revoke all on function public.company_card(public.companies) from public, anon;
 grant execute on function public.company_card(public.companies) to authenticated;
 
+-- Who runs the office of a company: its owner and its managers.
+create or replace function public.office_people(cid uuid) returns table (id uuid)
+language sql stable security definer set search_path = public as $$
+  select c.owner_id from public.companies c where c.id = cid and c.owner_id is not null union select m.profile_id from public.company_members m where m.company_id = cid and m.role in ('owner', 'manager');
+$$;
+revoke all on function public.office_people(uuid) from public, anon, authenticated;
+
 -- `num`: the license number on the card ('' = none); `seen`, `refused`, `asked`: see card_moved; `nm`, `face`: the name and the pictures on
 -- the card, which the ID was compared with (null: the card does not say).
 -- 'before', 'asked': see there. 'changed': another number stands there now; 'face-changed': another name or photo; 'renamed': the company has
@@ -232,7 +266,7 @@ drop function if exists public.approve_check(text, uuid, text, text, timestamptz
 create or replace function public.approve_check(p_kind text, who uuid, num text, seen text default null, refused timestamptz default null,
   lic_ok boolean default false, id_ok boolean default false, ins text default null, asked text default null, nm text default null, face text default null, card text default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare n text := btrim(coalesce(num, '')); p public.pros; c public.companies; x public.refusals; moved text; ok boolean := coalesce(lic_ok, false) and btrim(coalesce(num, '')) <> ''; bad boolean; co text;
+declare n text := btrim(coalesce(num, '')); p public.pros; c public.companies; x public.refusals; moved text; ok boolean := coalesce(lic_ok, false) and btrim(coalesce(num, '')) <> ''; bad boolean; co text; hello text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if ins is not null and ins not in ('liability', 'workers_comp', 'both') then raise exception 'insurance: pick the kind'; end if;
@@ -251,12 +285,17 @@ begin
     update public.pros set status = 'verified', license_status = case when ok then 'verified' else 'none' end, license_checked_at = now(),
       id_verified = coalesce(id_ok, false), insured = ins is not null, insurance_kind = ins where id = who;
     if bad then perform public.license_off(who); co := public.license_from(who); elsif public.pro_license_no(who) is not null then perform public.license_jobs(who); end if;
+    -- (a page that was closed is open again: that comes first, also when the number was not confirmed)
+    hello := case when p.status = 'suspended' then 'We checked your page again: it is open, and clients can ask you for visits.' else 'We checked your profile.' end;
     perform public.notify(who, case
-        when co is not null then format('We checked your profile. We could not confirm your CSLB license number, so it was removed. The license of %s still covers your jobs.', co)
-        when bad then 'We checked your profile. We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit.'
+        when co is not null then hello || format(' We could not confirm your CSLB license number, so it was removed. The license of %s still covers your jobs.', co)
+        when bad then hello || ' We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit.'
           || case when p.company_id is null and p.trade <> 'handyman' then ' Check the number and send it again in your account.' else '' end
-        when p.status = 'suspended' then 'We checked your page again: it is open, and clients can ask you for visits.'
+        when p.status = 'suspended' then hello
         else 'We checked your profile: the “not checked yet” label is gone from your page.' end, case when bad then '/account/profile#license' else '/pro' end);
+    -- (the office gives visits only to technicians who are checked, and it was waiting for this without a word)
+    perform public.notify(o.id, format('NovaFides checked %s: the office can give them visits now.', p.display_name), '/business/team')
+      from public.companies k, public.office_people(k.id) o where k.id = p.company_id and k.status = 'verified' and o.id <> who;
     insert into public.admin_log (admin_id, action, target) values (auth.uid(), case when bad then 'Pro approved, license not confirmed' else 'Pro approved' end, left(p.display_name, 200));
     return case when co is not null then 'approved-covered' when bad then 'approved-no' else 'approved' end;
   elsif p_kind = 'company' then
@@ -272,7 +311,7 @@ begin
     update public.companies set status = 'verified' where id = who;
     -- its license covers its technicians: the jobs that waited for it are open
     perform public.license_jobs(t.id) from public.pros t where t.company_id = who;
-    perform public.notify(c.owner_id, 'Your company is verified and now public on NovaFides.', '/business');
+    perform public.notify(o.id, 'Your company is verified and now public on NovaFides.', '/business') from public.office_people(who) o;
     insert into public.admin_log (admin_id, action, target) values (auth.uid(), 'Company approved', left(c.name, 200));
     return 'approved';
   end if;
@@ -285,12 +324,14 @@ grant execute on function public.approve_check(text, uuid, text, text, timestamp
 -- (last text: 0109) "Do not approve", "Refuse again" and "Stop this page", by what stood on the card like an approval. `card`: the mark of
 -- the card (pro_card, company_card). Another one now: the page was corrected while the reason was written, and its visits are not cancelled for
 -- something that is in order. (Null: the reason is not about the card, or the administrator has read the new one and presses again.)
+-- The managers of a company hear it like its owner: they plan the visits that were closed. And a technician whose visits went back to the office does not
+-- read that they are closed.
 drop function if exists public.refuse_check(text, uuid, text);
 drop function if exists public.refuse_check(text, uuid, text, text);
 drop function if exists public.refuse_check(text, uuid, text, text, timestamptz, text);
 create or replace function public.refuse_check(p_kind text, who uuid, why text, seen text default null, refused timestamptz default null, asked text default null, card text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; boss uuid; r jsonb; tail text; x public.refusals; moved text; now_card text;
+declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; r jsonb; tail text; shut boolean; went boolean; x public.refusals; moved text; now_card text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if char_length(t) < 3 then raise exception 'refusal: say why'; end if;
@@ -299,7 +340,7 @@ begin
     select p.status, p.display_name, public.pro_card(p) into was, nm, now_card from public.pros p where p.id = who for no key update;
     select y.* into x from public.refusals y where y.pro_id = who;
   elsif p_kind = 'company' then
-    select c.status, c.name, c.owner_id, public.company_card(c) into was, nm, boss, now_card from public.companies c where c.id = who for no key update;
+    select c.status, c.name, public.company_card(c) into was, nm, now_card from public.companies c where c.id = who for no key update;
     select y.* into x from public.refusals y where y.company_id = who;
   end if;
   if was is null then raise exception 'refusal: not found'; end if;
@@ -315,13 +356,16 @@ begin
     insert into public.refusals (company_id, reason) values (who, t) on conflict (company_id) do update set reason = excluded.reason, at = now(), again_at = null, again_words = null;
     r := public.stop_visits(null, who);
   end if;
-  tail := case when (r ->> 'closed')::int > 0 then ' Your open visits are closed and their clients know.' else '' end;
-  perform public.notify(case when p_kind = 'pro' then who else boss end,
+  shut := (r ->> 'closed')::int > 0; went := (r ->> 'back')::int > 0;
+  tail := case when shut and went then ' Your open visits are closed or went back to your office, and their clients know.' when went then ' Your open visits went back to your office.'
+    when shut then ' Your open visits are closed and their clients know.' else '' end;
+  perform public.notify(u.id,
     case when p_kind = 'pro' and was = 'verified' then format('NovaFides stopped your page: %s.', t)
          when p_kind = 'pro' then format('Your profile was not approved: %s.', t)
          when was = 'verified' then format('NovaFides stopped the page of your company: %s.', t)
          else format('Your company was not approved: %s.', t) end || tail,
-    case when p_kind = 'pro' then '/pro' else '/business' end);
+    case when p_kind = 'pro' then '/pro' else '/business' end)
+    from (select who as id where p_kind = 'pro' union all select o.id from public.office_people(who) o where p_kind = 'company') u;
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(),
     case when p_kind = 'pro' then case when was = 'verified' then 'Pro stopped' else 'Pro not approved' end
          else case when was = 'verified' then 'Company stopped' else 'Company not approved' end end, left(nm, 200), t);
@@ -526,6 +570,18 @@ language sql stable security definer set search_path = public as $$
           or ((x.c ->> 'expires')::date < current_date and (x.c ->> 'expires')::date >= (x.seen at time zone 'America/Los_Angeles')::date))
    order by x.name, x.id;
 $$;
+-- (last text: 0103) `visits`: the open visits that need this license: their clients hear of it with "It ended" (license_decide).
+drop function if exists public.licenses_lapsed();
+create or replace function public.licenses_lapsed()
+returns table (kind text, id uuid, slug text, name text, license_no text, result text, found jsonb, visits int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  return query select l.*, case when l.kind = 'pro' then (select count(*)::int from public.own_license_visits(l.id)) else 0 end from public.lapsed_licenses() l;
+end;
+$$;
+revoke all on function public.licenses_lapsed() from public, anon;
+grant execute on function public.licenses_lapsed() to authenticated;
 
 -- 7. The marks of a page that is open: the ID and the insurance --------------------------------------------------------------------
 -- "ID checked" says that an administrator compared the name and the photo with a government ID. When the pro changes one of them, it is not
@@ -657,11 +713,47 @@ end;
 $$;
 revoke all on function public.reports_still(text, text, bigint[]) from public, anon, authenticated;
 
+-- What stands under a removed record. The administrator read neither a comment under a removed post, nor an answer to a removed question, nor a reply in
+-- a removed talk: its card said "the writer deleted it already", offered no decision, and the reporter was told that it breaks no rule. With the
+-- post put back the comment was public again. He reads them now, and so decides. (last texts: 0094)
+drop policy if exists post_comments_read on public.post_comments;
+create policy post_comments_read on public.post_comments for select using (hidden_at is null and (public.is_admin() or exists (
+  select 1 from public.posts p where p.id = post_comments.post_id and (p.pro_id = auth.uid() or not public.i_blocked(post_comments.user_id)))));
+drop policy if exists answers_read on public.answers;
+create policy answers_read on public.answers for select using (hidden_at is null and (public.is_admin() or exists (
+  select 1 from public.questions q where q.id = answers.question_id and (q.user_id = auth.uid() or not public.i_blocked(answers.pro_id)))));
+drop policy if exists lounge_replies_read on public.lounge_replies;
+create policy lounge_replies_read on public.lounge_replies for select using (hidden_at is null and (public.is_admin() or exists (
+  select 1 from public.lounge_posts p where p.id = lounge_replies.post_id and (p.pro_id = auth.uid() or not public.i_blocked(lounge_replies.pro_id)))));
+
+-- Whether the record above this one is removed: then nobody sees this one either, whatever is decided about it.
+create or replace function public.thing_under_removed(w text, i text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if coalesce(i, '') !~ '^[1-9][0-9]{0,17}$' then return false; end if;
+  return case w when 'comment' then exists (select 1 from public.post_comments t join public.posts p on p.id = t.post_id where t.id = i::bigint and p.hidden_at is not null)
+    when 'answer' then exists (select 1 from public.answers t join public.questions p on p.id = t.question_id where t.id = i::bigint and p.hidden_at is not null)
+    when 'reply' then exists (select 1 from public.lounge_replies t join public.lounge_posts p on p.id = t.post_id where t.id = i::bigint and p.hidden_at is not null)
+    when 'rec' then exists (select 1 from public.neighbor_recs t join public.neighbor_asks p on p.id = t.ask_id where t.id = i::bigint and p.hidden_at is not null)
+    else false end;
+end;
+$$;
+revoke all on function public.thing_under_removed(text, text) from public, anon, authenticated;
+
+-- Which of these people have closed their account: the administrator is not told that somebody got a note who is not there any more.
+create or replace function public.closed_people(ids uuid[]) returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select x from unnest(ids) x where public.is_admin() and public.account_closed(x);
+$$;
+revoke all on function public.closed_people(uuid[]) from public, anon;
+grant execute on function public.closed_people(uuid[]) to authenticated;
+
 -- (last text: 0094) `seen`: only these are closed (null: all of them).
 drop function if exists public.close_reports(text, text, boolean, text);
 create or replace function public.close_reports(w text, i text, removed boolean, note text, seen bigint[] default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare gone boolean := not removed and not exists (select 1 from public.thing(w, i)); -- its writer deleted it meanwhile
+  under boolean := public.thing_under_removed(w, i); -- it breaks no rule, but nobody sees it: what it stood under is removed
 begin
   -- (the writer, or somebody who reported it, closes the account at this very moment, 0109: then what was kept goes with this decision)
   perform public.hold_accounts(array(select unnest(array[r.target_id, r.reporter_id]) from public.user_reports r where r.what = w and r.thing_id = i and r.status = 'open'));
@@ -675,8 +767,9 @@ begin
   insert into public.notifications (user_id, body, link)
     select distinct on (reporter_id) reporter_id, case when removed then 'Thank you for your report. What you reported was removed.'
       when gone then 'Thank you for your report. The writer deleted it before we looked.'
+      when under then 'We looked at your report. It does not break the rules, but nobody sees it now: what it stood under was removed. You can block this person.'
       else 'We looked at your report. It does not break the rules, so it stays on the site. You can block this person.' end,
-      case when removed or gone then '/rules#community' else link end
+      case when removed or gone or under then '/rules#community' else link end
       from done where reporter_id is distinct from auth.uid() and not public.account_closed(reporter_id);
 end;
 $$;
@@ -732,6 +825,8 @@ grant execute on function public.keep_thing(text, text, text, bigint[]) to authe
 
 -- (last text: 0101) `seen`: the decision the card showed ('none', 'stays', 'back'; null: the card does not say). Another one now: decided in
 -- another window, and an old page does not decide against it.
+-- With words of the administrator the note opens the card that shows them, also when the record is back: they stood nowhere the writer was led to. And what
+-- somebody wrote who has closed the account since does not come back: nothing is left of the words that could be read before the decision.
 drop function if exists public.decide_removed(uuid, boolean, text);
 create or replace function public.decide_removed(r uuid, back boolean, words text default '', seen text default null) returns void
 language plpgsql security definer set search_path = public as $$
@@ -746,7 +841,8 @@ begin
   if back then
     select * into t from public.thing(x.what, x.thing_id);
     if t.author is null then raise exception 'thing: not found'; end if;
-    url := t.link; -- where it stands now (a recommendation whose question was deleted stands on the pro's page)
+    if public.account_closed(x.author_id) then raise exception 'thing: writer gone'; end if;
+    if btrim(coalesce(decide_removed.words, '')) = '' then url := t.link; end if; -- where it stands now (a recommendation whose question was deleted stands on the pro's page)
     if x.what = 'answer' and exists (select 1 from public.answers a join public.answers b on b.question_id = a.question_id and b.pro_id = a.pro_id and b.hidden_at is null
       where a.id = x.thing_id::bigint and b.id <> a.id) then raise exception 'thing: another answer'; end if;
     if x.what = 'rec' and exists (select 1 from public.neighbor_recs a join public.neighbor_recs b on b.ask_id is not distinct from a.ask_id and b.pro_id = a.pro_id and b.user_id = a.user_id and b.hidden_at is null

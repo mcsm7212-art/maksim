@@ -4,6 +4,7 @@ import { savePhotoDetails } from '@/app/account/actions';
 import { photoNeedsLicense, SERVICES } from '@/lib/catalog';
 import { DURATIONS, WARRANTIES } from '@/lib/photo-info';
 import { useT } from './I18n';
+import KeepForm, { forgetKept } from './KeepForm';
 import { sendKeeping } from '@/lib/keep-form';
 import { careful } from '@/lib/careful';
 
@@ -15,7 +16,7 @@ export type PhotoRow = {
 /** The pro fills in what the client will read under one work photo. Every field is optional. */
 export default function PhotoDetailsForm({ p, services, cities, licensed = true }: { p: PhotoRow; services: { id: string; name: string }[]; cities: string[]; licensed?: boolean }) {
   const t = useT();
-  const [st, act, busy] = useActionState(careful(savePhotoDetails), {});
+  const [st, act, busy] = useActionState(careful(savePhotoDetails, undefined, (r) => { if (r?.ok) forgetKept(`photo_${p.id}`); }), {});
   const thisMonth = new Date().toISOString().slice(0, 7);
   const id = (k: string) => `pd-${p.id}-${k}`;
   // The job type is what a client's request starts with ("Ask for a job like this"). While the pro has not picked one,
@@ -83,6 +84,7 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
       <label className="f" htmlFor={id('caption')}>{t('Description')}
         <textarea id={id('caption')} className="inp" name="caption" rows={4} maxLength={600} defaultValue={p.caption ?? ''}
           placeholder={t('What was wrong, what you did, and anything a client should know.')} /></label>
+      <KeepForm id={`photo_${p.id}`} say />
       <div className="chips" style={{ alignItems: 'center' }}>
         <button className="btn sm" disabled={busy}>{t(busy ? 'Saving…' : 'Save details')}</button>
         {st.ok && <span className="ok xs" role="status">✓ {t(st.ok)}</span>}

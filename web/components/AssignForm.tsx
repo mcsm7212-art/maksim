@@ -81,8 +81,8 @@ export default function AssignForm({ id, seen, shown, label, choose, techs, note
   const t = (when && time !== 'none' ? moment(when) : null) ?? at, pick = techs.some((x) => x.id === pro) ? pro : '';
   const rows = useMemo(() => techs.map((x) => {
     const is = t == null ? null : freeAt(x, t, len, id), n = t == null ? null : visitsOn(x, t, id);
-    // ("no other visits that day" is not said of a day later than what was read)
-    return { ...x, is, line: [x.name, ...x.before, is ? words.is[is] : '', n == null || (!n && is === 'later') ? '' : words.day[Math.min(n, 2)].replace('{n}', String(n)), ...x.after].filter(Boolean).join(' · ') };
+    // ("no other visits that day" is not said of a day later than what was read, nor beside a visit that a job of several days meets on its next days)
+    return { ...x, is, line: [x.name, ...x.before, is ? words.is[is] : '', n == null || (!n && (is === 'later' || is === 'visit')) ? '' : words.day[Math.min(n, 2)].replace('{n}', String(n)), ...x.after].filter(Boolean).join(' · ') };
   }), [techs, t, len, id, words]);
   const picked = rows.find((x) => x.id === pick);
   const warn = picked?.is && picked.is !== 'free' ? words.warn[picked.is].replace('{name}', picked.name) : '';

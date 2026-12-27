@@ -60,7 +60,7 @@ export default async function Header() {
               { href: '/account', text: t('My account') },
               { href: '/my-pros', text: '♥ ' + t('My pros') },
               { href: '/my-home', text: '🏠 ' + t('My home') },
-              { href: '/orders', text: t('Orders') },
+              { href: '/orders', text: t(work === 'pro' && !hiring ? 'Requests' : 'Orders') },
               // the bills to pay as a client: for a pro or an office while they hire
               ...(!work || hiring ? [{ href: '/account/bills', text: t('My bills') }] : []),
               { href: '/messages', text: t('Messages') },

@@ -90,14 +90,18 @@ export const busyIsOld = (p: { busy_ics_url?: string | null; busy_tried_at?: str
   return Boolean(p?.busy_ics_url) && (!tried || Date.now() - new Date(tried).getTime() > FRESH_MS);
 };
 /** The same read behind a page the pro opens every day (Today), after the page has gone out, so it waits for nothing. A pro
- *  who never opened the Calendar page kept offering hours that were busy long ago. */
-export async function syncBusyLater(proId: string): Promise<void> {
+ *  who never opened the Calendar page kept offering hours that were busy long ago. Comes back with what Today says when that calendar
+ *  cannot be read: since when (`good`: the last good read, null: there was none); nothing about a line that was bad for an hour. */
+export async function syncBusyLater(proId: string): Promise<{ good: string | null } | null> {
   const sb = await supabaseServer();
-  const { data } = await sb.from('pro_private').select('busy_ics_url, busy_tried_at, busy_synced_at').eq('pro_id', proId).maybeSingle();
-  if (!data?.busy_ics_url || !busyIsOld(data)) return;
-  const own = await supabaseLater(); if (!own) return;
+  const { data } = await sb.from('pro_private').select('busy_ics_url, busy_tried_at, busy_synced_at, busy_sync_error').eq('pro_id', proId).maybeSingle();
+  if (!data?.busy_ics_url) return null;
+  const good = data.busy_synced_at as string | null, bad = data.busy_sync_error && (!good || Date.now() - Date.parse(good) > 864e5) ? { good } : null;
+  if (!busyIsOld(data)) return bad;
+  const own = await supabaseLater(); if (!own) return bad;
   const url = data.busy_ics_url as string;
   after(async () => {
     try { await syncBusy(proId, url, own); } catch { /* the next page tries again */ }
   });
+  return bad;
 }

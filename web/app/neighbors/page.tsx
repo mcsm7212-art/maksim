@@ -53,7 +53,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
   const named = Boolean(me.pro || me.name.trim());
   const noName = named ? null : <>{tr('Your account has no name yet, so they see “{name}”.', { name: shownName(null, tr) })} <Link className="tap" href="/account#my-name">{tr('Add my name')} →</Link></>;
   const settings = (
-    <ActionForm action={saveNeighbor} className="card formcard" okText keep at="/neighbors?set=1#save">
+    <ActionForm action={saveNeighbor} draft="neighbor_set" settings className="card formcard" okText keep at="/neighbors?set=1#save">
       <input type="hidden" name="was" value={s.open ? '1' : '0'} />
       <label className="check"><input type="checkbox" name="open" value="1" defaultChecked={s.open} /> <span><b>{tr('I am open to chat with neighbors')}</b>{!seller && <><br /><span className="mu xs">{tr('You can then ask each other whom you recommend, too.')}</span></>}</span></label>
       <div className="chips">
@@ -92,7 +92,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
         {/* An honest number: an empty circle answers nobody, and Questions reach the pros today. Said before anybody writes. */}
         {!near && <p className="note">{s.scope === 'street' ? tr('Nobody in your circle yet. Your circle is your street only: the rest of {city} does not see your questions.', { city }) : tr('Nobody in your circle yet. A question here waits for the first neighbor from {city}.', { city })} {s.scope === 'street' && <><Link className="tap" href="/neighbors?set=1#set">{tr('Change my settings')} →</Link> </>}<Link className="tap" href="/questions?ask=1">{tr('Ask in Questions')} →</Link></p>}
         <Fold label={tr('Ask your neighbors')} id="ask" open={(near > 0 && !asks.length) || sp.ask === '1'}>
-          <ActionForm action={askNeighbors} className="card formcard" at="/neighbors?ask=1">
+          <ActionForm action={askNeighbors} draft="neighbors" className="card formcard" at="/neighbors?ask=1">
             <b>{tr('Whom do you recommend?')}</b>{/* whom this page names as the readers, in the words of ask_neighbors (0111) */}
             <input type="hidden" name="circle" value={[s.scope, s.city, s.scope === 'street' ? s.street : null].filter((x) => x != null).join('|')} />
             <textarea className="inp eg" name="body" required minLength={5} maxLength={300} placeholder={tr('What the pro is for, e.g. “A plumber to replace the water heater in a 1950s house.”')} aria-label={tr('What the pro is for')} />

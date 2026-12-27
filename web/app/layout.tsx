@@ -63,8 +63,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <head>
         {/* No theme picked (or "System"): follow the device before the page paints and remember what it uses. A pro's or
             company's page follows it in the styles too (no second load on a first visit). Loaded again only in the rare
-            case the server drew it light for a phone now dark, once the cookie took (no loop with cookies off). */}
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var c=document.cookie,k=/(^|; )theme_sys=(\\w+)/;if(/(^|; )theme=(light|dark)(;|$)/.test(c))return;var s=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';var d=document.documentElement,was=d.dataset.theme;d.dataset.theme=s;if((c.match(k)||[])[2]!==s)document.cookie='theme_sys='+s+'; path=/; max-age=31536000; samesite=lax';if(was==='light'&&s==='dark'&&(document.cookie.match(k)||[])[2]===s)location.reload();}catch(e){}})();` }} />
+            case the server drew it light for a phone now dark, once the cookie took (no loop with cookies off). On paper every page
+            has the light theme's colours. */}
+        <script dangerouslySetInnerHTML={{ __html: `addEventListener('beforeprint',function(){var d=document.documentElement,w=d.dataset.theme;if(w==='light')return;d.dataset.theme='light';addEventListener('afterprint',function(){d.dataset.theme=w},{once:true})});(function(){try{var c=document.cookie,k=/(^|; )theme_sys=(\\w+)/;if(/(^|; )theme=(light|dark)(;|$)/.test(c))return;var s=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';var d=document.documentElement,was=d.dataset.theme;d.dataset.theme=s;if((c.match(k)||[])[2]!==s)document.cookie='theme_sys='+s+'; path=/; max-age=31536000; samesite=lax';if(was==='light'&&s==='dark'&&(document.cookie.match(k)||[])[2]===s)location.reload();}catch(e){}})();` }} />
       </head>
       <body>
         <I18nProvider lang={lang}>

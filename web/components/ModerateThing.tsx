@@ -14,8 +14,9 @@ const most = (rs: ThingReport[]): Reason | '' => {
 
 /** For the owner of the site, under a record: who reported it and why, "Remove" with a reason the writer will read, and
  *  "It stays". Nothing is erased: a removed record can be put back. `gone`: its writer deleted it before the owner looked,
- *  so there is nothing to remove: the reports are closed, and the people who sent them read just that (keep_thing, 0112). */
-export default function ModerateThing({ what, id, reports, back, gone, tr, lang }: { what: Thing; id: string; reports: ThingReport[]; back?: string; gone?: boolean; tr: T; lang: Lang }) {
+ *  so there is nothing to remove: the reports are closed, and the people who sent them read just that (keep_thing, 0112). `under`: the
+ *  record it stands under was removed; it is out of sight with it, and would come back with it, so it is decided too. */
+export default function ModerateThing({ what, id, reports, back, gone, under, tr, lang }: { what: Thing; id: string; reports: ThingReport[]; back?: string; gone?: boolean; under?: boolean; tr: T; lang: Lang }) {
   // the reports the decision is about: one that comes later is read first (reports_still, 0112)
   const seen = reports.length > 0 && <input type="hidden" name="seen" value={reports.map((r) => r.id).join(',')} />;
   return (
@@ -23,7 +24,8 @@ export default function ModerateThing({ what, id, reports, back, gone, tr, lang 
       {reports.length > 0 && <ul className="mod-why sm">{reports.map((r) => (
         <li key={r.id}><b>{tr(reasonSay(r.kind))}</b> <span className="mu xs">· {shownName(r.name, tr, '—')} · {dateLabel(r.at, lang)}</span>{r.words && <><br /><span className="rep-text">{r.words}</span></>}</li>))}</ul>}
       {gone && <p className="note sm" style={{ margin: 0 }}>{tr('The writer deleted it already. Close the report: the people who sent it get a note about that.')}</p>}
-      {!gone && <ActionForm action={removeThing} className="list" keep>
+      {under && <p className="note sm" style={{ margin: 0 }}>{tr('What this stands under was removed, so nobody sees it now. If that is put back, this comes back with it: decide about it too.')}</p>}
+      {!gone && <ActionForm action={removeThing} draft={`adm_remove_${what}_${id}`} className="list" keep>
         <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}{seen}
         <label className="f">{tr('Why it is removed (the writer will see it)')}
           <select className="inp" name="why" defaultValue={most(reports)} required><option value="" disabled>{tr('Pick a reason')}</option>{REASONS.map((r) => <option key={r} value={r}>{tr(REASON_SAY[r])}</option>)}</select></label>
@@ -31,8 +33,8 @@ export default function ModerateThing({ what, id, reports, back, gone, tr, lang 
         <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Remove from the site')}</button>
       </ActionForm>}
       {reports.length > 0 && <ActionForm action={keepThing} className="chips">
-        <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}{gone && <input type="hidden" name="gone" value="1" />}{seen}
-        <button className="btn ghost wrapbtn">{tr(gone ? 'Close report' : 'It breaks no rule: leave it on the site')}</button></ActionForm>}
+        <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}{(gone || under) && <input type="hidden" name="gone" value="1" />}{seen}
+        <button className="btn ghost wrapbtn">{tr(gone ? 'Close report' : under ? 'It breaks no rule: close the report' : 'It breaks no rule: leave it on the site')}</button></ActionForm>}
     </div>
   );
 }

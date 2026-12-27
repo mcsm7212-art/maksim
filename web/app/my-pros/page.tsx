@@ -21,6 +21,7 @@ import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from '@/lib/licen
 import { getLoc } from '@/lib/loc';
 import { takesVisits } from '@/lib/pro-price';
 import { read } from '@/lib/read';
+import { siteState } from '@/lib/site-state';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -40,7 +41,7 @@ export default async function MyPros() {
   const me = await getMe();
   if (!me) redirect('/login?next=/my-pros');
   const sb = await supabaseServer();
-  const saves = await mySaves();
+  const saves = await mySaves(), { show } = await siteState(); // (while “Work & tips” is not in the menu, nobody is sent there)
   // (a database that does not answer never looks like an empty address book: read())
   const [bookings, savedPros, blocks, list] = await Promise.all([
     sb.from('bookings').select('id, status, created_at, starts_at, tier, company_id, ' + JOB_NAME_COLS + ', company:companies(slug), pro:pros!bookings_pro_id_fkey(' + COLS + ')').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200).then((r) => read<any[] | null>(r)),
@@ -99,7 +100,9 @@ export default async function MyPros() {
       <div className="eyebrow">{tr('Your address book of trusted pros')}</div><h1 className="pt">♥ {tr('My pros')}</h1>
       <h2 className="h3">{tr('Saved')} <span className="mu sm">({saved.length})</span></h2>
       <div className="list">{saved.map((r) => <Card key={r.id} r={r} />)}
-        {!saved.length && <div className="card empty">{tr('Press “♡ Save” on a pro’s page, and the pro appears here. Their new work shows in “Work & tips” under “My pros”, and in the search they have the mark “♥ My pro”.')}</div>}</div>
+        {!saved.length && <div className="card empty">{tr(show.feed ? 'Press “♡ Save” on a pro’s page, and the pro appears here. Their new work shows in “Work & tips” under “My pros”, and in the search they have the mark “♥ My pro”.'
+          : 'Press “♡ Save” on a pro’s page, and the pro appears here. In the search they have the mark “♥ My pro”.')}
+          <span className="chips" style={{ justifyContent: 'center', marginTop: 10 }}><Link className="btn sm" href="/search">{tr('Find a pro')}</Link></span></div>}</div>
       {gone && <p className="mu sm">{tr('Some pros you saved are not shown: their pages are closed now.')}</p>}
       {/* a link that is on can be turned off also when the last pro has left the list */}
       {(saved.length > 0 || shareToken) && <div className="card share-list" style={{ padding: 14, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -114,7 +117,7 @@ export default async function MyPros() {
         </div> : <ActionForm action={shareList}><input type="hidden" name="on" value="1" /><button className="btn sm">{tr('Create a link')}</button></ActionForm>}
       </div>}
       <PeerPicks pros={simPros} counts={simMap} title={tr('You may also like')} note={tr('Pros that clients with picks like yours are happy with, in any trade. Shown only when at least 3 clients agree; nobody sees who.')} />
-      {history.length > 0 && <><h2 className="h3" style={{ marginTop: 26 }}>{tr('Pros you booked')}</h2><div className="list">{history.map((r) => <Card key={r.id} r={r} />)}</div></>}
+      {history.length > 0 && <><h2 className="h3" style={{ marginTop: 26 }}>{tr('Pros from your orders')}</h2><div className="list">{history.map((r) => <Card key={r.id} r={r} />)}</div></>}
       {hidden.length > 0 && <><h2 className="h3" style={{ marginTop: 26 }}>{tr('Hidden')}</h2><p className="mu xs">{tr('These pros do not appear in your search.')}</p><div className="list">{hidden.map((r) => <Card key={r.id} r={r} />)}</div></>}
       {(blocks ?? []).length > 0 && <p className="mu xs" style={{ marginTop: 22 }}>🚫 {tr('Pros you blocked do not appear in your search either.')} <Link href="/account/contact#blocked">{tr('Blocked people')} →</Link></p>}
     </div></section>

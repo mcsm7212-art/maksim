@@ -56,18 +56,18 @@ export default async function Rules() {
       </ul>
       <h2 className="h3" id="problems">{tr("If something goes wrong")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
-        <li>{tr("Open the order and press “Report a problem”. The other side sees it and has 48 hours to answer.")}</li>
+        <li>{tr("Open the order and press “Report a problem”. The other side sees it and has 48 hours to answer.")} {tr("A report about behavior is seen only by the NovaFides team.")}</li>
         <li>{tr("If you cannot agree, a NovaFides moderator looks at the chat, the quote and the photos, answers within 3 business days and writes the result in the order.")}</li>
         <li>{tr("NovaFides is not a party to your agreement and does not refund money. For work by a licensed contractor you can also file a complaint with CSLB; a licensed contractor carries a bond.")}</li>
       </ul>
       <h2 className="h3" id="limits">{tr("Warnings, stops and removal")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("Warning with the reason: rude messages, wrong information in a profile, a first no-show.")}</li>
-        <li>{tr("Stop of a pro’s or a company’s page: repeated warnings, advertising, pressure to change a review. The page is hidden, visits that have not begun are closed and their clients are told. The pro sees the reason, corrects it and can ask for another check, once a day.")}</li>
+        <li>{tr("Stop of a pro’s or a company’s page: repeated warnings, advertising, pressure to change a review. The page is hidden, visits that have not begun are closed and their clients are told. The pro sees the reason, corrects it and can ask for another check, once a day.")} {tr("The open quotes of a stopped pro are closed too, and their clients are told.")} {tr("When a company’s technician is stopped, their visits that have not begun go back to the company’s office.")}</li>
         <li>{tr("Removal: fake reviews, a false license or identity, threats, fraud, unsafe behavior at a visit.")}</li>
         <li>{tr("You can appeal any decision by email. A person, not a program, reads the appeal and answers within 3 business days.")}</li>
       </ul>
-      <h2 className="h3">{tr("Companies")}</h2><p className="mu">{tr("If you choose a technician, the company cannot replace them without your OK. There are two exceptions: the technician no longer works there, or you asked for another one yourself. If the office assigned the technician, it may change them. Each time you get a notification with the new name.")}</p>
+      <h2 className="h3">{tr("Companies")}</h2><p className="mu">{tr("If you choose a technician, the company cannot replace them without your OK. There are three exceptions: the technician no longer works there, NovaFides stopped the technician’s page, or you asked for another one yourself. If the office assigned the technician, it may change them. Each time you get a notification with the new name.")}</p>
       <h2 className="h3">{tr("Handyman limits")}</h2><p className="mu">{tr("In California, a person without a contractor license may only take jobs under $1,000 total (labor and materials), that need no building permit and with no hired workers. A bigger job cannot be split into small ones.")}</p>
       <h2 className="h3">{tr("Prices for pros")}</h2><p className="mu">{tr("During the launch NovaFides is free for pros and clients. When a subscription for pros is introduced, we will announce it at least 30 days in advance by email and in every pro account, with the exact start date and price. Nothing is charged without that notice. Pros who join during the launch will be offered better terms than later sign-ups; the details come in that same notice. For clients, searching and booking stay free.")}</p>
     </div></section>

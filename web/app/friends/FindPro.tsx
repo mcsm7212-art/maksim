@@ -33,7 +33,7 @@ export default function FindPro({ tab, q, s, act, bring, tr, lang }: { tab: 'fri
     </form>
     {s.closest && s.found && s.found.length > 0 && <b className="sm fr-near">{tr('Nobody like that works in {city} yet. The closest ones:', { city: s.city ?? '' })}</b>}
     {s.found?.map((x) => row(x, s.city))}
-    {s.more && <span className="mu xs">{tr('These are the 20 closest. Pick a trade or a city to see fewer.')}</span>}
+    {s.more && <span className="mu xs">{tr(!q.trade && !q.city ? 'These are the 20 closest. Pick a trade or a city to see fewer.' : !q.city ? 'These are the 20 closest. Pick a city to see fewer.' : !q.trade ? 'These are the 20 closest. Pick a trade to see fewer.' : q.text ? 'These are the 20 closest. Type more of the name to see fewer.' : 'These are the 20 closest. Type a name to see fewer.')}</span>}
     {s.found && !s.found.length && <p className="mu sm" style={{ margin: 0 }}>{tr('No such pro here yet. Check the spelling, or pick only a trade or a city.')}{bring && <> <Link href="/friends?tab=friends#bring">{tr('Invite a colleague by link')} →</Link></>}</p>}
     {!s.found && s.near.length > 0 && <><b className="sm fr-near">{tr(tab === 'helpers' ? 'Near you, other trades' : 'Near you')}</b>{s.near.map((x) => row(x, null))}</>}
     {!s.found && s.noPlace && <span className="mu sm">{tr('Add your city to the profile, and the closest pros show here.')} <Link href="/account/profile">{tr('My profile')} →</Link></span>}

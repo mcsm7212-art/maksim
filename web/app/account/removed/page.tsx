@@ -43,7 +43,7 @@ export default async function Removed({ searchParams }: { searchParams: Promise<
         ? <p className="note" style={{ margin: 0 }}>{tr(r.decision === 'back' ? 'We looked again and put it back.' : 'We looked again. It stays removed.')}{r.answer && <><br /><span className="rep-text">“{r.answer}”</span></>}{r.decision === 'back' && r.link && <> <Link href={r.link}>{tr('Open it')}</Link></>}</p>
         : r.objection ? <p className="note" style={{ margin: 0 }}>{tr('A person looks at it again and answers within 3 business days.')}</p>
         : <details className="rep-ask"><summary className="btn ghost sm">{tr('Do not agree? Ask to look again')}</summary>
-            <ActionForm action={askAgain} className="list" style={{ marginTop: 10 }}>
+            <ActionForm action={askAgain} draft={`again_${r.id}`} className="list" style={{ marginTop: 10 }}>
               <input type="hidden" name="id" value={r.id} />
               <label className="f">{tr('Why should it come back?')}<textarea className="inp" name="words" maxLength={500} required style={{ minHeight: 64 }} /></label>
               <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask to look again')}</button>

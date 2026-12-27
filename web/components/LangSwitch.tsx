@@ -1,13 +1,10 @@
 'use client';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef } from 'react';
-import { LANGS, type Lang } from '@/lib/i18n-base';
+import { LANG_NAME as NAME, LANGS } from '@/lib/i18n-base';
 import { useLang } from './I18n';
 
-// Each language in its own words, so a visitor finds theirs even when the page is in another one. No flags.
-const NAME: Record<Lang, string> = { en: 'English', es: 'Español', ru: 'Русский' };
-
-/** Language button in the header (phones too): the current language, a tap opens the three choices. */
+/** Language button in the header (phones too): the current language, a tap opens the three choices. No flags. */
 export default function LangSwitch() {
   const lang = useLang(); const path = usePathname(); const sp = useSearchParams(); const ref = useRef<HTMLDetailsElement>(null);
   const back = encodeURIComponent(`${path}${sp.size ? `?${sp}` : ''}`);

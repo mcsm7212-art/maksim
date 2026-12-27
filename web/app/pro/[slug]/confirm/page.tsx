@@ -33,7 +33,7 @@ export default async function ConfirmPast({ params }: { params: Promise<{ slug: 
       <p className="mu sm">{tr('Confirm a job this pro did for you before or outside NovaFides and say how it went. Your review is shown on a separate shelf “Work outside NovaFides” with your first name and last initial. It does not change the rating.')}</p>
       {me.id === pro.id || me.pro
         ? <div className="card empty">{tr(me.id === pro.id ? 'This is your own link. Send it to people you worked for: by text, email or on a business card.' : 'A pro account cannot leave this kind of review.')}</div>
-        : <ActionForm action={addOutsideReview} className="card formcard" okText keep>
+        : <ActionForm action={addOutsideReview} draft={`past_${pro.id}`} className="card formcard" okText keep>
           {was && <p className="note sm" role="note" style={{ margin: 0 }}>{tr('You already wrote about {name}: here is your review. What you save now takes its place.', { name: first })}</p>}
           {/* the name stands under the review; sign-in asks for none */}
           {!me.name.trim() && <label className="f">{tr('Your name')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={tr('First and last name')} /></label>}

@@ -4,6 +4,8 @@ import type { Service } from './catalog';
 
 export type Lang = 'en' | 'es' | 'ru';
 export const LANGS: { code: Lang; label: string }[] = [{ code: 'en', label: 'EN' }, { code: 'es', label: 'ES' }, { code: 'ru', label: 'RU' }];
+/** Each language in its own words, so a reader finds theirs even when the page is in another one. */
+export const LANG_NAME: Record<Lang, string> = { en: 'English', es: 'Español', ru: 'Русский' };
 export const isLang = (x: unknown): x is Lang => x === 'en' || x === 'es' || x === 'ru';
 /** A translate function; it also knows its language, so dates and clock times can follow it (24-hour in Russian). */
 export type T = ((s: string, v?: Record<string, string | number>) => string) & { lang?: Lang };
@@ -17,7 +19,9 @@ export function tFrom(d: Record<string, string>, lang: Lang = 'en'): T {
       if (w.endsWith('.')) r = r.split(`{${k}}.`).join(w); // "27 дек." ends the sentence itself: never two periods
       r = r.split(`{${k}}`).join(w);
     }
-    if (v && lang === 'es') r = r.replace(/\b([Ll])as (?=1:\d\d\b)/g, '$1a '); // one o'clock is "la 1:00", every other hour "las 2:00"
+    // One o'clock is "la 1:00", every other hour "las 2:00"; the day after such a time has its own word: "las 5:00 PM de hoy", "del lun 28/12".
+    if (v && lang === 'es') r = r.replace(/\b([Ll])as (?=1:\d\d\b)/g, '$1a ')
+      .replace(/\b([Ll]as? \d{1,2}:\d\d\u00a0[AP]M) (?=(?:hoy|mañana)\b)/g, '$1 de ').replace(/\b([Ll]as? \d{1,2}:\d\d\u00a0[AP]M) (?=(?:lun|mar|mié|jue|vie|sáb|dom) \d)/g, '$1 del ');
     return r;
   };
   t.lang = lang;
@@ -63,7 +67,6 @@ export const FORMS = {
   withinMi: { en: ['Within {n} mile of {city}.', 'Within {n} miles of {city}.'], es: ['Hasta {n} milla de {city}.', 'Hasta {n} millas de {city}.'], ru: ['В пределах {n} мили от {city}.', 'В пределах {n} миль от {city}.', 'В пределах {n} миль от {city}.'] },
   withinMiOnly: { en: ['Within {n} mile.', 'Within {n} miles.'], es: ['Hasta {n} milla.', 'Hasta {n} millas.'], ru: ['В пределах {n} мили.', 'В пределах {n} миль.', 'В пределах {n} миль.'] },
   // How fast a pro usually answers a new client's first message.
-  replyMin: { en: ['Replies in about {n} minute', 'Replies in about {n} minutes'], es: ['Responde en aproximadamente {n} minuto', 'Responde en unos {n} minutos'], ru: ['Отвечает примерно за {n} минуту', 'Отвечает примерно за {n} минуты', 'Отвечает примерно за {n} минут'] },
   // A company page: its checked technicians, and the office's own ratings (how visits were organized).
   techs: { en: ['{n} technician', '{n} technicians'], es: ['{n} técnico', '{n} técnicos'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
   /** The technicians of a company who do the job searched for. */

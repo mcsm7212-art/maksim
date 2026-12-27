@@ -51,7 +51,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
   const now = Date.now(); const np = pacificParts(new Date());
   const dayA = atPacific(np.y, np.m, np.d, 0), dayB = atPacific(np.y, np.m, np.d + 1, 0);
   // (read strictly, lib/read.ts: a team never looks empty because the database did not answer)
-  const [team, invites, staff, waiting, dayRows, priv] = await Promise.all([
+  const [team, invites, staff, waiting, dayRows, priv, came] = await Promise.all([
     sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area, public_phone, ' + BARS_COLS).eq('company_id', co.id).order('display_name').then((r) => read<any[] | null>(r)),
     // unused links, the expired ones of the last 30 days too (marked, with a new link a tap away)
     sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at, created_by').eq('company_id', co.id).is('used_by', null)
@@ -61,10 +61,13 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
     // each technician's visits today (on the way, working), also a job of several days that lasts today
     sb.from('bookings').select('id, status, pro_id, starts_at, hours, done_at').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled').then(read),
     sb.from('company_private').select('office_phone').eq('company_id', co.id).maybeSingle().then(read),
+    // (a manager may have given no name: the owner knows them by the email the invite was for)
+    owner ? sb.from('company_invites').select('used_by, email').eq('company_id', co.id).eq('role', 'manager').not('used_by', 'is', null).then(read) : [],
   ]);
   const day = ((dayRows ?? []) as any[]).filter((b) => dayNo(b, np.y, np.m, np.d) > 0);
   const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
   const nameOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, shownName(m.name, tr, 'Team member')]));
+  const mailOf = new Map<string, string>(((came ?? []) as any[]).filter((x) => x.email).map((x) => [x.used_by, x.email]));
   // Owner removes anyone but themself; a manager removes technicians.
   const canRemove = (id: string) => id !== me.id && roleOf.has(id) && roleOf.get(id) !== 'owner' && (co.role === 'owner' || roleOf.get(id) === 'technician');
   // `visits`: they do visits of the company (a manager without a pro page here has none, so nothing is said about them)
@@ -73,8 +76,8 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
       <summary className="linkbtn xs">{tr('Remove from team…')}</summary>
       <Press action={removeMember}>
         <input type="hidden" name="company" value={co.id} /><input type="hidden" name="member" value={id} /><input type="hidden" name="role" value={roleOf.get(id) ?? ''} />
-        <p className="xs mu">{tr(visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the day board keeps showing it. Their reviews and job count stay with them.'
-          : 'The office closes to them right away: jobs, day board, office chats. Their own account stays.')}</p>
+        <p className="xs mu">{tr(visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the schedule keeps showing it. Their reviews and job count stay with them.'
+          : 'The office closes to them right away: jobs, schedule, office chats. Their own account stays.')}</p>
         <button className="btn ghost sm">{tr('Remove from team')}</button>
       </Press>
     </details>
@@ -101,14 +104,14 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
         {((waiting ?? []) as { code: string; name: string; email: string | null }[]).map((w) => (
           <div key={w.code} className="card formcard wait-mgr">
             <span className="sm"><b>{shownName(w.name, tr, 'New manager')}</b> {w.email && <span className="mu">· {w.email}</span>}<br />
-              {tr('Accepted your manager invite and waits for your answer. A manager sees all jobs, the day board and the office chats, and assigns technicians.')}</span>
+              {tr('Accepted your manager invite and waits for your answer. A manager sees all jobs, the schedule and the office chats, and assigns technicians.')}</span>
             <Press action={answerManager} className="chips">
               <input type="hidden" name="code" value={w.code} />
               <button className="btn sm" name="answer" value="yes">{tr('Approve')}</button>
               <button className="btn ghost sm" name="answer" value="no">{tr('Decline')}</button>
             </Press>
           </div>))}
-        {officeOnly.map((m: any) => <div key={m.profile_id} className="card bk"><span><b>{nameOf.get(m.profile_id)}</b> <span className="badge">{tr(m.role === 'owner' ? 'Owner' : 'Manager')}</span><br /><span className="mu xs">{tr('Office access: jobs, day board and office chats')}</span>{removeBox(m.profile_id, false)}</span></div>)}
+        {officeOnly.map((m: any) => <div key={m.profile_id} className="card bk"><span><b>{nameOf.get(m.profile_id)}</b> <span className="badge">{tr(m.role === 'owner' ? 'Owner' : 'Manager')}</span>{m.role === 'manager' && mailOf.has(m.profile_id) && <span className="mu xs" style={{ overflowWrap: 'anywhere' }}> · {mailOf.get(m.profile_id)}</span>}<br /><span className="mu xs">{tr('Office access: jobs, schedule and office chats')}</span>{removeBox(m.profile_id, false)}</span></div>)}
         {(team ?? []).map((t) => { const today = day.filter((b) => b.pro_id === t.id); return (
           <div key={t.id} className="card bk team-card"><span>
             <b><Link href={`/pro/${t.slug}`}>{t.display_name}</Link></b> {roleOf.get(t.id) && roleOf.get(t.id) !== 'technician' && <span className="badge">{tr(roleOf.get(t.id) === 'owner' ? 'Owner' : 'Manager')}</span>}
@@ -164,7 +167,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
           <summary style={{ cursor: 'pointer' }}><b>{tr('Who can do what')}</b> <span className="mu xs">{tr('owner, manager, technician')}</span></summary>
           <ul className="sm" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
             <li><b>{tr('Owner')}</b>: {tr('everything below, plus inviting and removing managers and the company page.')}</li>
-            <li><b>{tr('Manager')}</b>: {tr('all jobs, the day board and the office chats; assigns technicians, confirms and cancels visits, invites and removes technicians.')}</li>
+            <li><b>{tr('Manager')}</b>: {tr('all jobs, the schedule and the office chats; assigns technicians, confirms and cancels visits, invites and removes technicians.')}</li>
             <li><b>{tr('Technician')}</b>: {tr('their own visits and Today; steps of the visit, photos and invoices of their jobs. They do not cancel the company’s visits: they tap “I can’t make it” and the office decides.')}</li>
           </ul>
           <p className="mu xs" style={{ margin: '8px 0 0' }}>{tr('To hand the company to a new owner, write to support@novafides.pro from the owner’s email: NovaFides checks the new owner and moves the company.')}</p>
@@ -184,7 +187,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
                 <span>○ {tr(i.role === 'manager' ? 'Approved by the owner' : 'ID checked by NovaFides')}</span>
                 <span className="mu">{tr('Link works until {date}', { date: dateLabel(i.expires_at, lang) })}</span>
               </span>}
-              {!i.gone && <code style={{ wordBreak: 'break-all' }} className="xs">{origin}/invite/{i.code}</code>}</span>
+              {!i.gone && <code style={{ display: 'block', marginTop: 6, wordBreak: 'break-all' }} className="xs">{origin}/invite/{i.code}</code>}</span>
             <span className="chips">
               {!i.gone && <InviteShare url={`${origin}/invite/${i.code}`} title={`${co.name} · NovaFides`} text={i.role === 'manager' ? tr('join the office of {company} on NovaFides: open the link and sign in with {email}.', { company: co.name, email: i.email ?? '' })
                 : `${i.pf.name ? `${i.pf.name.split(' ')[0]}, ` : ''}${tr('join {company} on NovaFides: open the link, sign in with your email and check your profile.', { company: co.name })}`} />}
@@ -194,7 +197,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
         {!teamOk && <div className="note team-waits">{tr(TEAM_WAITS)}</div>}
         {teamOk && <details className="card formcard">
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('Add a technician')}</b> <span className="mu xs">{tr('fill in the basics, the technician finishes the profile')}</span></summary>
-          <ActionForm action={addTechnician} className="list" style={{ marginTop: 10 }} okText={linkFor('technician')}>
+          <ActionForm action={addTechnician} draft={`tech_${co.id}`} className="list" style={{ marginTop: 10 }} okText={linkFor('technician')}>
             <input type="hidden" name="company" value={co.id} />
             <div className="row2">
               <label className="f">{tr('Name clients see')}<input className="inp" name="name" required minLength={3} maxLength={60} placeholder="Mike Reyes" /></label>
@@ -222,7 +225,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
         </details>}
         {owner && <details className="card formcard">
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('Invite an office manager')}</b> <span className="mu xs">{tr('only the owner can do this')}</span></summary>
-          <ActionForm action={inviteManager} className="list" style={{ marginTop: 10 }} okText={linkFor('manager')}>
+          <ActionForm action={inviteManager} draft={`manager_${co.id}`} className="list" style={{ marginTop: 10 }} okText={linkFor('manager')}>
             <input type="hidden" name="company" value={co.id} />
             <label className="f">{tr('The email the manager signs in with')}<input className="inp" name="email" type="email" required maxLength={120} placeholder="office@example.com" autoComplete="off" /></label>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Create the manager invite')}</button>

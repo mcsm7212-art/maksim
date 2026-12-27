@@ -97,7 +97,7 @@ export async function licenseEnded(_p: S, f: FormData): Promise<S> {
     if (silent) return NOT_SAVED;
     return done(!now?.license_no || now.license_no === lic ? 'before' : 'changed', 'lapsed', { kind, who: id });
   }
-  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way });
+  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way, c: data?.clients });
 }
 
 /** "Profiles on other sites": the admin opened the links and decides about the ones shown on the page (the hidden "links" field). The
@@ -166,7 +166,7 @@ export async function refusePage(_p: S, f: FormData): Promise<S> {
   // (the card is drawn again with the new request, and what was typed stays)
   if (error?.message.includes('asked again')) { revalidatePath('/admin'); return { error: 'There is a new request to look again since you opened this page: it stands on the card now. Read it, then press the button again: your words are still here.' }; }
   if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? GONE : notSaved(error, f);
-  return done('stopped', at, { kind, who: id, n: data?.closed, on: data?.under_way });
+  return done('stopped', at, { kind, who: id, n: data?.closed, b: data?.back, q: data?.quotes, on: data?.under_way });
 }
 /** "For the NovaFides team" on the page of a pro (TeamBox): the marks of a page that is open already, for the name and the photo that stand
  *  in the box. The marks, the note to the pro and the journal are one step of the database (admin_marks, 0112). */
@@ -175,9 +175,11 @@ export async function saveMarks(_p: S, f: FormData): Promise<S> {
   const { data, error } = await sb.rpc('admin_marks', { who: s(f, 'id'), nm: s(f, 'name'), face: s(f, 'face'), seen: s(f, 'seen'), id_ok: Boolean(f.get('id_ok')), ins: Object.hasOwn(INSURANCE, kind) ? kind : null });
   if (error) return error.message.includes('no photo') ? NO_PHOTO : error.message.includes('not found') ? GONE : notSaved(error, f);
   revalidatePath('/pro/[slug]', 'page'); // the page as it is now: the marks clients read, and what the box compares
+  // (a mark that went off: the note promises a letter about how to show the paper again, and the administrator writes it)
+  const [idWas, insWas] = s(f, 'seen').split('|'), off = Boolean((idWas && !f.get('id_ok')) || (insWas && !Object.hasOwn(INSURANCE, kind)));
   return data === 'face-changed' ? { error: 'The name or the photo is another one now, so nothing was saved. Compare it with the ID again.' }
     : data === 'before' ? { error: 'The marks were changed, or the page was stopped, in another window, so nothing was saved. Look at what stands here now.' }
-    : { ok: data === 'same' ? 'The page has these marks already. Nothing was changed.' : 'Saved. The page says it now, and the pro got a note.' };
+    : { ok: data === 'same' ? 'The page has these marks already. Nothing was changed.' : off ? 'Saved. The note to the pro says that NovaFides will write how to show the ID or the paper again: press “Write to them” below and do it now.' : 'Saved. The page says it now, and the pro got a note.' };
 }
 /** A warning with its reason (database: admin_warn, 0103): the person reads it in Notifications, the journal keeps it. */
 export async function warnPerson(_p: S, f: FormData): Promise<S> {
@@ -286,7 +288,12 @@ export async function answerProblem(p: S, f: FormData): Promise<S> {
 }
 
 const thingError = ({ message: m, code }: { message: string; code?: string }, f: FormData) => m.includes('pick a reason') ? 'Pick a reason.' : m.includes('say why') ? 'Write in a few words why.' : m.includes('removed already') ? 'It is removed already.'
-  : m.includes('another answer') ? 'This pro has written another answer to the same question since then. One question takes one answer from a pro.' : m.includes('recommended again') ? 'This neighbor has recommended the same pro under the same question since then. One is enough.' : m.includes('not found') ? 'It is not on the site any more.' : notSaved({ code }, f).error;
+  : m.includes('another answer') ? 'This pro has written another answer to the same question since then. One question takes one answer from a pro.' : m.includes('writer gone') ? 'The writer’s account is closed, so it cannot be put back: nobody would answer for it.' : m.includes('recommended again') ? 'This neighbor has recommended the same pro under the same question since then. One is enough.' : m.includes('not found') ? 'It is not on the site any more.' : notSaved({ code }, f).error;
+/** Whether the writer of a removed record has closed the account since: nobody is there to read a note about it, and the line does not say so. */
+const writerGone = async (sb: Sb, id: unknown): Promise<boolean> => {
+  const who = extra(await sb.from('removed_things').select('author_id').eq('id', String(id)).maybeSingle())?.author_id as string | undefined;
+  return Boolean(who && (extra(await sb.rpc('closed_people', { ids: [who] })) as string[] | null)?.length);
+};
 /** The pages that show records people write. */
 const refreshOpen = () => { for (const x of ['/admin', '/feed', '/questions', '/lounge', '/neighbors']) revalidatePath(x, x === '/admin' ? undefined : 'layout'); };
 
@@ -306,12 +313,12 @@ const reportsMoved = (f: FormData, why: string): S => {
  *  writer gets a note with the reason, and the journal its line. Nothing is erased. */
 export async function removeThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
-  const { error } = await sb.rpc('remove_thing', { w: s(f, 'what'), i: s(f, 'id'), why: s(f, 'why') || null, words: words(f), seen: reportsOf(f) });
+  const { data: id, error } = await sb.rpc('remove_thing', { w: s(f, 'what'), i: s(f, 'id'), why: s(f, 'why') || null, words: words(f), seen: reportsOf(f) });
   if (error) return reportsMoved(f, error.message) ?? { error: thingError(error, f) };
-  refreshOpen();
+  refreshOpen(); const did = await writerGone(sb, id) ? 'removed-gone' : 'removed';
   // (what a closed account had left waits for this decision; the page of the administrator does the same)
-  if (s(f, 'back')) { await dropLeftOver(); redirect(`${safePath(s(f, 'back'), '/admin')}?done=removed`); }
-  return done('removed', 'reports');
+  if (s(f, 'back')) { await dropLeftOver(); redirect(`${safePath(s(f, 'back'), '/admin')}?done=${did}`); }
+  return done(did, 'reports');
 }
 /** It breaks no rule: the reports on it are closed, the people who sent them get a note, the record stays. */
 export async function keepThing(_p: S, f: FormData): Promise<S> {
@@ -329,7 +336,7 @@ async function decideRemoved(f: FormData, back: boolean): Promise<S> {
   if (error?.message.includes('decided meanwhile')) return done('before', 'again');
   if (error) return { error: thingError(error, f) };
   refreshOpen();
-  return done(back ? 'back' : 'stays-removed', 'again');
+  return done(back ? 'back' : await writerGone(sb, s(f, 'id')) ? 'stays-removed-gone' : 'stays-removed', 'again');
 }
 export async function putBack(_p: S, f: FormData): Promise<S> { return decideRemoved(f, true); }
 export async function staysRemoved(_p: S, f: FormData): Promise<S> { return decideRemoved(f, false); }

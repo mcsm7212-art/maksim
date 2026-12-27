@@ -18,6 +18,7 @@ import { shownName } from '@/lib/shown-name';
 import { siteState } from '@/lib/site-state';
 import { usd } from '@/lib/money';
 import { openChat } from './actions';
+import { jobWords } from '@/lib/job-name';
 import { messageText } from './words';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Messages') }; }
@@ -74,8 +75,8 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const shelf = me.pro && SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;
   const count = (k: Shelf) => [...shelfOf.values()].filter((v) => v === k).length;
   let list = sb.from('conversations')
-    .select('id, client_id, pro_id, company_id, peer_id, between_pros, quiet, last_message_at, client_name, pro_name, company_name, pro:pros(display_name, slug, photo_url, accent), company:companies(name, slug, logo_url, accent), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at)').or(ownChats(me)).or(seen)
-    .order('created_at', { referencedTable: 'messages', ascending: false }).order('id', { referencedTable: 'messages', ascending: false }).limit(1, { referencedTable: 'messages' })
+    .select('id, client_id, pro_id, company_id, peer_id, between_pros, quiet, last_message_at, client_name, pro_name, company_name, pro:pros(display_name, slug, photo_url, accent), company:companies(name, slug, logo_url, accent), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)').or(ownChats(me)).or(seen)
+    .order('created_at', { referencedTable: 'messages', ascending: false }).order('id', { referencedTable: 'messages', ascending: false }).limit(2, { referencedTable: 'messages' })
     .order('last_message_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE + 1);
   const next = (c: any) => !older || c.last_message_at < older.at || (c.last_message_at === older.at && c.id < older.id);
   if (shelf) list = list.in('id', [NONE, ...all.filter((c) => shelfOf.get(c.id) === shelf && next(c)).slice(0, PAGE + 1).map((c) => c.id as string)]);
@@ -109,7 +110,9 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   // Neighbor chats: the other person's first name as the neighbors read it; a colleague whose page is closed now: the short
   // public name. In the chats of the company I run a colleague may have written last: their name stands before the words.
   const peerNames = new Map<string, string>(), staffNames = new Map<string, string>();
-  const byStaff = (c: any): string | null => { const s = c.messages?.[0]?.sender_id; return c.company_id && s && c.client_id !== me.id && s !== c.client_id && s !== me.id ? s : null; };
+  // (the pro's own automatic reply is no answer of theirs: the client's words before it are what waits)
+  const lastOf = (c: any) => (c.client_id !== me.id && c.messages?.[0]?.auto && c.messages[1]) || c.messages?.[0];
+  const byStaff = (c: any): string | null => { const s = lastOf(c)?.sender_id; return c.company_id && s && c.client_id !== me.id && s !== c.client_id && s !== me.id ? s : null; };
   await Promise.all([...(data ?? []).filter((c: any) => c.peer_id || (c.between_pros && !mateOf(c))).map(async (c: any) => {
     const other = c.client_id === me.id ? c.peer_id ?? c.pro_id : c.client_id;
     peerNames.set(c.id, shownName(read(await sb.rpc(c.peer_id ? 'neighbor_name' : 'public_name', { uid: other })) as string, tr));
@@ -150,7 +153,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           const iAmClient = c.client_id === me.id;
           const mate = mateOf(c), role = teamRole(c), myOffice = iAmClient && me.companies.some((x) => x.id === c.company_id);
           const title = mate ? mate.display_name : c.peer_id || c.between_pros ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.pro_name ?? c.company?.name ?? c.company_name ?? tr('Pro')) : `${shownName(c.client?.full_name || c.client_name, tr, role ? 'Team member' : 'Client')}${c.company ? ` · ${c.company.name}` : ''}`;
-          const last = c.messages?.[0]; const staffer = byStaff(c);
+          const last = lastOf(c); const staffer = byStaff(c);
           const q = lastQuote.get(c.id); const quoteLast = q && (!last || q.created_at > last.created_at);
           const news = fresh.get(c.id) ?? 0;
           const wq = waiting.get(c.id);
@@ -159,7 +162,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           return (
             <Link key={c.id} href={`/messages/${c.id}`} className={`card bk${face ? ' chat-row' : ''}`} style={{ textDecoration: 'none', ...(face ? {} : { gridTemplateColumns: 'minmax(0, 1fr) auto' }) }}>
               {face && <span className="chat-ava" aria-hidden><Figure name={face.name || '?'} accent={face.accent ?? '#B57A50'} photo={face.photo ?? null} /></span>}
-              <span style={{ minWidth: 0 }}><b style={{ marginRight: 4 }}>{title}</b>{(c.between_pros || role || myOffice) && <> <span className="badge cu">{tr(role === 'technician' ? 'Your technician' : myOffice ? 'Your office' : 'Colleague')}</span></>}{c.quiet && !iAmClient && <> <span className="badge n" title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span></>}{c.peer_id && <> <span className="badge n">{tr('Neighbor')}</span></>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : staffer ? `${staffNames.get(staffer)}: ` : ''}${messageText(last.body, tr, lang) || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : qs ? tr('No messages yet') : ''}</span>
+              <span style={{ minWidth: 0 }}><b style={{ marginRight: 4 }}>{title}</b>{(c.between_pros || role || myOffice) && <> <span className="badge cu">{tr(role === 'technician' ? 'Your technician' : myOffice ? 'Your office' : 'Colleague')}</span></>}{c.quiet && !iAmClient && <> <span className="badge n" title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span></>}{c.peer_id && <> <span className="badge n">{tr('Neighbor')}</span></>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${jobWords(q.title, lang)}` : last ? `${last.auto ? `🤖 ${tr('Auto-reply')}: ` : last.sender_id === me.id ? `${tr('You')}: ` : staffer ? `${staffNames.get(staffer)}: ` : ''}${messageText(last.body, tr, lang) || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : qs ? tr('No messages yet') : ''}</span>
                 {wq && <span className="qwait xs">🧾 {tr('Quote {total} waits for your answer', { total: usd(Number(wq.total)) })}</span>}</span>
               <span className="mu xs" style={{ textAlign: 'right', flex: 'none' }}>{news > 0 && <><span className="badge cu">{nForm(news, lang, FORMS.fresh)}</span><br /></>}<time dateTime={c.last_message_at}>{chatWhen(c.last_message_at, lang)}</time></span>
             </Link>

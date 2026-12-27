@@ -228,7 +228,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
             <div className={m.ours ? 'card bub-mine' : 'card'} style={{ padding: m.photo ? 6 : '10px 14px', borderRadius: 16, whiteSpace: 'pre-wrap' }}>
               {m.photo && <a href={m.photo} target="_blank" rel="noreferrer"><img src={m.photo} alt={t('Photo')} style={{ display: 'block', maxWidth: '100%', width: 260, borderRadius: 12 }} /></a>}
               {m.body && <div style={{ padding: m.photo ? '8px 8px 4px' : 0 }}><Linked text={m.body} /></div>}
-              {m.call && <a className="btn sm" href={`tel:${m.call.tel}`} style={{ marginTop: 8 }}>📞 {t('Call {phone}', { phone: m.call.text })}</a>}
+              {m.call && <a className="btn sm wrapbtn" href={`tel:${m.call.tel}`} style={{ marginTop: 8 }}>📞 {t('Call {phone}', { phone: m.call.text })}</a>}
             </div>
             {m.scam && !m.ours && <div className="note scam-tip xs" role="note">⚠️ {t(SCAM_TIP)} <a href="?report=scam#report">{t('Report this message')}</a></div>}
             <div className="mu2 xs" style={{ textAlign: m.ours ? 'right' : 'left', marginTop: 2 }} suppressHydrationWarning>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · <time dateTime={m.at}>{sentAt(m.at, lang)}</time>{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
