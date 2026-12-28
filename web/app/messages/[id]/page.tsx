@@ -119,7 +119,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     sb.from('bookings').select('id').eq('client_id', cc.client_id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done'])
       .or(between).limit(1),
     sb.from('quotes').select(QUOTE_COLS).eq('conversation_id', id).order('created_at'),
-    cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, pro_id, company_id, starts_at, hours, quote_id, price_estimate, price_usual, price_whole, price_by, ref_photo_id, ${JOB_NAME_COLS}`)
+    cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, pro_id, company_id, starts_at, hours, job_hours, quote_id, price_estimate, price_usual, price_whole, price_by, ref_photo_id, ${JOB_NAME_COLS}`)
       .eq('client_id', cc.client_id).or(between).not('status', 'in', '(done,cancelled)').order('starts_at', { nullsFirst: false }).limit(50),
   ]);
   const msgs = read(said), qs = read(offers), bk = read(agreed), visits = read<any[] | null>(open); // a database that does not answer never looks like an empty chat

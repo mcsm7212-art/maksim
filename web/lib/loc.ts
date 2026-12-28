@@ -5,6 +5,15 @@ import { CITIES } from './areas';
 /** Farther than this from every Bay Area city we list, the place is outside the area the site works in for now. */
 const FAR_MILES = 30;
 
+/** Carry the search into a profile or booking without copying free text (a street, notes) into more links.
+ * A cookie is shared between tabs, so it cannot identify which list a client came from. */
+export function placeForLink(value?: string | string[] | null): string {
+  const text = (Array.isArray(value) ? value[0] : value)?.trim().slice(0, 40);
+  if (!text) return '';
+  const place = placeOf(text);
+  return place ? text.match(/\b(\d{5})\b/)?.[1] ?? place.name : '';
+}
+
 /** Where the visitor is looking for a pro: what they typed by the search (city or ZIP), remembered in a cookie.
  *  `far`: the place was found but is outside the Bay Area (New York, Sacramento), so the search can say so plainly. */
 export async function getLoc(override?: string | null): Promise<{ text: string; city: string | null; zip: string | null; pt: { lat: number; lng: number } | null; far: boolean }> {

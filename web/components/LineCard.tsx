@@ -42,6 +42,6 @@ export default async function LineCard({ line: l, serviceId, city, say = [], own
   // A company of several says the distance beside that technician's free time.
   const near = l.lead || d == null || d > 30 ? [] : [d < 1 ? makeT(lang)('📍 In your city') : nForm(d, lang, FORMS.mi)];
   return l.co
-    ? <CompanyCard co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={serviceId} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} reasons={[...say, ...near]} />
+    ? <CompanyCard co={l.co} loc={city} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={serviceId} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} reasons={[...say, ...near]} />
     : <ProCard pro={l.team[0].p} serviceId={own ? undefined : serviceId} own={own} reasons={[...say, ...near]} next={l.shown} showNext loc={city} />;
 }

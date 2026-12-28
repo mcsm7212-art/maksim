@@ -60,7 +60,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
     sb.rpc('company_staff_list', { cid: co.id }).then(read),
     owner ? sb.rpc('company_waiting_managers', { cid: co.id }).then(read) : [],
     // each technician's visits today (on the way, working), also a job of several days that lasts today
-    sb.from('bookings').select('id, status, pro_id, starts_at, hours, done_at').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled').then(read),
+    sb.from('bookings').select('id, status, pro_id, starts_at, hours, job_hours, done_at').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled').then(read),
     sb.from('company_private').select('office_phone').eq('company_id', co.id).maybeSingle().then(read),
     // (a manager may have given no name: the owner knows them by the email the invite was for)
     owner ? sb.from('company_invites').select('used_by, email').eq('company_id', co.id).eq('role', 'manager').not('used_by', 'is', null).then(read) : [],

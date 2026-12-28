@@ -7,6 +7,7 @@ export type InsuranceKind = 'liability' | 'workers_comp' | 'both';
 export type Base = 'dark' | 'graphite' | 'light' | 'teal';
 
 export interface Company {
+  isDemo?: boolean;
   id: string;
   slug: string;
   name: string;

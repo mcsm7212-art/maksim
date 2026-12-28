@@ -36,12 +36,12 @@ export default function NavFit() {
     // Measure in the next frame: changing the links inside a size callback would make the browser report a loop.
     let raf = 0; const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fit); };
     fit();
-    const ro = new ResizeObserver(later);
-    ro.observe(row); ro.observe(nav);
-    const me = row.querySelector<HTMLElement>('.hdr-me'); if (me) ro.observe(me);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
+    ro?.observe(row); ro?.observe(nav);
+    const me = row.querySelector<HTMLElement>('.hdr-me'); if (me) ro?.observe(me);
     window.addEventListener('resize', later);
     document.fonts?.ready.then(later).catch(() => {});
-    return () => { ro.disconnect(); cancelAnimationFrame(raf); window.removeEventListener('resize', later); };
+    return () => { ro?.disconnect(); cancelAnimationFrame(raf); window.removeEventListener('resize', later); };
   }, [path]);
   return null;
 }

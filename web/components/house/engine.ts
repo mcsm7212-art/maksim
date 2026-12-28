@@ -41,7 +41,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   const stg = q('.hs-st'), world = q('.hs-w'), im = q<HTMLImageElement>('.hs-im'), op = q<HTMLImageElement>('.hs-op'), hi = q('.hs-hi'), hio = q('.hs-hio');
   const cuEl = q('.hs-cu'), ovSvg = q<SVGSVGElement>('.hs-ov'), tankSvg = q<SVGSVGElement>('.hs-ov0'), macEl = q('.hs-mac'), old = q('.hs-w2');
   const spots = q('.hs-spots'), pinsEl = q('.hs-pins'), pane = q('.hs-pane'), hint = q('.hs-hint'), bk = q<HTMLButtonElement>('.hs-bk');
-  const al = q<HTMLButtonElement>('.hs-prev'), ar = q<HTMLButtonElement>('.hs-next'), cv = q<HTMLCanvasElement>('.hs-fx'), g = cv.getContext('2d')!;
+  const al = q<HTMLButtonElement>('.hs-prev'), ar = q<HTMLButtonElement>('.hs-next'), cv = q<HTMLCanvasElement>('.hs-fx'), g = cv.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const wide = () => innerWidth > 900;
 
@@ -154,7 +154,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   const ready = (src: string) => Promise.race([(async () => { const m = new Image(); m.src = src; try { await m.decode(); } catch { /* shown when it comes */ } })(), new Promise((r) => setTimeout(r, 6000))]);
   /** Goes to a room. False: something newer was picked meanwhile. */
   async function enter(r: string, my: number): Promise<boolean> {
-    if (r === room && roomOf(r)) return true;
+    if (r === room && roomOf(r)) { o.room(roomOf(r)!, null); return true; }
     o.room(null, r);
     try { await Promise.all([all(), ready(pic(r))]); } catch { if (my === turnNo) o.room(roomOf(room)!, null); return false; }
     if (my !== turnNo || gone.signal.aborted || !roomOf(r)) return false;
@@ -313,7 +313,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
 
   stu.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLElement>('button,a'); if (!b || !stu.contains(b)) return; const d = b.dataset;
-    if (b instanceof HTMLAnchorElement) { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); } // a new tab: the browser opens the list itself
+    if (b instanceof HTMLAnchorElement) { if (d.p == null || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); } // a new tab: the browser opens the list itself
     if (b === bk || 'back' in d) goBack();
     else if (b === al || b === ar) pan(b === al ? -1 : 1);
     else if (d.room) void enterRoom(d.room);
@@ -370,9 +370,9 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
 
   /* ---------- drops, sparks, cold, noise, smell ---------- */
   let fxOn: Problem['fx'] | null = null, fxT: Thing | null = null, fxP: Problem | null = null;
-  function fx(k: Problem['fx'] | null, z: Thing | null = null, p: Problem | null = null) { fxOn = k; fxT = z; fxP = p; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); if (k) tick(); }
+  function fx(k: Problem['fx'] | null, z: Thing | null = null, p: Problem | null = null) { if (!g) return; fxOn = k; fxT = z; fxP = p; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); if (k) tick(); }
   function fxDraw(n: number) {
-    if (!fxOn || !fxT) return; const d = cv.width / geo.w, t = still ? 0.35 : n / 1000, k = cam.k, u = Math.min(k, 2.6), pt = fxP?.at ?? [fxT.x, fxT.y], X = sx(pt[0]), Y = sy(pt[1]);
+    if (!g || !fxOn || !fxT) return; const d = cv.width / geo.w, t = still ? 0.35 : n / 1000, k = cam.k, u = Math.min(k, 2.6), pt = fxP?.at ?? [fxT.x, fxT.y], X = sx(pt[0]), Y = sy(pt[1]);
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, geo.w, geo.h); g.lineCap = 'butt';
     if (fxOn === 'water') {
       const p = fxP?.w ?? [pt[0], pt[1], pt[1] + 70], L = p[2] - p[1], far = L > 300, N = far ? 22 : 7, x0 = sx(p[0]), sp = far ? 46 : 0;
@@ -444,10 +444,12 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   }
 
   geo = measure(); canvas(); cam = clamp({ x: START[room] ?? 836, y: 470, k: base() }); drawSpots(); draw(false); stu.classList.add('hs-live');
-  const ro = new ResizeObserver(resized); ro.observe(stg);
+  // A missing observer must not interrupt mounting after the picture's click handlers have been installed.
+  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resized);
+  if (ro) ro.observe(stg); else window.addEventListener('resize', resized);
   void document.fonts?.ready.then(() => { if (gone.signal.aborted) return; list.forEach((s) => { s.w = 0; }); paint(0); });
   return {
     show: (h, gid) => { void show(h, gid); }, enter: (r) => { void enterRoom(r); },
-    destroy: () => { gone.abort(); ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(wait); document.documentElement.classList.remove('hs-lock'); },
+    destroy: () => { gone.abort(); if (ro) ro.disconnect(); else window.removeEventListener('resize', resized); cancelAnimationFrame(raf); clearTimeout(wait); document.documentElement.classList.remove('hs-lock'); },
   };
 }

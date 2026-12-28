@@ -27,7 +27,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   // After sign-in, back to the same job's invoice or the same draft (not the account page).
   const me = await getMe();
-  if (!me) { const q = sp.edit ? `?edit=${encodeURIComponent(sp.edit)}` : sp.booking ? `?booking=${encodeURIComponent(sp.booking)}` : ''; redirect(`/login?next=${encodeURIComponent(`/invoice/new${q}`)}`); }
+  if (!me) { const q = sp.edit ? `?edit=${encodeURIComponent(sp.edit)}` : sp.booking ? `?booking=${encodeURIComponent(sp.booking)}${sp.another === '1' ? '&another=1' : ''}` : ''; redirect(`/login?next=${encodeURIComponent(`/invoice/new${q}`)}`); }
   const sb = await supabaseServer();
   let inv: Record<string, any> | null = null;
   if (sp.edit) {
@@ -116,7 +116,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       {/* (another bill of the job: what is billed already stands above it, and what was typed for one of those and never saved) */}
       {!inv && bills && <div className="card formcard" style={{ marginBottom: 12 }}>{bills}</div>}
       {/* (named by its bill: from one of these pages to another only the address changes, and the form would keep the lines of the other bill) */}
-      <InvoiceForm key={inv?.id ?? (others.length ? 'more' : 'new')} uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={made} another={!inv && others.length > 0} initial={initial}
+      <InvoiceForm key={`${me.id}:${b.id}:${inv?.id ?? (others.length ? 'more' : 'new')}`} wait={wait} uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={made} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
         agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }}

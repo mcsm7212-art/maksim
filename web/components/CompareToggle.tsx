@@ -43,9 +43,16 @@ const useItems = () => useSyncExternalStore(subscribe, read, () => EMPTY);
 export default function CompareToggle({ slug, name }: { slug: string; name: string }) {
   const t = useT(); const items = useItems(); const on = items.some((x) => x.slug === slug);
   const full = !on && items.length >= 3;
+  // The storage event from another tab may still be on its way. Apply this checkbox's intent to the latest list.
+  const change = () => {
+    const changed = fresh(), current = read();
+    if (on) write(current.filter((x) => x.slug !== slug));
+    else if (current.length < 3 && !current.some((x) => x.slug === slug)) write([...current, { slug, name }]);
+    else if (changed) tell();
+  };
   return (
     <label className={`cmp-t${on ? ' on' : ''}`} title={full ? t('You can compare up to 3 pros') : undefined}>
-      <input type="checkbox" checked={on} disabled={full} aria-label={t('Compare {name}', { name })} onChange={() => write(on ? items.filter((x) => x.slug !== slug) : [...items, { slug, name }])} />
+      <input type="checkbox" checked={on} disabled={full} aria-label={t('Compare {name}', { name })} onChange={change} />
       {t('Compare')}
     </label>
   );

@@ -79,7 +79,7 @@ function townsIn(low: string): Spot[] {
   out.sort((a, b) => a.at - b.at);
   for (const [i, s] of out.entries()) { const no = out[i - 1], on = no?.not && seen.slice(no.end, no.end + 60).match(LIST); if (on && no.end + on[0].length === s.at) Object.assign(s, { at: no.end, region: false, not: true, comma: on[0].trim() === ',' }); }
   // "Plumber not in Oakland, San Mateo": when no town is left, the last one after a comma is the one that is wanted.
-  const last = out.at(-1); if (last?.comma && out.every((s) => s.not)) last.not = false;
+  const last = out[out.length - 1]; if (last?.comma && out.every((s) => s.not)) last.not = false;
   return out;
 }
 /** The place named among the words (a city, a town, a ZIP) and the words without it: "toilet san mateo" is a toilet, in San Mateo.
@@ -90,7 +90,8 @@ export function placeIn(text: string | null | undefined): { loc: string; rest: s
   const zip = low.match(ZIP), at = zip ? zip.index! + zip[1].length : 0, from = zip ? at + zip[2].length : 0;
   if (zip && (AFTER_IN.test(low.slice(0, from)) || (+zip[3] > 90000 && +zip[3] < 96163 && !NO_ZIP.test(low.slice(0, from))))) { loc = zip[3]; const z = [{ at, end: zip.index! + zip[0].length }]; rest = cut(rest, z); low = cut(low, z); }
   // The last town named is the place ("near Fremont High School, Sunnyvale"); a part of San Francisco is one when no town is named.
-  const all = townsIn(low), spots = all.filter((s) => !s.not), towns = spots.filter((s) => s.name), town = towns.filter((s) => !s.region).at(-1) ?? spots.find((s) => !s.name) ?? towns.at(-1);
+  const all = townsIn(low), spots = all.filter((s) => !s.not), towns = spots.filter((s) => s.name), local = towns.filter((s) => !s.region);
+  const town = local[local.length - 1] ?? spots.find((s) => !s.name) ?? towns[towns.length - 1];
   if (town) {
     const name = town.name || 'San Francisco'; loc ??= name;
     rest = cut(rest, all.filter((s) => s === town || s.region || s.not || (s.name || 'San Francisco') === name));

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import ShortSlot from '@/components/ShortSlot';
 import { redirect } from 'next/navigation';
 import Figure from '@/components/Figure';
 import StartHere from '@/components/StartHere';
@@ -13,8 +14,8 @@ import { moneyHidden } from '@/lib/money-view';
 import { namedPrice, noPriceWords, ownPriceWords, ownUnit, priceFrom, priceKind, quoteWaits } from '@/lib/order-price';
 import AutoRefresh from '@/components/AutoRefresh';
 import MoneyToggle from '@/components/MoneyToggle';
-import { ANSWER_HOURS, bookAgainHref, clientGone, orderEnd, orderPhrase, visitUnclosed, type OrderRole } from '@/lib/orders';
-import { agreedLength, lengthWords, visitDays } from '@/lib/visit-length';
+import { ANSWER_HOURS, bookAgainHref, clientGone, clientOrderStep, orderEnd, orderPhrase, visitUnclosed, worksAtCompany, type OrderRole } from '@/lib/orders';
+import { jobHours, lengthWords, visitDays } from '@/lib/visit-length';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot, pacificToday, prefLabel, slotLabel } from '@/lib/time';
@@ -40,7 +41,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
   const from = page * PAST_STEP;
   const own = ownOrders(me);
-  const COLS = 'id, client_id, client_name, pro_name, company_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, day_pref, hours, price_estimate, price_usual, price_whole, price_by, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title, hours), quotes!quotes_booking_id_fkey(status, valid_until)';
+  const COLS = 'id, client_id, client_name, pro_name, company_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, day_pref, hours, job_hours, price_estimate, price_usual, price_whole, price_by, quote_id, swap_proposed_pro, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
   // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
   // and older ones a tap away (one more row tells whether there are more).
   const openAll = async () => {
@@ -76,9 +77,6 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const steps = await stepsOf(sb, rows.filter((b) => ['cancelled', 'requested'].includes(b.status)).map((b) => b.id as string), ['status', 'expired', 'created', 'rescheduled', 'time_set']);
   const stepsBy = new Map<string, typeof steps>(); for (const e of [...steps].reverse()) stepsBy.set(e.booking_id, [...(stepsBy.get(e.booking_id) ?? []), e]);
   for (const b of rows) { const ev = stepsBy.get(b.id) ?? []; b.end = orderEnd(b.status, ev); b.asked_at = ev.filter((e) => ['created', 'rescheduled', 'time_set'].includes(e.type)).pop()?.created_at ?? b.created_at; }
-  // How long a job takes for its client, as on the order's own page: only where the accepted quote says more than the calendar keeps.
-  const longer = rows.filter((b) => b.client_id === me.id && b.starts_at && b.status !== 'cancelled' && agreedLength(b.hours, b.quote?.hours) !== (b.hours ?? null));
-  const lengths = await stepsOf(sb, longer.map((b) => b.id as string), ['visit_hours', 'quote_accepted']); for (const b of longer) b.takes = agreedLength(b.hours, b.quote?.hours, lengths.filter((e) => e.booking_id === b.id));
   const failed = openRes.failed || Boolean(pastErr) || got.some(([v, r]) => Boolean(v.error || r.error));
   const today = pacificToday();
   const billsOf = (id: string) => (invs ?? []).filter((v: any) => v.booking_id === id);
@@ -101,13 +99,11 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const cancelled = rows.filter((b) => b.status === 'cancelled'), offN = inAll(off, cancelled.length);
   // The client's one next step on a card, as a button: confirm the job, pay the bill, rate the work, or book again.
   const nextStep = (b: any): { href: string; label: string } | null => {
-    if (b.status === 'needs_time') return { href: `/orders/${b.id}`, label: 'Pick a time' };
-    if (visitUnclosed(b)) return orderPhrase(b, 'client').tone === 'act' ? { href: `/orders/${b.id}#how`, label: 'Say how it went' } : null;
-    if (quoted(b)) return { href: `/orders/${b.id}#quote`, label: 'See the quote' };
-    if (b.status === 'done' && !b.client_confirmed_at) return { href: `/orders/${b.id}#rate`, label: '✓ Confirm the job' };
+    const step = clientOrderStep(b, quoted(b));
+    if (step || visitUnclosed(b)) return step;
     const unpaid = billsOf(b.id).find((v: any) => v.status === 'sent' && !v.client_paid_at && Number(v.total) > 0); // (a bill of $0 asks for nothing)
     if (unpaid) return { href: `/invoice/${unpaid.id}`, label: 'Pay the bill' };
-    if (b.status !== 'done') return null;
+    if (b.status !== 'done' || worksAtCompany(me, b.company_id)) return null;
     if (b.pro && revsKnown && !rated.has(b.id)) return { href: `/orders/${b.id}#rate`, label: '★ Rate the work' };
     const again = bookAgainHref(b);
     return again ? { href: again, label: 'Book again' } : null;
@@ -121,10 +117,10 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     const step = role === 'client' ? (off ? null : nextStep(b)) : visitUnclosed(b) ? { href: `/orders/${b.id}#how`, label: 'Say how it went' } : null;
     // every finished job of the client can be booked again from its card, also while it still waits for a rating or a
     // payment; and one that came to nothing, with another time
-    const again = role === 'client' && ['done', 'cancelled'].includes(b.status) && step?.label !== 'Book again' ? bookAgainHref(b) : null;
+    const again = role === 'client' && ['done', 'cancelled'].includes(b.status) && step?.label !== 'Book again' && !worksAtCompany(me, b.company_id) ? bookAgainHref(b) : null;
     // The number only when somebody named it (a quote, or the pro's own price, said so); else one line on where the price
     // comes from, while the job is open.
-    const long = b.takes ?? b.hours;
+    const long = jobHours(b);
     const price = off ? null : namedPrice(b); const noPrice = off ? '' : noPriceWords(b, role, quoteWaits(b.quotes, today), visitUnclosed(b)); const unit = off ? null : ownUnit(b), kind = priceKind(b);
     return (
       <div key={b.id} className={`card bk ocard${role === 'client' ? ' has-ava' : ''}`}>
@@ -132,6 +128,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
           <Link href={`/orders/${b.id}`} className="ocard-link"><b>{jobName(b, lang, tr('Estimate visit'))}</b></Link>
           <span className="mu sm"> · {role === 'client' ? who || tr('Your pro') : shownName(b.client_name, tr, 'Client')}{role === 'office' && pro ? ` · ${tr('Tech:')} ${pro}` : ''}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : b.status === 'assigning' && b.day_pref ? ` · ${tr('Preferred')}: ${role === 'client' ? prefLabel(b.day_pref, b.created_at, tr) : wishedDay(b, tr, lang)}` : ''}{b.starts_at && !off && visitDays(long) > 1 ? ` · ${tr('about {time}', { time: lengthWords(long, lang) })}` : ''}</span>
+          {!off && role !== 'client' && <ShortSlot job={b} tr={tr} totalShown={visitDays(long) > 1} />}
           {noPrice && <><br /><span className="mu xs">{tr(noPrice)}</span></>}
           {bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return <span key={v.id} className="obill sm">🧾 {tr('Bill')} <span className="num">{usd(Number(v.total))}</span> <span className={`badge ${st.tone}`}>{st.tone === 'e' ? '⚠ ' : ''}{st.text}</span></span>; })}
           {role !== 'client' && b.status === 'requested' && ph.tone === 'act' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.asked_at, tr) })}</span>{role === 'pro' && !b.company_id && !b.quote_id && <span className="mu xs"> · {tr('sent only to you · free')}</span>}</>}</span>

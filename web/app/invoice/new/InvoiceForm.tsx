@@ -13,11 +13,12 @@ import { LOST } from '@/lib/lost';
 import { parseMoney, parseQty, usd, usdShort } from '@/lib/money';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { careful } from '@/lib/careful';
-import { apart, clear, drop as dropWords, emptyRow, forForm, forget, marksAt, move, placeOf, rateOf, settle, stay, typedWords, write, type Held, type Kept, type Made, type Place, type Row } from './kept';
+import { apart, clear, drop as dropWords, emptyRow, forForm, forget, invoiceRows, marksAt, move, placeOf, rateOf, settle, stay, typedWords, write, type Held, type Kept, type Made, type Place, type Row } from './kept';
 import TypedBefore from './TypedBefore';
 import { CHANGED, THERE } from './words';
 
-export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest, unpriced, fees, offer, finished, shut, unit }: {
+export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest, unpriced, fees, offer, finished, shut, unit, wait }: {
+  /** The job cannot be billed yet. A draft can still be edited. */ wait: string | null;
   /** whose page this is */ uid: string; booking: string; id?: string; formKey?: string; /** the bills this job has already */ made: Made[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
   /** The draft's edit number when the form was opened: a save after a change made elsewhere is refused. */
   rev?: number;
@@ -71,7 +72,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   useEffect(() => { if (state && state.agreedNow !== undefined) setLatest(state.agreedNow); }, [state]);
   const agreedMoved = seen !== latest;
   // an empty line (another invoice for the job) starts without a price to type over
-  const [rows, setRows] = useState<Row[]>(initial.map((l) => ({ kind: l.kind, description: l.description, qty: l.qty ? String(l.qty) : '', price: Number(l.price) || (id && l.description) ? Number(l.price).toFixed(2) : '' })));
+  const [rows, setRows] = useState<Row[]>(() => invoiceRows(initial, id != null));
   const [rate, setRate] = useState(String(tax || 0));
   const [note, setNote] = useState(notes); const [pay, setPay] = useState(payment); const [dueIn, setDueIn] = useState(String(due));
   // the form as it was opened: nothing is kept while it still says that
@@ -187,7 +188,10 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   const noPay = !pay.trim() && sums.total > 0;
   const box = beside.find((k) => apart(typedWords(k), nowSays).length > 0); // (all of it may be in the form by now)
   return (
-    <form action={action} onSubmit={(e) => { went.current = nowSays; setSends((e.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'send'); sendKeeping(e, action); }} className="list">
+    <form action={action} onKeyDown={(e) => {
+      // Enter in a line or tax field must never issue a bill. Keyboard activation of either button still works.
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.target instanceof HTMLInputElement) e.preventDefault();
+    }} onSubmit={(e) => { went.current = nowSays; setSends((e.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'send'); sendKeeping(e, action); }} className="list">
       <PageOf uid={uid} />
       <input type="hidden" name="booking" value={booking} />
       {id && <input type="hidden" name="id" value={id} />}
@@ -289,8 +293,8 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
       {deal && <div className="err" role="alert">{t(DEAL_WHY[deal])}</div>}
       {why && <span className={waitsQty ? 'mu xs' : 'err xs'} role="status">{t(why)}</span>}
       <div className="chips">
-        <button className="btn" name="send" value="1" disabled={pending || Boolean(why) || Boolean(deal) || noLic || sayWhy}>{t(pending && sends ? (shut ? 'Saving…' : 'Sending…') : shut ? 'Issue the bill' : 'Send to client')}</button>
-        <button className="btn ghost" disabled={pending || Boolean(why) || Boolean(deal) || noLic}>{t(pending && !sends ? 'Saving…' : 'Save draft')}</button>
+        <button className="btn" name="send" value="1" disabled={pending || changedHere || agreedMoved || Boolean(wait) || Boolean(why) || Boolean(deal) || noLic || sayWhy}>{t(pending && sends ? (shut ? 'Saving…' : 'Sending…') : shut ? 'Issue the bill' : 'Send to client')}</button>
+        <button className="btn ghost" disabled={pending || changedHere || Boolean(why) || Boolean(deal) || noLic}>{t(pending && !sends ? 'Saving…' : 'Save draft')}</button>
       </div>
       <span className="mu xs">{t('A sent invoice cannot be changed: to correct it, void it and send a new one.')}</span>
       <span className="mu xs">{t('NovaFides does not take payments. The client pays you directly; mark the invoice paid when the money arrives.')}</span>

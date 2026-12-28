@@ -9,7 +9,7 @@ function rng(seed: number) {
 }
 
 const C = (slug: string, name: string, trade: Trade, accent: string, base: Base, city: string, license: string, since: number, warrantyMonths: number, rating: number, reviewCount: number, about: string): Company =>
-  ({ id: `demo-${slug}`, slug, name, trade, accent, base, city, license, since, warrantyMonths, about, logoUrl: null, rating, reviewCount });
+  ({ id: `demo-${slug}`, isDemo: true, slug, name, trade, accent, base, city, license, since, warrantyMonths, about, logoUrl: null, rating, reviewCount });
 
 export const DEMO_COMPANIES: Company[] = [
   C('bayline', 'Bayline Plumbing', 'plumbing', '#2F7FE0', 'graphite', 'San Mateo', '1045872', 2011, 12, 4.8, 412, 'Family-owned plumbing company serving the Peninsula since 2011. Same-day service, upfront flat-rate pricing and a 12-month labor warranty.'),
@@ -97,7 +97,7 @@ function build(s: Seed, i: number): Pro {
     experience: ex.exp, skillTags: ex.skills, photos: ex.photos.map((c, k) => ({ id: `${slug}-p${k}`, url: `demo:${trade}`, caption: c })),
     license: company ? company.license : license,
     verified: { license: true, id: true, insured: true }, licenseState: 'verified', checkedAt: { license: null, id: null, insured: null }, photoUrl: null, uniform, accent,
-    base: company ? company.base : baseFor(accent), figureUrl: null, isDemo: false, accepting: true, pausedUntil: null, online, onlineArea: online ? area : null, urgent: online && (rating >= 4.7 || slug.length % 2 === 0), urgentFee: online ? 75 : null, founding: true, responseMin: resp, tripFee: 95,
+    base: company ? company.base : baseFor(accent), figureUrl: null, isDemo: true, accepting: false, pausedUntil: null, online: false, onlineArea: null, urgent: false, urgentFee: null, founding: true, responseMin: resp, tripFee: 95,
     rating: launchRating, reviewCount: reviews.length, jobs: launchJobs,
     skills: { punctuality: sk(0), workmanship: sk(0.04), cleanliness: sk(-0.03), communication: sk(0), pricing: sk(-0.02) },
     services: services.map((x) => ({ ...x, jobs: 0 })), reviews,

@@ -32,10 +32,10 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const asked = one(sp.p).split(',').map((s) => s.trim().toLowerCase()).filter((s) => /^[a-z0-9-]{2,80}$/.test(s)).slice(0, 6);
   const now = await Promise.all(asked.map((s) => resolveHandle(s))); const slugs = [...new Set(now.filter((s): s is string => Boolean(s)))];
   // Demo profiles are compared only by people who opened the demo (as in search), never in a shared link to a client.
-  const demoOk = await showDemo();
+  const [demoOk, me, saves] = await Promise.all([showDemo(), getMe(), listSaves()]);
   // A paused pro who chose to be hidden while paused stays hidden here too (as in search), also in an old shared link.
-  // Three pros that can be shown (a hidden one in an old link does not take a place).
-  const open = (await Promise.all(slugs.map((s) => getPro(s)))).filter((p): p is Pro => Boolean(p) && (!p!.isDemo || demoOk) && (p!.accepting || !p!.hidePaused)), pros = open.slice(0, 3);
+  // A saved comparison can outlive a profile, or a decision to hide or block somebody. Apply the same exclusions as search.
+  const open = (await Promise.all(slugs.map((s) => getPro(s)))).filter((p): p is Pro => Boolean(p) && !p!.closed && saves.get(p!.id) !== 'hidden' && (!p!.isDemo || demoOk) && (p!.accepting || !p!.hidePaused)), pros = open.slice(0, 3);
   // Picked, but not in the lists now (left, hidden, stopped): the page says so and takes them out of the picks of this browser.
   const gone = asked.filter((_, i) => !now[i] || !open.some((p) => p.slug === now[i]));
   const svc = one(sp.svc) ? serviceById(one(sp.svc)) : undefined;
@@ -122,7 +122,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   // Only jobs each of them may take too (a permit job or one of $1,000 or more needs a license).
   const common = pros.length > 1 ? pros[0].services.map((x) => x.id).filter((id) => { const s = serviceById(id); return Boolean(s) && pros.every((p) => p.services.some((x) => x.id === id) && canTakeJob(p, s!, jobPrice(p, id))); }).slice(0, 10) : [];
   // All of them at once (/ask): with those ticked who would get the request there, when there are two or three of them.
-  const [me, saves] = await Promise.all([getMe(), listSaves()]), several = pros.filter((p) => canAsk(p, svc ?? null) && offers(p) && p.id !== me?.id && saves.get(p.id) !== 'hidden');
+  const several = pros.filter((p) => canAsk(p, svc ?? null) && offers(p) && p.id !== me?.id);
   const oneTrade = svc?.trade ?? (several.every((p) => p.trade === several[0].trade && p.trade !== 'other') ? several[0]?.trade : null) ?? 'all';
   const rows: [string, (p: Pro) => React.ReactNode][] = [
     [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : p.inCompany ? tr('Technician at a company') : p.businessName ?? tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span>{p.unchecked && <><br /><span className="badge p">{tr('New · not checked yet')}</span></>}</>],
@@ -134,10 +134,10 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     [tr('Urgent visit'), (p) => (p.urgent ? (p.urgentFee ? `+${usd(p.urgentFee)}` : tr('No extra fee')) : <span className="mu xs">{tr('No urgent visits right now')}</span>)],
     // The license the pro works under, in the words of the card and with the number: a technician's comes from the checked
     // company. Without one the cell says why, and that only small jobs may be taken.
-    [tr('CSLB license'), (p) => <><LicenseTag license={p.license} state={p.licenseState} tr={tr} company={p.licenseFrom === 'company'} className="cmp-lic" />{p.licenseFrom === 'own' && p.verified.license && p.checkedAt.license && <> {yes(true, p.checkedAt.license)}</>}</>],
-    [tr('ID checked'), (p) => yes(p.verified.id, p.checkedAt.id)],
+    [tr('CSLB license'), (p) => p.isDemo ? tr('Demo profile') : <><LicenseTag license={p.license} state={p.licenseState} tr={tr} company={p.licenseFrom === 'company'} className="cmp-lic" />{p.licenseFrom === 'own' && p.verified.license && p.checkedAt.license && <> {yes(true, p.checkedAt.license)}</>}</>],
+    [tr('ID checked'), (p) => p.isDemo ? tr('Demo profile') : yes(p.verified.id, p.checkedAt.id)],
     // Insurance is named by its kind (California), with the month it was seen; without a kind recorded, none is claimed.
-    [tr('Insurance'), (p) => (p.verified.insured && p.insuranceKind ? <span className="tchip">✓ {tr(INSURANCE[p.insuranceKind].chip)}{p.checkedAt.insured ? ` · ${monthLabel(p.checkedAt.insured, lang)}` : ''}</span> : yes(false))],
+    [tr('Insurance'), (p) => p.isDemo ? tr('Demo profile') : (p.verified.insured && p.insuranceKind ? <span className="tchip">✓ {tr(INSURANCE[p.insuranceKind].chip)}{p.checkedAt.insured ? ` · ${monthLabel(p.checkedAt.insured, lang)}` : ''}</span> : yes(false))],
     [tr('Next free time'), (p) => { if (!offers(p)) return <span className="mu xs">{cant(p)}</span>; if (p.busyUnknown && p.accepting && !p.isDemo) return <span className="mu xs">{tr('Open times could not be checked: ask the pro')}</span>; const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu xs">{tr(p.isDemo ? 'Demo profile' : !p.accepting ? 'Not taking jobs now' : 'No open time this week')}</span>; }],
     [tr('Working hours'), (p) => (p.availability.length ? <>{hoursLines(p).map((l, i) => <span key={l} className={i ? 'mu xs' : undefined} style={{ display: 'block' }}>{l}</span>)}</> : ask(p))],
     [tr('Limits'), (p) => { const l = limits(p); return l.length ? <ul className="cmp-limits">{l.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="mu xs">{tr('None compared with the others')}</span>; }],

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import ShortSlot from '@/components/ShortSlot';
 import MoneyCard from './MoneyCard';
 import CheckChip from './CheckChip';
 import { firstSteps } from './ProChecks';
@@ -13,6 +14,7 @@ import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-in
 import { jobWords } from '@/lib/job-name';
 import { noteHref } from '@/lib/notes-seen';
 import { ANSWER_HOURS } from '@/lib/orders';
+import { jobHours } from '@/lib/visit-length';
 import { dayOfVisit, visitDays } from '@/lib/office-free';
 import { ownTitle, proReady, proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
 import { extra } from '@/lib/read';
@@ -52,7 +54,7 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
     const on = j.starts_at ? pacificToday(new Date(j.starts_at)) : '';
     const under = j.status !== 'confirmed';
     // a job of several days stands under each of its days that is kept, the later ones as "Day 2 of 3" (0109)
-    const nth = (day: string) => { const [y, m, d] = day.split('-').map(Number); return j.starts_at ? dayOfVisit(j.starts_at, j.hours, y, m, d) : 0; };
+    const nth = (day: string) => { const [y, m, d] = day.split('-').map(Number); return j.starts_at ? dayOfVisit(j.starts_at, jobHours(j), y, m, d) : 0; };
     const stands = under ? [] : [today, tomorrow].filter((d) => nth(d) > 0);
     if (!under && !stands.length) continue;
     const { text: said, tel, telText } = phoneOfNotes(j.notes), text = notesText(said, tr, lang);
@@ -61,7 +63,7 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
       notes: text.length > NOTES_MAX ? `${text.slice(0, NOTES_MAX).trimEnd()}…` : text, tel, telText, st: tr(ST[j.status] ?? ''),
     });
     if (under) going.push(row(j.starts_at ? `${shortDay(on, lang)} · ${slotLabel(j.starts_at, tr)[1]}` : tr('Time to be agreed')));
-    else for (const d of stands) days[d].jobs.push(row(nth(d) > 1 ? tr('Day {a} of {b}', { a: nth(d), b: visitDays(j.hours) }) : slotLabel(j.starts_at!, tr)[1]));
+    else for (const d of stands) days[d].jobs.push(row(nth(d) > 1 ? tr('Day {a} of {b}', { a: nth(d), b: visitDays(jobHours(j)) }) : slotLabel(j.starts_at!, tr)[1]));
   }
   return { v: 1, uid, at: Date.now(), lang, going, days, w: {
     today: tr('Today'), tomorrow: tr('Tomorrow'), call: tr('Call'), dir: tr('Directions'), none: tr('No visits today.'),
@@ -230,7 +232,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team, cale
       <h2 id="visits-h" className="do-h">{d.visits.length + jobsToday.length > 0 ? <>{tr(d.currentToday ? 'More visits today' : 'Visits today')} <span className="mu sm">({d.visits.length + jobsToday.length})</span></> : tr(d.currentToday ? 'No more visits today' : 'No visits today')}</h2>
       {d.visits.length > 0 && <ul className="today-list">{d.visits.slice(0, SHOW).map((v) => (
         <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{nthDay(v, tr) ?? (v.starts_at ? slotLabel(v.starts_at, tr)[1] : '')}</span>
-          <span>{job(v)}</span><span className="mu">{first(v.client)}</span></Link></li>))}</ul>}
+          <span>{job(v)}<ShortSlot job={v} tr={tr} totalShown={Boolean(v.day)} /></span><span className="mu">{first(v.client)}</span></Link></li>))}</ul>}
       {jobsToday.length > 0 && <ul className="today-list">{jobsToday.slice(0, SHOW).map((v) => (
         <li key={v.id}><Link href={`/friends/job/${v.id}`}><span className="num">{on(v) < days[0] ? tr('until {time}', { time: slotLabel(inviteEnd(v).toISOString(), tr)[1] }) : slotLabel(v.startsAt, tr)[1]}</span>
           <span>🤝 {withWhom(v)}</span><span className="mu">{v.city}</span></Link></li>))}</ul>}
@@ -264,6 +266,7 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
     <section className={`card now-job s-${j.status}`} aria-labelledby="now-h">
       <div className="now-top"><span className="now-k">{tr(head)}</span>{j.starts_at && <span className="num">{nthDay(j, tr) ?? slotLabel(j.starts_at, tr).join(' · ')}</span>}</div>
       <h2 id="now-h">{job}</h2>
+      <ShortSlot job={j} tr={tr} totalShown={Boolean(j.day)} />
       <p className="mu sm" style={{ margin: 0 }}>{[first(j.client), j.address].filter(Boolean).join(' · ')}</p>
       {started && <p className="note sm" style={{ margin: 0 }}>{tr('Started on another day and not marked done yet.')}</p>}
       {/* the client was told that the price comes in a quote before the work: said here while there is still time to send it */}

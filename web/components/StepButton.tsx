@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLang, useT } from './I18n';
 import Press from './Press';
-import { seenAll } from './useAnswer';
+import { say, seenAll } from './useAnswer';
 import { openJobChat } from '@/app/orders/actions';
 import { newKey, otherHere } from '@/lib/drafts';
 import { LOST_PRESS } from '@/lib/careful';
@@ -98,18 +98,26 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
     const flush = () => { void send(true); };
     const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
     window.addEventListener('pagehide', flush); document.addEventListener('visibilitychange', hidden);
+    hidden(); // the phone may already have gone out of sight while the sum was on its way
     return () => { window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hidden); };
   }, [phase, send]);
   const sendSum = async (e: React.FormEvent) => {
     e.preventDefault(); if (sumBusy) return; setSumBusy(true); setErr('');
     if (sumKey.current.of !== sum) { sumKey.current = { of: sum, key: newKey() }; sumsSent.current.push(sumKey.current.key); }
-    const on = navigator.onLine;
+    const on = navigator.onLine, step = body();
+    const explain = (message: string) => { if (alive.current) fail(message); else say(message); };
     try {
-      const r = await post({ ...body(), kind: 'sum', sum, key: sumKey.current.key, mine: sumsSent.current }); // (for the visit this page shows)
-      // refused: the next press is another send, also with the same sum (the client may have said no to the one of before)
-      if (r.error || !r.sum) { if (!r.lost) sumKey.current = { of: '', key: '' }; fail(r.error ?? 'Could not send. Please try again.'); } else { setSumSent(r.sum); start(); }
-    } catch { fail(noAnswer(on)); }
-    setSumBusy(false);
+      const r = await post({ ...step, kind: 'sum', sum, key: sumKey.current.key, mine: sumsSent.current });
+      // Refused: another press is a new send, even for the same sum.
+      if (r.error || !r.sum) {
+        if (!r.lost) sumKey.current = { of: '', key: '' };
+        explain(r.error ?? 'Could not send. Please try again.');
+      } else if (!alive.current) {
+        // The pro already chose both actions and left during the first one. Keep the original visit and send once, as when leaving during Undo.
+        void sendStep(step, post, () => false, true).then((result) => { if (result?.ok) router.refresh(); });
+      } else { setSumSent(r.sum); start(); }
+    } catch { explain(noAnswer(on)); }
+    if (alive.current) setSumBusy(false);
   };
   // refused, or no answer: the sum is there to correct or to send again (the locked card let go of the focus)
   useEffect(() => { if (!sumBusy && err) sumIn.current?.focus(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sumBusy]);

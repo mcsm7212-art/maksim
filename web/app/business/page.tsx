@@ -1,6 +1,7 @@
 import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
+import ShortSlot from '@/components/ShortSlot';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
@@ -12,8 +13,8 @@ import { lastAsked } from '@/lib/asked-at';
 import { companyOrders, officeWaits, reportsToAnswer } from '@/lib/order-count';
 import { visitUnclosed } from '@/lib/orders';
 import { extra, read } from '@/lib/read';
-import { allRows, cannotSend, clientPhone, dayNo, lateness, officeBookable, soonFirst, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
-import { lengthWords } from '@/lib/visit-length';
+import { allRows, cannotSend, clientPhone, dayNo, extraOfficeJobs, lateness, officeBookable, officeTarget, soonFirst, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
+import { jobHours, lengthWords } from '@/lib/visit-length';
 import AskCheck from '@/components/AskCheck';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { shownName } from '@/lib/shown-name';
@@ -45,8 +46,9 @@ const STATUS: Record<string, string> = { assigning: 'Needs a technician', needs_
 export default async function Business({ searchParams }: { searchParams: Promise<{ open?: string; saved?: string; did?: string; joined?: string }> }) {
   const tr = await getT(); const lang = await getLang(); const np = pacificParts(new Date());
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Business")}</h1><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
+  const sp = await searchParams, open = officeTarget(sp.open);
   const me = await getMe();
-  if (!me) redirect('/login?next=/business');
+  if (!me) redirect(open ? `/login?next=${encodeURIComponent(`/business?open=${open}#job-${open}`)}` : '/login?next=/business');
   const co = me.companies.find((c) => c.role !== 'technician');
   if (!co) {
     const tech = me.companies[0]; if (tech) return <TechOnly company={tech.name} />;
@@ -54,7 +56,6 @@ export default async function Business({ searchParams }: { searchParams: Promise
     const waits = await waitedCompany(); if (waits) return <WaitsOwner company={waits} />;
     redirect('/join/company');
   }
-  const sp = await searchParams;
   const sb = await supabaseServer();
   const owner = co.role === 'owner';
   const now = Date.now(); const today = pacificToday();
@@ -63,7 +64,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
   // newest of the others and every job someone asked the office about; the Jobs tab counts the first kind, so the list
   // never shows fewer than the tab says. Everything is read strictly (lib/read.ts): when the database does not answer, the page
   // says that it did not load, and never "Nothing waits for the office right now."
-  const JOB = `*, ${JOB_NAME_COLS}, client_name, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)`;
+  const JOB = `*, job_hours, ${JOB_NAME_COLS}, client_name, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)`;
   const openJobs = () => sb.from('bookings').select(JOB).eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false });
   const [waitingJobs, newest, staff, waiting, reqRows, dayRows, chats, unpaid, reports] = await Promise.all([
     openJobs().or(officeWaits()).limit(200).then(read),
@@ -73,16 +74,19 @@ export default async function Business({ searchParams }: { searchParams: Promise
     // what technicians and clients asked the office (0088): "can't make it", "another technician"
     sb.from('office_requests').select('id, booking_id, kind, note, author_id, created_at').eq('company_id', co.id).is('closed_at', null).order('created_at').then(read),
     // today's visits (also the jobs of several days that last today): the day's summary and who is late
-    sb.from('bookings').select('id, status, starts_at, hours, done_at, eta_at, pro_id').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled').then(read),
+    sb.from('bookings').select('id, status, starts_at, hours, job_hours, done_at, eta_at, pro_id').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled').then(read),
     sb.rpc('office_waiting_chats', { cid: co.id }).then(read),
     allRows<any>((a, b) => sb.from('invoices').select('id, total, status, issued_at, due_days, client_paid_at').eq('company_id', co.id).eq('status', 'sent').gt('total', 0).order('id').range(a, b)), // (a bill of $0 asks for nothing)
     reportsToAnswer(me.id, companyOrders(co.id)),
   ]);
   const reqs = (reqRows ?? []) as { id: string; booking_id: string; kind: 'cant_make' | 'other_tech'; note: string; author_id: string | null; created_at: string }[];
-  const listed = new Set([...(waitingJobs ?? []), ...(newest ?? [])].map((b: any) => b.id));
-  const askedIds = [...new Set(reqs.map((r) => r.booking_id))].filter((x) => !listed.has(x));
-  const askedJobs = askedIds.length ? read(await openJobs().in('id', askedIds)) : [];
-  const bookings = [...(waitingJobs ?? []), ...(newest ?? []), ...(askedJobs ?? [])].filter((b: any, i, all) => all.findIndex((x: any) => x.id === b.id) === i);
+  const listed = new Set<string>([...(waitingJobs ?? []), ...(newest ?? [])].map((b: any) => b.id));
+  // Include a directly linked older job even when it has no request and is not one of the most recent cards.
+  // Stay inside this office's open jobs, and avoid a single long URL for a queue of many requests.
+  const askedIds = extraOfficeJobs(listed, reqs, open);
+  const askedJobs: any[] = [];
+  for (let i = 0; i < askedIds.length; i += 100) askedJobs.push(...(read(await openJobs().in('id', askedIds.slice(i, i + 100))) ?? []));
+  const bookings = [...(waitingJobs ?? []), ...(newest ?? []), ...askedJobs].filter((b: any, i, all) => all.findIndex((x: any) => x.id === b.id) === i);
   // when each request was last put to the technician (sent, moved by the client, or its time picked)
   const rqIds = bookings.filter((b: any) => b.status === 'requested').map((b: any) => b.id);
   const askedAt = await lastAsked(sb, rqIds);
@@ -212,6 +216,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
 
       <h3 id="jobs" style={{ marginTop: 24, scrollMarginTop: 80 }}>{tr("Open jobs")}</h3>
       <CardSaid {...away} at={now} />
+      {open && !jobOf.has(open) && <p className="note sm" id={`job-${open}`} role="status">{tr('This visit has changed since you opened the page. Look at it as it is now, then decide again.')} <Link href={`/orders/${open}`}>{tr('Open the visit')} →</Link></p>}
       {/* Unassigned first, then visits nobody confirmed yet (audit p10): what needs the office now is on top. */}
       {(unassigned > 0 || toConfirm > 0) && <p className="sm" style={{ margin: '-4px 0 10px' }}>{unassigned > 0 && <span className="badge p">{tr('Unassigned: {n}', { n: unassigned })}</span>} {toConfirm > 0 && <span className="badge cu">{tr('To confirm: {n}', { n: toConfirm })}</span>}</p>}
       <div className="list">
@@ -239,7 +244,8 @@ export default async function Business({ searchParams }: { searchParams: Promise
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <span><span className="status">{tr(ended ? 'The day has passed: say how it went' : b.status === 'needs_time' && !b.quote_id ? 'Waiting for the client to pick a time' : STATUS[b.status] ?? b.status)}</span>
                 <h3 style={{ margin: '4px 0' }}><Link href={`/orders/${b.id}`}>{jobName(b, lang, tr('Estimate visit'))}</Link></h3>
-                <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {shownName(b.client?.full_name || b.client_name, tr, 'Client')}{ph.tel && b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
+                <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{jobHours(b) ? ` · ${lengthWords(jobHours(b), lang)}` : ''}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {shownName(b.client?.full_name || b.client_name, tr, 'Client')}{ph.tel && b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
+                <ShortSlot job={b} tr={tr} totalShown />
                 {ph.notes && <span className="mu xs" style={{ display: 'block' }}><Spoken text={tr('“{q}”', { q: notesText(ph.notes, tr, lang) })} /></span>}
                 {ph.tel && <span className="xs" style={{ display: 'block' }}>{tr('Client phone:')} <a href={`tel:${ph.tel}`}>{ph.text}</a></span>}
                 {b.status === 'requested' && <span className="mu xs" style={{ display: 'block' }}>⏳ {tr('waiting {t}', { t: waitFor(since, tr) })}{b.starts_at && !tm.closed ? ` · ${tr(b.quote_id && b.pro ? 'confirm by {time}' : 'closes at {time}', { time: inlineSlot(new Date(new Date(b.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}` : ''}</span>}</span>
@@ -263,14 +269,14 @@ export default async function Business({ searchParams }: { searchParams: Promise
             {b.proposed && !tm.closed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
             {tm.late && <p className="note sm">{tr(b.quote_id && b.pro ? 'Too late to confirm: less than an hour is left. The agreed price stays, and the client picks another time.' : 'Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}
             {['on_the_way', 'in_progress'].includes(b.status) ? !ask.length && !ended && <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.closed && tm.byClient ? null
-              : <AssignBox b={b} plan={plan} barred={barred.get(b.id)} asks={ask} tr={tr} lang={lang} open={sp.open === b.id} summary={fold ? 'linkbtn sm' : 'btn sm'} now={now} />}
+              : <AssignBox b={b} plan={plan} barred={barred.get(b.id)} asks={ask} tr={tr} lang={lang} open={open === b.id} summary={fold ? 'linkbtn sm' : 'btn sm'} now={now} />}
             {tm.clientPicks && !['on_the_way', 'in_progress'].includes(b.status) && <span className="mu xs">{tr('The client picks the time and address')}</span>}
             {b.status === 'requested' && b.pro && !tm.closed && <Press action={confirmVisit} at={`/business#job-${b.id}`}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="seen_pro" value={b.pro_id} />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></Press>}
           </div>
         ); };
           return <>
             {sorted.slice(0, shown).map(jobCard)}
-            {sorted.length > shown && <details className="more-box" open={sorted.slice(shown).some((b: any) => b.id === sp.open) || undefined}><summary className="btn ghost sm">{tr('Show {n} more', { n: sorted.length - shown })}</summary>
+            {sorted.length > shown && <details className="more-box" open={sorted.slice(shown).some((b: any) => b.id === open) || undefined}><summary className="btn ghost sm">{tr('Show {n} more', { n: sorted.length - shown })}</summary>
               <div className="list" style={{ marginTop: 10 }}>{sorted.slice(shown).map(jobCard)}</div></details>}
           </>;
         })()}

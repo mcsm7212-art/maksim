@@ -2,6 +2,7 @@ import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
 import Link from 'next/link';
+import ShortSlot from '@/components/ShortSlot';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
@@ -9,7 +10,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, inlineSlot, pacificParts, shortDay, slotLabel } from '@/lib/time';
 import { cannotSend, clientPhone, dayNo, dayWindows, lateness, milesTo, pausedOn, pauseWords, soonFirst, standsFrom, teamPlan, timing, wishedDay, type PlanTech } from '@/lib/office';
 import { visitDays } from '@/lib/office-free';
-import { lengthWords } from '@/lib/visit-length';
+import { jobHours, lengthWords } from '@/lib/visit-length';
 import { tooEarly, visitUnclosed } from '@/lib/orders';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { read } from '@/lib/read';
@@ -62,11 +63,11 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const now = Date.now();
   // (read strictly, lib/read.ts: a database that does not answer never looks like a free day)
   const [day, queue, waiting, reqRows, staff] = await Promise.all([
-    sb.from('bookings').select(`*, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id)
+    sb.from('bookings').select(`*, job_hours, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id)
       .or(standsFrom(r.start)).lt('starts_at', r.end.toISOString()).neq('status', 'cancelled').order('starts_at').limit(1000).then(read),
-    sb.from('bookings').select(`*, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id).in('status', ['assigning', 'requested']).is('pro_id', null).order('created_at').then(read),
+    sb.from('bookings').select(`*, job_hours, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)`).eq('company_id', co.id).in('status', ['assigning', 'requested']).is('pro_id', null).order('created_at').then(read),
     // A job from an accepted quote waits for the client to pick the time and address: it has no time, so no day shows it.
-    week ? [] : sb.from('bookings').select(`id, hours, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name), pro:pros!bookings_pro_id_fkey(display_name)`).eq('company_id', co.id).eq('status', 'needs_time').order('created_at').then(read),
+    week ? [] : sb.from('bookings').select(`id, hours, job_hours, ${JOB_NAME_COLS}, client_name, client:profiles!bookings_client_id_fkey(full_name), pro:pros!bookings_pro_id_fkey(display_name)`).eq('company_id', co.id).eq('status', 'needs_time').order('created_at').then(read),
     sb.from('office_requests').select('booking_id, kind').eq('company_id', co.id).is('closed_at', null).then(read),
     week ? [] : sb.rpc('company_staff_list', { cid: co.id }).then(read),
   ]);
@@ -90,7 +91,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const moment = (iso: string) => { const t = new Date(iso).getTime(); return t >= r.start.getTime() && t < r.end.getTime() ? clock(iso) : inlineSlot(iso, tr, lang); };
   /** When a visit is on that day: "9:00 AM", "9:00 AM · 4 hours" when somebody said how long, "Day 2 of 3" on the later days. */
   const timeOn = (b: any, d: { y: number; m: number; d: number }) => { const n = dayNo(b, d.y, d.m, d.d);
-    return n > 1 ? tr('Day {a} of {b}', { a: n, b: visitDays(b.hours) }) : `${clock(b.starts_at)}${b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}`; };
+    return n > 1 ? tr('Day {a} of {b}', { a: n, b: visitDays(jobHours(b)) }) : `${clock(b.starts_at)}${jobHours(b) ? ` · ${lengthWords(jobHours(b), lang)}` : ''}`; };
   const span = ([a, b]: [number, number]) => `${clock(new Date(a).toISOString())}–${clock(new Date(b).toISOString())}`;
   const online = (t: PlanTech) => t.online;
 
@@ -122,6 +123,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
       <div id={`job-${b.id}`} className={`card bjob${late ? ' bjob-late' : ''}`} style={{ borderLeft: `4px solid ${late ? 'var(--cu)' : color}` }}>
         <div className="bjob-top"><b className="sm">{b.starts_at ? timeOn(b, r) : tr('No time yet')}</b><span className="xs"><span aria-hidden="true" style={{ color }}>● </span>{tr(label)}</span></div>
         {say(b)}
+        <ShortSlot job={b} tr={tr} totalShown />
         <Link className="sm" href={`/orders/${b.id}`}>{name(b)}</Link>
         <span className="mu xs">{b.address ? `${b.address} · ` : ''}{client(b)}{ph.tel ? <> · <a href={`tel:${ph.tel}`}>📞 {ph.text}</a></> : null}</span>
         {/* where the visit is now: set off, at work, finished (from the technician's own buttons) */}
@@ -153,7 +155,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     <div key={b.id} id={`job-${b.id}`} className="list wait-job">
       {say(b)}
       <Link className="sm" href={`/orders/${b.id}`}>{name(b)}</Link>
-      <span className="xs">{timing(b, now).clientPicks ? tr('The client picks the time and address') : b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}</span>
+      <span className="xs">{timing(b, now).clientPicks ? tr('The client picks the time and address') : b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{jobHours(b) ? ` · ${lengthWords(jobHours(b), lang)}` : ''}</span>
       <span className="mu xs">{b.address ? `${b.address} · ` : ''}{client(b)}{ph.tel ? <> · <a href={`tel:${ph.tel}`}>📞 {ph.text}</a></> : null}</span>
       {words && <span className="mu xs wait-words" lang={textLang(words)}>{tr('“{q}”', { q: words })}</span>}
       <AssignBox b={b} plan={plan} barred={barred.get(b.id)} asks={asks.filter((q) => q.booking_id === b.id)} tr={tr} lang={lang} back={here} summary="btn sm" now={now} />
@@ -225,7 +227,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         <h2 className="h3" style={{ margin: 0 }}>{tr('Waiting for the client to pick a time')} ({(waiting ?? []).length})</h2>
         {(waiting ?? []).map((b: any) => (
           <span key={b.id} className="sm" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}><Link href={`/orders/${b.id}`}>{name(b)}</Link> · {b.pro?.display_name ?? tr('Unassigned')}<br />
-            <span className="mu xs">{client(b)}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}</span></span>
+            <span className="mu xs">{client(b)}{jobHours(b) ? ` · ${lengthWords(jobHours(b), lang)}` : ''}</span></span>
         ))}
       </div>}
 
@@ -244,6 +246,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
               <ul className="wday-list">
                 {list.map((b) => { const lt = lateness(b, now); const [lb, color] = STATUS[b.status] ?? [b.status, '#7A7068']; return (
                   <li key={b.id}><Link href={`/orders/${b.id}`}><b>{timeOn(b, d)}</b> · {b.pro_id ? techOf.get(b.pro_id)?.name ?? tr('a technician') : tr('Unassigned')} · {name(b)}</Link>
+                    <ShortSlot job={b} tr={tr} totalShown />
                     <span className="xs"> <span aria-hidden="true" style={{ color }}>●</span> {tr(lb)}{lt ? <b className="late-t"> · {tr('late')}</b> : null}</span></li>); })}
               </ul>
               {free.length > 0 && <span className="xs">{tr('Free: {names}', { names: free.map((t) => `${t.name.split(' ')[0]}${pausedOn(t, d.key) ? ` (${pauseWords(t, tr)})` : ''}`).join(', ') })}</span>}
