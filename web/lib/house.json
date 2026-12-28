@@ -361,7 +361,7 @@
  ]}
 ]},
 {"id":"garage","n":["Garage","Garaje","Гараж"],"z":[
- {"id":"heater","n":["Water heater","Calentador de agua","Водонагреватель"],"w":[["Water heater","Calentador","Водонагреватель"],87.2,51,-40,-23],"x":1458,"y":450,"b":[[1379,300,1545,690],[1552,136,1620,250],[1362,655,1560,778],[1545,560,1600,650]],"m":1,"cu":{"n":"heater","a":1.4,"x":868.14,"y":109.14,"d":"open","v":{"open":[776,644,888,718],"off":[776,644,888,718]}},"o":[1225.3,114.9,1653.9,762.7],"q":[1448,618,1508,664],"g":"heater","p":[
+ {"id":"heater","n":["Water heater","Calentador de agua","Водонагреватель"],"w":[["Water heater","Calentador","Водонагреватель"],87.2,51,-40,-23],"x":1458,"y":450,"b":[[1379,300,1545,690],[1552,136,1620,250],[1362,655,1560,778],[1545,472,1605,560],[1545,560,1600,650]],"m":1,"cu":{"n":"heater","a":1.4,"x":868.14,"y":109.14,"d":"open","v":{"open":[776,644,888,718],"off":[776,644,888,718]}},"o":[1225.3,114.9,1653.9,762.7],"q":[1448,618,1508,664],"g":"heater","p":[
   {"id":"tank","k":1,"s":"tank-water-heater-replacement","n":["Replace the water heater","Cambiar el calentador","Заменить водонагреватель"],"i":"swap","at":[1395,500],"l":1},
   {"id":"tankless","k":1,"s":"tankless-water-heater-installation","n":["Install a tankless heater","Instalar uno sin tanque","Поставить проточный (tankless)"],"i":"plus","at":[1535.3,433.4]},
   {"id":"gas","s":"gas-leak-detection-and-repair","n":["Smells like gas","Huele a gas","Пахнет газом"],"i":"gas","at":[1282.4,444.9],"l":1,"d":"gas"},
