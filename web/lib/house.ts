@@ -39,7 +39,8 @@ export const houseLabels = (lang: Lang): Record<string, string> => Object.fromEn
 
 /** The trade all jobs of a thing belong to (its "something else" words are searched inside this trade), if it is one. */
 const tradeOf = (z: RawZ): Trade | undefined => { const t = new Set(z.p.map((p) => serviceById(p.s)?.trade)); return t.size === 1 ? [...t][0] : undefined; };
-const thingIn = ({ w, ...z }: RawZ, i: number): Thing => ({ ...z, n: z.n[i], ...(w ? { w: { n: w[0][i], x: w[1], y: w[2], dx: w[3], dy: w[4] } } : {}), tr: tradeOf(z), p: z.p.map(({ h, e, ...p }) => ({ ...p, n: p.n[i] })) });
+// Keep the closest-match flag in the picture, too. The search page alone needs the longer note.
+const thingIn = ({ w, ...z }: RawZ, i: number): Thing => ({ ...z, n: z.n[i], ...(w ? { w: { n: w[0][i], x: w[1], y: w[2], dx: w[3], dy: w[4] } } : {}), tr: tradeOf(z), p: z.p.map(({ h, ...p }) => ({ ...p, n: p.n[i] })) });
 export function houseRoom(id: string, lang: Lang): Room | null {
   const r = H.rooms.find((x) => x.id === id), i = li(lang);
   return r ? { id: r.id, n: r.n[i], ...(r.nav ? { nav: r.nav } : {}), z: r.z.map((z) => thingIn(z, i)) } : null;

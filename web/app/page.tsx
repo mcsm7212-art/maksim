@@ -10,7 +10,7 @@ import { TRADE_KEYS, type Trade } from '@/lib/catalog';
 import { houseGuideNames, houseLabels, houseMore, houseRoom, houseRoomNames, HOUSE_FIRST } from '@/lib/house';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
-import { getLoc } from '@/lib/loc';
+import { getLoc, placeForLink } from '@/lib/loc';
 import { navKind } from '@/lib/mode';
 import { clientOpenCount } from '@/lib/order-count';
 import { bookAgainHref } from '@/lib/orders';
@@ -48,7 +48,9 @@ async function hiredBefore(id: string) {
  * licenses on this page: they are in the lists and on the profiles (the owner's rules, 24 Dec 2026).
  */
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [sp, t, lang, loc] = await Promise.all([searchParams, getT(), getLang(), getLoc()]);
+  const [sp, t, lang] = await Promise.all([searchParams, getT(), getLang()]);
+  const place = placeForLink(sp.loc);
+  const loc = await getLoc(place || null);
   // A returning client (a pro who switched to hiring too) sees their open requests first, and whom they hired before.
   const me = isLive() ? await getMe() : null;
   const mine = me && (await navKind(me)) === 'client' ? await Promise.all([clientOpenCount(me.id), unread(me.id), hiredBefore(me.id)]).then(([open, u, hired]) => ({ open, msgs: u.msgs, hired })) : null;
@@ -74,7 +76,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </TradeStart>
       </div></section>
 
-      <House lang={lang} first={room} open={h[1]} rooms={houseRoomNames(lang)} labels={houseLabels(lang)} guides={houseGuideNames(lang)} more={houseMore(lang)} text={{
+      <House lang={lang} place={place} first={room} open={h[1]} rooms={houseRoomNames(lang)} labels={houseLabels(lang)} guides={houseGuideNames(lang)} more={houseMore(lang)} text={{
         title: t('Or tap what broke in the house'),
         hint: t('Tap what needs fixing'), picture: t('A picture of the room: tap a thing in it'), list: t('Rooms'),
         back: t('Back'), close: t('Close'), prev: t('Look left'), next: t('Look right'), pick: t('What is wrong?'), more: t('Other work'), na: t('Nobody on the site repairs the machine itself yet.'),

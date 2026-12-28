@@ -2,6 +2,9 @@
 import { SERVICES, serviceById } from '../../lib/catalog';
 import { houseAll, houseGuideNames, houseLabels, houseMore, houseRoom, houseSpot, HOUSE_FIRST, HOUSE_ROOMS } from '../../lib/house';
 import type { Lang } from '../../lib/i18n-base';
+import { existsSync, readdirSync } from 'node:fs';
+import { roomPicture, tilePicture } from '../../components/house/pictures';
+import { overlay } from '../../components/house/draw';
 import { rowsOf } from '../../components/house/rows';
 
 let bad = 0; const ok = (name: string, wrong: string[] | boolean) => { const w = wrong === true ? [] : wrong === false ? ['no'] : wrong; if (w.length) bad++; console.log(`${w.length ? 'FAIL' : 'ok  '} ${name}${w.length ? `: ${w.slice(0, 8).join('; ')}` : ''}`); };
@@ -13,6 +16,42 @@ ok('every row leads to a job of the catalog', rows.filter((x) => !serviceById(x.
 ok('no two things of a room and no two rows of a thing share an id', [...all.rooms.filter((r) => new Set(r.z.map((z) => z.id)).size !== r.z.length).map((r) => r.id), ...things.filter((t) => new Set(t.z.p.map((p) => p.id)).size !== t.z.p.length).map((t) => t.at)]);
 ok('the address of a tap (?h=…) is read back as the same row and job', rows.filter((x) => { const s = houseSpot(x.id, 'en'); return s?.p?.id !== x.p.id || s.p.s !== x.p.s || s.room.id !== x.r.id || s.thing.id !== x.z.id; }).map((x) => x.id));
 ok('an unknown address gives nothing', [undefined, '', 'attic', 'kitchen', 'kitchen.piano', 'constructor.sink'].every((h) => houseSpot(h, 'en') === null) && houseSpot('kitchen.sink.nothing', 'en')?.p === undefined);
+ok('the preview and search agree about exact and related jobs', rows.filter((x) => x.p.e !== houseSpot(x.id, 'en')?.p?.e).map((x) => x.id));
+
+// Existing issue URLs remain useful when the garage gains new service options.
+const garageJobs = [
+  ['utilitySink.valves', 'shut-off-valve-replacement'],
+  ['washer.new', 'washing-machine-hookup'], ['washer.hose', 'washing-machine-hookup'], ['washer.hoses', 'washing-machine-hookup'],
+  ['washer.drain', 'sink-tub-or-shower-drain-clearing'],
+  ['softener.new', 'water-filtration-or-softener-installation'], ['softener.service', 'plumbing-diagnostic-visit'],
+  ['softener.filter', 'water-filtration-or-softener-installation'], ['softener.cartridge', 'water-filtration-or-softener-installation'],
+] as const;
+ok('the garage keeps appliance, hose, drain, valve and filter choices distinct in each language', LANGS.flatMap((lang) => garageJobs.flatMap(([id, svc]) => {
+  const path = `garage.${id}`, p = houseSpot(path, lang)?.p;
+  const pin = houseRoom('garage', lang)?.z.find((z) => z.id === id.split('.')[0])?.p.find((x) => x.id === id.split('.')[1]);
+  return p && pin && p.s === svc && pin.s === svc && pin.n === p.n && serviceById(svc)?.trade === 'plumbing' ? [] : [`${lang} ${id}`];
+})));
+const garageRow = (id: string) => rows.find((x) => x.id === `garage.${id}`)?.p;
+ok('related garage jobs explain the specific work on the search page', LANGS.flatMap((lang) =>
+  ['washer.hoses', 'washer.drain', 'softener.cartridge'].filter((id) => garageRow(id)?.e !== 2 || !houseSpot(`garage.${id}`, lang)?.p?.h).map((id) => `${lang} ${id}`)));
+ok('installing a prefilter and changing its cartridge both show the prefilter', ['softener.filter', 'softener.cartridge'].every((id) => garageRow(id)?.cv === 'filter'));
+const stops = overlay('stopG', all.labels);
+ok('both angle stops have separate arrows and labels', ['600px 665px', '690px 665px', all.labels.hot, all.labels.cold].every((token) => stops.includes(token)));
+const v2 = 'public/house/v2';
+const v2Paths = ['img', 'hi'].flatMap((dir) => readdirSync(`${v2}/${dir}`).map((file) => {
+  const path = `${v2}/${dir}/${file}`, name = file.replace(/\.webp$/, '');
+  const size = name.match(/-[psb]$/)?.[0] as '-p' | '-s' | '-b' | undefined;
+  const url = dir === 'hi' ? tilePicture(name) : roomPicture(size ? name.slice(0, -2) : name, size);
+  return path === 'public' + url && existsSync(path.replace('/v2/', '/v1/')) ? '' : path;
+}));
+ok('every replacement room picture and zoom tile loads at its new address', v2Paths.filter(Boolean));
+ok('cabinets, garage and the phone view never switch back to the old pipes on zoom',
+  ['garage', 'garage-open', 'kitchen-open'].flatMap((id) => [roomPicture(id), roomPicture(id, '-p'),
+    ...(id === 'kitchen-open' ? ['12', '22'] : ['11', '12', '20', '21', '31', '32']).map((tile) => tilePicture(id + '-' + tile)),
+  ]).filter((url) => !url.startsWith('/house/v2/') || !existsSync('public' + url)));
+ok('unaffected room pictures keep their immutable URLs', tilePicture('kitchen-open-01') === '/house/v1/hi/kitchen-open-01.webp' && roomPicture('bathroom') === '/house/v1/img/bathroom.webp');
+const stopView = all.guides.find((g) => g.id === 'sinkG')?.v;
+ok('the garage sink guide and valve replacement show both angle stops', [stopView, garageRow('utilitySink.valves')?.v].every((v) => !!v && v[0] <= 600 && v[2] >= 690 && v[1] <= 665 && v[3] >= 665));
 
 // The rooms and the two lists of words under the picture reach the whole catalog.
 const reached = new Set([...rows.map((x) => x.p.s), ...houseMore('en').flatMap((m) => m.l.map((s) => s.id))]);

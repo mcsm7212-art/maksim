@@ -30,7 +30,7 @@ const nextConfig: NextConfig = {
       { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()' },
     ] },
     // The house pictures never change under one address (a new set gets a new folder: v2), so a phone keeps them.
-    { source: '/house/v1/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] }];
+    { source: '/house/:version(v1|v2)/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] }];
   },
 };
 
