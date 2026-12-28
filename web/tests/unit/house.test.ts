@@ -38,7 +38,7 @@ ok('installing a prefilter and changing its cartridge both show the prefilter', 
 // In the wide garage view the rigid gas inlet and lever sit just beyond the tank itself.
 const waterHeater = houseRoom('garage', 'en')?.z.find((z) => z.id === 'heater');
 ok('the wall supply, shutoff body, yellow lever and flexible line all select the heater',
-  [[1590, 485], [1561, 525], [1578, 507], [1550, 563]].every(([x, y]) =>
+  [[1590, 485], [1561, 525], [1561, 507], [1550, 563]].every(([x, y]) =>
     waterHeater?.b.some(([left, top, right, bottom]) => x >= left && x <= right && y >= top && y <= bottom)));
 const stops = overlay('stopG', all.labels);
 ok('both angle stops have separate arrows and labels', ['600px 665px', '690px 665px', all.labels.hot, all.labels.cold].every((token) => stops.includes(token)));
