@@ -57,7 +57,7 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
     const onPop = () => {
       const [h, g] = now(), destination = exiting; exiting = null;
       // A visitor may have entered from a direct link to the object rather than a room.
-      if (destination && (h?.includes('.') || g)) {
+      if (destination && (h !== destination || g)) {
         try { window.history.replaceState({ nfHouse: 0 }, '', at(destination, null)); } catch { /* picture only */ }
         api.current?.show(destination, null); return;
       }
@@ -69,9 +69,12 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
         first, lang, getLoc, labels, guides, text, load: () => loadHouse(lang),
         address: (h, g, how) => {
           try {
-            if (how === 'exit' && deep() > 0) { exiting = h; window.history.go(-deep()); return; }
+            // The room button skips sibling items. Native Back still retraces each selection.
+            const toRoom = !!h && !h.includes('.') && !g;
+            if ((how === 'exit' || (how === 'back' && toRoom)) && deep() > 0) { exiting = h; window.history.go(-deep()); return; }
             if (how === 'back' && deep() > 0) { window.history.back(); return; }
-            if (how === 'push') window.history.pushState({ nfHouse: deep() + 1 }, '', at(h, g)); else window.history.replaceState({ nfHouse: deep() }, '', at(h, g));
+            if (how === 'push') window.history.pushState({ nfHouse: deep() + 1 }, '', at(h, g));
+            else window.history.replaceState({ nfHouse: toRoom ? 0 : deep() }, '', at(h, g));
           } catch { /* an old browser: the picture works without the address */ }
           if (how === 'back' || how === 'exit') api.current?.show(h, g);
         },
