@@ -124,7 +124,7 @@ const NOT_JUST = /\b(did|have|has|had|was|were)(?: not|n'?t) just ([a-z]+)/g, PA
 const DOUBT = /\b(?:not (?:sure|certain)|unsure|(?:don'?t|do not|didn'?t|did not) know|no idea|wonder(?:ing)?|can'?t tell|cannot tell)(?: (?:if|whether|that))+(?: or not)?\b|\bno (?:se|sabemos|estoy segur[oa]|estamos segur[oa]s)(?: (?:de|de que))? si\b/g;
 const NOT_PIERCED_RU = new RegExp(`(^|[^а-я])(не|почти) (?=(?:${PIERCE_RU}|${HIT_RU})(?![а-я]* ли(?![а-я])))`, 'g'); // («не задел ли я трубу» asks)
 /** Planned cutting and hits that did not happen taken out, "не задел" joined into one word. */
-const unplanned = (t: string) => CUT_PLAN.reduce((x, r) => x.replace(r, ' '), t.replace(DOUBT, 'maybe').replace(NOT_AVOIDED, 'i $1').replace(NOT_JUST, (_m, by: string, v: string) => `${/^w/.test(by) ? by : 'just'} ${Object.hasOwn(PAST_OF, v) ? PAST_OF[v] : v}`)).replace(NOT_PIERCED_RU, '$1$2');
+const unplanned = (t: string) => CUT_PLAN.reduce((x, r) => x.replace(r, ' '), t.replace(DOUBT, 'maybe').replace(NOT_AVOIDED, 'i $1').replace(NOT_JUST, (_m, by: string, v: string) => `${/^w/.test(by) ? by : 'just'} ${Object.prototype.hasOwnProperty.call(PAST_OF, v) ? PAST_OF[v] : v}`)).replace(NOT_PIERCED_RU, '$1$2');
 const GAS_METER_ES = '(?:(?:choc|golpe|tumb|derrib|atropell|arroll|estrell)(?:e|o|aron|amos|ado|ando)|pegue|peg(?:o|aron)|romp(?:i|io|ieron)|dan(?:e|o|aron)|quebr(?:e|o|aron)|cay(?:o|eron))';
 const GAS_HURT = [
   ...cutEn(GAS_LINE_EN), new RegExp(`\\b${GAS_LINE_EN} (?:just |has |have |had )*${OFF_EN}`), /\bfell (?:down )?(?:on|onto|over|against|into) (?:the |my |our |a )?(?:natural )?(?:gas|propane) (?:meter|line|pipe|tank)s?\b/,

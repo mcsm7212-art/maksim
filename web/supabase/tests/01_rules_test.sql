@@ -8747,6 +8747,63 @@ select pg_temp.act(pg_temp.pE(1)::text); select public.accept_quote(:'q3'); rese
 select pg_temp.ok(pg_temp.hoursE(2) = 3 and (select status from public.quotes where id = :'q3') = 'accepted' and pg_temp.lastE(2) = 'The job with Ken T. takes 3 days by your quote, but your next visit starts at ' || public.pacific_stamp(pg_temp.slot(4, 11))
   || '. Move one of the two visits. /orders/' || pg_temp.bE(2), 'another visit in the way: the calendar keeps the free hours and the pro hears it (0104)');
 
+-- Three days agreed, three hours free. A move restores the whole reservation.
+begin;
+select pg_temp.act(pg_temp.pE(1)::text);
+select pg_temp.ok((select b.hours = 3 and b.job_hours = 58 and b.last_day = pg_temp.slot(6, 8) from public.bookings b where b.id = pg_temp.bE(2)),
+  'the client sees the last day of the accepted quote even when the calendar is full');
+select pg_temp.ok((select ends_at from public.pro_busy_ranges(pg_temp.pE(2)) where starts_at = pg_temp.slot(4, 8)) = pg_temp.slot(4, 11),
+  'the calendar still reserves only the free hours');
+select public.reschedule_booking(pg_temp.bE(2), pg_temp.slot(10, 8), pg_temp.slot(4, 8));
+select pg_temp.ok((select b.hours = 58 and b.last_day = pg_temp.slot(12, 8) from public.bookings b where b.id = pg_temp.bE(2)),
+  'the three days follow the new start');
+rollback;
+
+begin;
+select pg_temp.act(pg_temp.pE(2)::text);
+select pg_temp.ok(public.set_visit_hours(pg_temp.bE(2), 2) = 'set', 'the pro can shorten the agreed visit');
+select pg_temp.ok((select b.hours = 2 and b.job_hours = 2 and b.last_day = b.starts_at from public.bookings b where b.id = pg_temp.bE(2)),
+  'a later change by hand replaces the three days in the quote');
+rollback;
+
+-- Move the original visit back in Pacific days without changing the accepted quote.
+begin;
+set local session_replication_role = replica;
+update public.bookings set starts_at = pg_temp.slot(-2, 8) where id = pg_temp.bE(2);
+set local session_replication_role = origin;
+select public.booking_upkeep();
+select pg_temp.ok(not exists (select 1 from public.booking_events where booking_id = pg_temp.bE(2) and type = 'not_closed'),
+  'no reminder to close a three-day job on its last day');
+select pg_temp.act(pg_temp.pE(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.set_booking_status(pg_temp.bE(2), 'done')$q$, 'step changed%'),
+  'on the last day the pro cannot close an unstarted job even if only three hours were reserved');
+reset role;
+set local session_replication_role = replica;
+update public.bookings set starts_at = pg_temp.slot(-3, 8) where id = pg_temp.bE(2);
+set local session_replication_role = origin;
+select public.booking_upkeep();
+select public.booking_upkeep();
+select pg_temp.ok((select count(*) from public.booking_events where booking_id = pg_temp.bE(2) and type = 'not_closed') =
+  case when extract(hour from now() at time zone 'America/Los_Angeles') >= 8 then 1 else 0 end,
+  'on the first day after the job, two runs send one reminder from 8 AM Pacific');
+select pg_temp.act(pg_temp.pE(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.confirm_done(pg_temp.bE(2))$q$, 'the pro has not marked it done yet%'),
+  'on the first day after the agreed end the client still waits for the pro');
+select pg_temp.act(pg_temp.pE(2)::text);
+select public.set_booking_status(pg_temp.bE(2), 'done');
+select pg_temp.ok((select status = 'done' from public.bookings where id = pg_temp.bE(2)), 'the pro can close it on that day');
+rollback;
+
+begin;
+set local session_replication_role = replica;
+update public.bookings set starts_at = pg_temp.slot(-4, 8) where id = pg_temp.bE(2);
+set local session_replication_role = origin;
+select pg_temp.act(pg_temp.pE(1)::text);
+select public.confirm_done(pg_temp.bE(2));
+select pg_temp.ok((select status = 'done' and client_confirmed_at is not null from public.bookings where id = pg_temp.bE(2)),
+  'on the second day after the agreed end the client can close the job');
+rollback;
+
 -- The length by hand.
 select pg_temp.quietE(); select pg_temp.act(pg_temp.pE(1)::text);
 select pg_temp.ok(pg_temp.refused($q$select public.set_visit_hours(pg_temp.bE(1), 2)$q$, 'not allowed%'), 'the client does not set it');
@@ -11903,6 +11960,42 @@ select pg_temp.act(pg_temp.pY(1)::text); select public.answer_swap(pg_temp.bY(12
 select pg_temp.quietY(); select pg_temp.act(pg_temp.pY(4)::text);
 select pg_temp.ok(public.office_assign(pg_temp.bY(14), pg_temp.pY(6), pg_temp.slot(11, 8), pg_temp.slot(11, 8), '', 3) = 'assigned' and pg_temp.visitY(14) = 'Tim Tech, confirmed, 3 from day 11 at 08' and pg_temp.lengthsY(14) = '{"to": 3, "from": null}' and pg_temp.toldY(1, '%will take about%') = 0, 'the first technician, three hours: written down, and one note only: ' || pg_temp.visitY(14));
 select pg_temp.ok(public.office_assign(pg_temp.bY(15), pg_temp.pY(7), pg_temp.slot(11, 12), pg_temp.slot(11, 12), pg_temp.pY(6)::text, 3) = 'reassigned' and pg_temp.toldY(1, '%your visit on ' || public.pacific_stamp(pg_temp.slot(11, 12)) || ' will take about 3 hours.') = 1, 'a confirmed visit takes longer than usual now: the client hears it (0109)');
+
+-- With a different technician, the client, the office and the incoming pro see the same last day.
+begin;
+reset role;
+update public.quotes set hours = 58 where booking_id = pg_temp.bY(8) and status = 'accepted';
+select pg_temp.act(pg_temp.pY(4)::text);
+select pg_temp.ok((select b.hours = 3 and b.job_hours = 58 and b.last_day = pg_temp.slot(10, 8) from public.bookings b where b.id = pg_temp.bY(8)),
+  'the office sees the entire agreement, even with a three-hour slot');
+select pg_temp.act(pg_temp.pY(7)::text);
+select pg_temp.ok((select b.job_hours = 58 and b.last_day = pg_temp.slot(10, 8) from public.bookings b where b.id = pg_temp.bY(8)),
+  'the new technician sees the length agreed with the original technician');
+select pg_temp.act(pg_temp.pY(1)::text);
+select pg_temp.ok((select b.job_hours = 58 and b.last_day = pg_temp.slot(10, 8) from public.bookings b where b.id = pg_temp.bY(8)),
+  'the client sees the same length after reassignment');
+rollback;
+
+-- 4a. An explicit save can change the agreement alone, the calendar alone, or both. A retry does neither.
+begin; select pg_temp.quietY(); select pg_temp.act(pg_temp.pY(7)::text);
+select pg_temp.ok(public.set_visit_hours(pg_temp.bY(8), 3) = 'set', 'the technician explicitly sets the three hours that fit, down from four agreed');
+select pg_temp.ok(pg_temp.agreedY(8) = 3 and pg_temp.visitY(8) = 'Tia Tech, confirmed, 3 from day 8 at 08', 'the client and the calendar now both say three hours');
+select pg_temp.ok(public.set_visit_hours(pg_temp.bY(8), 3) = 'same', 'the second save of three hours changes nothing');
+select pg_temp.ok(pg_temp.lengthsY(8) = '{"to": 3, "from": 3}' and pg_temp.toldY(1, '%your visit on % will take about 3 hours.') = 1, 'one decision and one client notification even though the slot stayed the same');
+rollback;
+
+begin; select pg_temp.quietY(); select pg_temp.act(pg_temp.pY(4)::text);
+select pg_temp.ok(public.set_visit_hours(pg_temp.bY(11), 2) = 'set', 'the office explicitly sets the usual two hours, down from four agreed');
+select pg_temp.ok(pg_temp.agreedY(11) = 2 and pg_temp.visitY(11) = 'Tia Tech, confirmed, 2 from day 9 at 08', 'two hours are now explicit on both sides');
+select pg_temp.ok(public.set_visit_hours(pg_temp.bY(11), 2) = 'same', 'the second save of two hours changes nothing');
+select pg_temp.ok(pg_temp.lengthsY(11) = '{"to": 2, "from": null}' and pg_temp.toldY(1, '%your visit on % will take about 2 hours.') = 1, 'the client hears of the shorter visit once even though two hours were kept by default');
+rollback;
+
+begin; select pg_temp.quietY(); select pg_temp.act(pg_temp.pY(4)::text);
+select pg_temp.ok(public.set_visit_hours(pg_temp.bY(11), 4) = 'busy ' || public.pacific_stamp(pg_temp.slot(9, 11)), 'extending the calendar to the four agreed hours still warns the office of the busy time');
+select pg_temp.ok(pg_temp.agreedY(11) = 4 and pg_temp.visitY(11) = 'Tia Tech, confirmed, 4 from day 9 at 08' and pg_temp.lengthsY(11) = '{"to": 4, "from": null}', 'the calendar catches up with the agreement');
+select pg_temp.ok(pg_temp.toldY(1, '%will take about%') = 0 and pg_temp.toldY(7, '%will take about 4 hours. Your own calendar is taken from %') = 1, 'the technician hears of the longer slot and the client gets no duplicate');
+rollback;
 
 -- 5. A license that ends while the card is open: the card is another one
 reset role; delete from public.cslb_licenses where license_no = '7700113'; insert into public.cslb_licenses (license_no, name, city, status, classes, expires) values ('7700113', 'PENDING PAT', 'SAN MATEO', 'CLEAR', array['C36'], (now() at time zone 'America/Los_Angeles')::date);

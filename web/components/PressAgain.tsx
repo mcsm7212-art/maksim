@@ -13,7 +13,7 @@ export default function PressAgain() {
   const t = useT(); const path = usePathname(); const what = useSearchParams().get('again') ?? '';
   const [said, setSaid] = useState<string | null>(null);
   useEffect(() => {
-    if (!Object.hasOwn(AGAIN, what)) return;
+    if (!Object.prototype.hasOwnProperty.call(AGAIN, what)) return;
     setSaid(what);
     const b = [...document.querySelectorAll<HTMLElement>(`[data-again="${what}"]`)].find((e) => e.offsetParent !== null);
     b?.scrollIntoView({ block: 'center' }); b?.focus({ preventScroll: true });

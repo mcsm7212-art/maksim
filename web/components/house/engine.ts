@@ -1,8 +1,10 @@
 // The moving part of the house picture: one photo of a room under a camera, points on the things, a close look at one
 // thing with its problems, and shut-off guides. It draws straight into the page (sixty times a second while the camera
 // flies), so React only mounts it, tells it what the address asks for and hears what was picked.
+import { roomPicture, tilePicture } from './pictures';
 import { iconHtml, overlay, PICS } from './draw';
 import { rowsOf } from './rows';
+import { createPreview, bindMore } from './preview';
 import type { Box, Door, Guide, HouseData, Problem, Room, Thing } from './types';
 
 const IW = 1672, IH = 941; // the room photo
@@ -18,14 +20,14 @@ const PANE = 404; // the panel on a wide screen, with its margins
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 type Cam = { x: number; y: number; k: number };
-type View = 'home' | 'thing' | 'guide' | 'other' | 'wait';
+type View = 'home' | 'thing' | 'guide' | 'other' | 'detail';
 export type HouseText = { back: string; close: string; /** over the broken rows */ pick: string; /** over other work */ more: string; /** nobody on the site repairs this machine */ na: string; other: string; otherAsk: string; otherHint: string; find: string; looking: string; done: string; mainValve: string };
 export type HouseOpts = {
-  first: Room; labels: Record<string, string>; guides: Guide[]; text: HouseText;
+  first: Room; lang: string; getLoc: () => string; labels: Record<string, string>; guides: Guide[]; text: HouseText;
   /** All rooms and guides in the visitor's language (one small download, kept for the visit). */
   load: () => Promise<HouseData>;
   /** The address follows the picture: ?h=kitchen for a room, ?h=kitchen.sink for a thing, and &g=sink for a guide (g=other: the client's own words). */
-  address: (h: string | null, g: string | null, how: 'push' | 'swap' | 'back') => void;
+  address: (h: string | null, g: string | null, how: 'push' | 'swap' | 'back' | 'exit') => void;
   /** The list of pros for a problem (a real link: a new tab works too), and going there. */
   href: (room: string, thing: Thing, p: Problem) => string;
   go: (url: string) => void;
@@ -41,10 +43,14 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   const stg = q('.hs-st'), world = q('.hs-w'), im = q<HTMLImageElement>('.hs-im'), op = q<HTMLImageElement>('.hs-op'), hi = q('.hs-hi'), hio = q('.hs-hio');
   const cuEl = q('.hs-cu'), ovSvg = q<SVGSVGElement>('.hs-ov'), tankSvg = q<SVGSVGElement>('.hs-ov0'), macEl = q('.hs-mac'), old = q('.hs-w2');
   const spots = q('.hs-spots'), pinsEl = q('.hs-pins'), pane = q('.hs-pane'), hint = q('.hs-hint'), bk = q<HTMLButtonElement>('.hs-bk');
-  const al = q<HTMLButtonElement>('.hs-prev'), ar = q<HTMLButtonElement>('.hs-next'), cv = q<HTMLCanvasElement>('.hs-fx'), g = cv.getContext('2d')!;
+  const al = q<HTMLButtonElement>('.hs-prev'), ar = q<HTMLButtonElement>('.hs-next'), cv = q<HTMLCanvasElement>('.hs-fx'), g = cv.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const wide = () => innerWidth > 900;
 
+  const preview = createPreview(o.lang, o.getLoc, () => dismiss(), o.go);
+  const more = bindMore(stu.closest('.house')?.querySelector('.hs-out'), o.lang, o.getLoc, o.go, gone.signal);
+  let pointing = 0;
+  const problemView = () => v === 'thing' || v === 'detail';
   let data: HouseData = { rooms: [o.first], guides: o.guides, labels: o.labels };
   let whole = false; // all rooms are here
   const roomOf = (id: string) => data.rooms.find((r) => r.id === id);
@@ -145,16 +151,16 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
       const m = new Image(); m.alt = ''; m.draggable = false;
       m.style.cssText = `left:${x}px;top:${y}px;width:${Math.min(420, IW - x)}px;height:${Math.min(316, IH - y)}px;opacity:0`;
       m.onload = () => { m.style.opacity = '1'; }; m.onerror = () => { m.remove(); pieces.delete(key); };
-      m.src = `${PICS}hi/${key}.webp`; pieces.set(key, m); box.append(m);
+      m.src = tilePicture(key); pieces.set(key, m); box.append(m);
     }
   }
   /** Phones get a lighter photo of the room; a close look adds sharp pieces. */
-  const pic = (r: string, more = '') => `${PICS}img/${r}${more}${more !== '-b' && !wide() ? '-p' : ''}.webp`;
+  const pic = (r: string, more = '') => more === '-b' ? roomPicture(r, '-b') : roomPicture(r + more, wide() ? '' : '-p');
   /** Waits for a picture, but not forever: on a poor connection the room opens and the picture comes in later. */
   const ready = (src: string) => Promise.race([(async () => { const m = new Image(); m.src = src; try { await m.decode(); } catch { /* shown when it comes */ } })(), new Promise((r) => setTimeout(r, 6000))]);
   /** Goes to a room. False: something newer was picked meanwhile. */
   async function enter(r: string, my: number): Promise<boolean> {
-    if (r === room && roomOf(r)) return true;
+    if (r === room && roomOf(r)) { o.room(roomOf(r)!, null); return true; }
     o.room(null, r);
     try { await Promise.all([all(), ready(pic(r))]); } catch { if (my === turnNo) o.room(roomOf(room)!, null); return false; }
     if (my !== turnNo || gone.signal.aborted || !roomOf(r)) return false;
@@ -196,15 +202,24 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   function drawPins() {
     const z = thing, key = z ? `${room}.${z.id}` : '';
     bk.hidden = !z; stu.classList.toggle('hs-near', Boolean(z));
-    if (z) bk.innerHTML = v !== 'thing' ? `<i aria-hidden="true">←</i> ${esc(z.n)}` : `<i aria-hidden="true">←</i> ${esc(o.labels[`all-${room}`] ?? '')}<span>${esc(z.n)}</span>`;
-    if (z) bk.setAttribute('aria-label', `${o.text.back}: ${v !== 'thing' ? z.n : o.labels[`all-${room}`] ?? ''}`);
-    if (key !== pinsFor && v !== 'guide') {
-      pinsFor = key; const gd = z?.g ? data.guides.find((x) => x.id === z.g) : null;
-      pinsEl.innerHTML = z ? z.p.map((p, i) => `<a class="hs-pin${p.d ? ' u' : ''}" href="${esc(o.href(room, z, p))}" data-p="${i}" aria-label="${esc(p.n)}" style="animation-delay:${still ? 0 : 0.35 + i * 0.04}s">${iconHtml(p.i, 22, i + 1)}<b>${esc(p.n)}</b></a>`).join('')
-        + `<span class="hs-low">${gd ? `<button type="button" class="hs-pin ot" data-guide="${gd.id}">${iconHtml('valve', 18)}<b>${esc(gd.t)}</b></button>` : ''}<button type="button" class="hs-pin ot" data-other><b>${esc(o.text.other)}</b></button>${z.na ? `<span class="hs-na">${esc(o.text.na)}</span>` : ''}</span>` : '';
+    if (z) {
+      const to = v === 'thing' ? o.labels[`go-${room}`] ?? '' : z.n;
+      bk.innerHTML = `<i aria-hidden="true">←</i>${esc(o.text.back)}<span>${esc(to)}</span>`;
+      bk.setAttribute('aria-label', `${o.text.back} · ${to}`);
     }
-    pinsEl.classList.toggle('hs-solo', Boolean(z) && v !== 'thing'); pinsEl.hidden = v === 'guide' || v === 'other';
-    if (z) z.p.forEach((p, i) => pinsEl.children[i]?.classList.toggle('on', v === 'wait' && p === prob));
+    if (key !== pinsFor && v !== 'guide') {
+      pinsFor = key;
+      pinsEl.innerHTML = z ? z.p.map((p, i) => `<button type="button" class="hs-pin${p.d ? ' u' : ''}" data-p="${i}" aria-controls="hs-match" aria-label="${esc(p.n)}" style="animation-delay:${still ? 0 : 0.35 + i * 0.04}s">${iconHtml(p.i, 22, i + 1)}<b>${esc(p.n)}</b></button>`).join('') : '';
+    }
+    pinsEl.classList.toggle('hs-solo', v === 'detail'); pinsEl.hidden = !problemView();
+    markProblem();
+  }
+  function markProblem() {
+    const selected = v === 'detail' ? prob : hp;
+    stu.querySelectorAll<HTMLElement>('[data-p]').forEach((el) => {
+      const on = Boolean(selected && thing?.p[Number(el.dataset.p)] === selected);
+      el.classList.toggle('on', on); el.setAttribute('aria-expanded', String(on));
+    });
   }
 
   /* ---------- what is open and what is drawn over the photo ---------- */
@@ -235,7 +250,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     if (tank !== tankOn) { tankOn = tank; if (tank) tankSvg.firstElementChild!.innerHTML = overlay('tank', data.labels); tankSvg.classList.toggle('t', tank); }
     let h = '';
     if (G) { const n = G.ovs ? G.ovs[step] : G.ov; if (n) h = overlay(n, data.labels); if (h && G.cu) { const t = thingIn(G.r!, G.cu); if (t) h = inClose(t, h); } }
-    else if (p?.ov && v !== 'thing') { h = overlay(p.ov, data.labels); if (cz) h = inClose(cz, h); }
+    else if (p?.ov) { h = overlay(p.ov, data.labels); if (cz) h = inClose(cz, h); }
     if (h !== drawn) { drawn = h; ovSvg.firstElementChild!.innerHTML = h; }
     macro();
   }
@@ -255,14 +270,16 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   }
 
   /* ---------- the panel ---------- */
-  const row = (attr: string, icon: string, text: string, href = '', no = 0) => { const t = href ? 'a' : 'button'; return `<${t} ${href ? `href="${esc(href)}"` : 'type="button"'} class="hs-row${attr.includes('guide') ? ' g' : ''}" ${attr}>${iconHtml(icon, 18, no)}<b>${esc(text)}</b><i class="hs-go" aria-hidden="true">›</i></${t}>`; };
+  const row = (attr: string, icon: string, text: string, no = 0) =>
+    `<button type="button" class="hs-row${attr.includes('guide') ? ' g' : ''}" ${attr}>${iconHtml(icon, 18, no)}<b>${esc(text)}</b><i class="hs-go" aria-hidden="true">›</i></button>`;
   function paneHtml(): string {
-    if (v === 'thing' && thing) {
+    if (problemView() && thing) {
       const gd = thing.g ? data.guides.find((x) => x.id === thing!.g) : null;
-      return `<h2 tabindex="-1">${esc(thing.n)}</h2>${rowsOf(thing).map((g) => `${g.h ? `<h3>${esc(o.text[g.h])}</h3>` : ''}<div class="hs-list">${g.l.map(({ p, i }) => row(`data-p="${i}"`, p.i, p.n, o.href(room, thing!, p), i + 1)).join('')}</div>`).join('')}<div class="hs-list">${row('data-other', 'pen', o.text.other)}${gd ? row(`data-guide="${gd.id}"`, 'valve', gd.t) : ''}</div>${thing.na ? `<p class="hs-na">${esc(o.text.na)}</p>` : ''}`;
+      const groups = rowsOf(thing).map((g) => `${g.h ? `<h3>${esc(o.text[g.h])}</h3>` : ''}<div class="hs-list">${g.l.map(({ p, i }) => row(`data-p="${i}" aria-controls="hs-match"`, p.i, p.n, i + 1)).join('')}</div>`).join('');
+      return `<div class="hs-head"><h2 tabindex="-1">${esc(thing.n)}</h2><button type="button" data-exit>${esc(o.labels[`all-${room}`] ?? o.text.close)} <span aria-hidden="true">×</span></button></div>
+        <div class="hs-options">${groups}<div class="hs-list">${row('data-other', 'pen', o.text.other)}${gd ? row(`data-guide="${gd.id}"`, 'valve', gd.t) : ''}</div>${thing.na ? `<p class="hs-na">${esc(o.text.na)}</p>` : ''}</div>`;
     }
     if (v === 'other' && thing) return `<button type="button" class="hs-x" data-back aria-label="${esc(o.text.close)}">×</button><form class="hs-own"><h2 tabindex="-1">${esc(thing.n)}</h2><label for="hs-own-q">${esc(o.text.otherAsk)}</label><input id="hs-own-q" class="hs-q" type="text" maxlength="120" autocomplete="off" enterkeyhint="search" placeholder="${esc(o.text.otherHint)}"><button type="submit" class="hs-do">${esc(o.text.find)}</button></form>`;
-    if (v === 'wait' && thing && prob) return `<h2 tabindex="-1">${esc(prob.n)}</h2><p class="hs-busy" role="status">${esc(o.text.looking)}</p>`;
     if (v === 'guide' && guide) {
       const G = guide;
       return `<button type="button" class="hs-x" data-back aria-label="${esc(o.text.close)}">×</button><h2 tabindex="-1">${esc(G.t)}</h2><ol class="hs-steps">${G.s.map((t, i) => `<li${G.vs && i === step ? ' class="on"' : ''}>${G.vs ? `<button type="button" data-step="${i}" aria-pressed="${i === step}">${esc(t)}</button>` : `<span>${esc(t)}</span>`}</li>`).join('')}</ol>${G.w ? `<p>${esc(G.w)}</p>` : ''}<button type="button" class="hs-do" data-back>${esc(o.text.done)}</button>${G.id !== 'main' && G.id !== 'breaker' && G.id !== 'bypass' ? `<button type="button" class="hs-alt" data-guide="main">${esc(o.text.mainValve)}</button>` : ''}`;
@@ -270,8 +287,11 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     return '';
   }
   function draw(focus = true) {
-    const h = paneHtml(), full = v !== 'home'; pane.innerHTML = h; pane.hidden = !h; pane.scrollTop = 0; pane.classList.toggle('phone', v === 'thing' || v === 'wait');
-    side = wide() && (v === 'guide' || v === 'other') ? PANE : 0; stu.style.setProperty('--side', `${side}px`);
+    window.clearTimeout(pointing); preview.close(); more?.close();
+    const h = paneHtml(), full = v !== 'home'; pane.innerHTML = h; pane.hidden = !h; pane.scrollTop = 0;
+    pane.classList.toggle('hs-choices', problemView());
+    if (problemView()) pane.append(preview.card);
+    side = wide() && full ? PANE : 0; stu.style.setProperty('--side', `${side}px`);
     drawPins(); frame(full); want(); scene();
     if (full) { stu.setAttribute('role', 'dialog'); stu.setAttribute('aria-modal', 'true'); stu.setAttribute('aria-label', v === 'guide' ? guide!.t : thing!.n); } else ['role', 'aria-modal', 'aria-label'].forEach((a) => stu.removeAttribute(a));
     if (focus && full) { const t = v === 'thing' && wide() ? bk : v === 'other' ? pane.querySelector<HTMLElement>('input')! : pane.querySelector<HTMLElement>('h2') ?? bk; t.focus({ preventScroll: true }); }
@@ -295,35 +315,87 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   function guideView() { const G = guide!; if (G.vs || G.v) zoom(G.vs ? G.vs[step] : G.v!, null, true); }
   /** What the address says: a room's thing, a guide over it, or the whole room. */
   async function show(h: string | null, gid: string | null) {
-    const my = ++turnNo, [r, id] = (h ?? '').split('.');
+    const my = ++turnNo, [r, id, pid] = (h ?? '').split('.');
     if (!id) { const to = r || o.first.id; if (to !== room && !(await enter(to, my))) return; return home(); }
     const from = thing && `${backTo ?? room}.${thing.id}` === `${r}.${id}`;
     if (!(gid && from) && !(await enter(r, my))) return;
-    if (!from || !gid) { backTo = null; const z = thingIn(r, id); if (!z) return home(); if (z !== thing || v !== 'thing') openThing(z); }
+    if (my !== turnNo || gone.signal.aborted) return;
+    if (!from || !gid) {
+      backTo = null; const z = thingIn(r, id); if (!z) return home();
+      if (z !== thing || !problemView()) openThing(z);
+      const i = !gid && pid ? z.p.findIndex((p) => p.id === pid) : -1;
+      if (i !== -1) pickProblem(i, true);
+      else if (!gid && (hp || prob)) clearProblem();
+    }
     if (gid === 'other') openOther(); else if (gid) await openGuide(gid, my);
   }
   const here = () => (thing ? `${backTo ?? room}.${thing.id}` : null);
   const goThing = (z: Thing) => { turnNo++; o.address(`${room}.${z.id}`, null, thing ? 'swap' : 'push'); openThing(z); };
-  const goBack = () => { if (v === 'home') return; if (v === 'guide' || v === 'other') o.address(here(), null, 'back'); else o.address(backTo ?? room, null, 'back'); };
-  function pickProblem(i: number) {
-    const z = thing, p = z?.p[i]; if (!z || !p || v !== 'thing') return;
-    turnNo++; hp = null; prob = p; v = 'wait'; draw(false); zoom(probBox(z, p), z, true); fx(p.fx ?? null, z, p); o.go(o.href(room, z, p));
+  const goBack = () => {
+    if (v === 'home') return;
+    o.address(v === 'thing' ? room : here(), null, 'back');
+  };
+  // Keep the problem list and its scroll offset mounted while the photo changes.
+  let restoring = false;
+  function clearProblem() {
+    window.clearTimeout(pointing);
+    const i = thing?.p.findIndex((p) => p === (prob ?? hp)) ?? -1, wasDetail = v === 'detail';
+    hp = prob = null; v = 'thing'; preview.close(); fx(null); drawPins(); scene();
+    if (wasDetail && thing) zoom(thingBox(thing), thing);
+    const row = pane.querySelector<HTMLElement>(`[data-p="${i}"]`);
+    restoring = true; (row ?? bk).focus({ preventScroll: true }); restoring = false;
+    if (row) reveal(row);
   }
-  function guideTap(id: string) { const my = ++turnNo; o.address(here(), id, v === 'guide' ? 'swap' : 'push'); void openGuide(id, my); }
+  function dismiss() {
+    if (v === 'thing' && hp) clearProblem(); else goBack();
+  }
+  function reveal(row: HTMLElement) {
+    const scroll = row.closest<HTMLElement>('.hs-options'); if (!scroll) return;
+    const r = row.getBoundingClientRect(), box = scroll.getBoundingClientRect();
+    if (r.top < box.top) scroll.scrollTop -= box.top - r.top + 4;
+    else if (r.bottom > box.bottom) scroll.scrollTop += r.bottom - box.bottom + 4;
+  }
+  function peek(i: number) {
+    const z = thing, p = z?.p[i]; if (!z || !p || !problemView()) return;
+    window.clearTimeout(pointing);
+    if (v === 'detail') {
+      // Only deliberate keyboard focus can change a selection after the initial click.
+      if (p === prob) return;
+      prob = p; o.address(`${room}.${z.id}.${p.id}`, null, 'swap');
+      drawPins(); zoom(probBox(z, p), z, true);
+    } else hp = p;
+    markProblem(); scene(); fx(p.fx ?? null, z, p);
+    preview.show(p, o.href(room, z, p));
+  }
+  function pickProblem(i: number, fromHistory = false) {
+    const z = thing, p = z?.p[i]; if (!z || !p || !problemView()) return;
+    window.clearTimeout(pointing); turnNo++;
+    if (!fromHistory && prob !== p) o.address(`${room}.${z.id}.${p.id}`, null, v === 'detail' ? 'swap' : 'push');
+    const zoomed = prob === p; hp = null; prob = p; v = 'detail';
+    preview.show(p, o.href(room, z, p)); drawPins(); scene();
+    if (!zoomed) { zoom(probBox(z, p), z, true); fx(p.fx ?? null, z, p); }
+    const row = pane.querySelector<HTMLElement>(`[data-p="${i}"]`); if (row) reveal(row);
+  }
+  function guideTap(id: string) { const my = ++turnNo; o.address(here(), id, v === 'guide' || v === 'detail' ? 'swap' : 'push'); void openGuide(id, my); }
 
   stu.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLElement>('button,a'); if (!b || !stu.contains(b)) return; const d = b.dataset;
-    if (b instanceof HTMLAnchorElement) { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); } // a new tab: the browser opens the list itself
+    if (b instanceof HTMLAnchorElement) return;
     if (b === bk || 'back' in d) goBack();
+    else if ('exit' in d) o.address(backTo ?? room, null, 'exit');
     else if (b === al || b === ar) pan(b === al ? -1 : 1);
     else if (d.room) void enterRoom(d.room);
     else if (d.thing) { const z = thingIn(room, d.thing); if (z) goThing(z); }
-    else if (d.p != null) pickProblem(Number(d.p));
+    else if (d.p != null) {
+      pickProblem(Number(d.p));
+      if (!e.detail) preview.card.querySelector<HTMLElement>('.hs-dismiss')?.focus({ preventScroll: true });
+    }
     else if (d.guide) guideTap(d.guide);
     else if (d.step != null) { step = Number(d.step); draw(false); pane.querySelector<HTMLElement>(`[data-step="${step}"]`)?.focus({ preventScroll: true }); guideView(); }
-    else if ('other' in d && thing) { turnNo++; o.address(here(), 'other', 'push'); openOther(); }
+    else if ('other' in d && thing) { turnNo++; o.address(here(), 'other', v === 'detail' ? 'swap' : 'push'); openOther(); }
   }, sig);
   stu.addEventListener('submit', (e) => {
+    if (v !== 'other') return;
     e.preventDefault(); const f = pane.querySelector<HTMLInputElement>('input'), t = f?.value.trim() ?? ''; if (!f || !thing) return;
     if (t.length < 2) f.focus(); else o.words(room, thing, t);
   }, sig);
@@ -370,9 +442,9 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
 
   /* ---------- drops, sparks, cold, noise, smell ---------- */
   let fxOn: Problem['fx'] | null = null, fxT: Thing | null = null, fxP: Problem | null = null;
-  function fx(k: Problem['fx'] | null, z: Thing | null = null, p: Problem | null = null) { fxOn = k; fxT = z; fxP = p; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); if (k) tick(); }
+  function fx(k: Problem['fx'] | null, z: Thing | null = null, p: Problem | null = null) { if (!g) return; fxOn = k; fxT = z; fxP = p; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); if (k) tick(); }
   function fxDraw(n: number) {
-    if (!fxOn || !fxT) return; const d = cv.width / geo.w, t = still ? 0.35 : n / 1000, k = cam.k, u = Math.min(k, 2.6), pt = fxP?.at ?? [fxT.x, fxT.y], X = sx(pt[0]), Y = sy(pt[1]);
+    if (!g || !fxOn || !fxT) return; const d = cv.width / geo.w, t = still ? 0.35 : n / 1000, k = cam.k, u = Math.min(k, 2.6), pt = fxP?.at ?? [fxT.x, fxT.y], X = sx(pt[0]), Y = sy(pt[1]);
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, geo.w, geo.h); g.lineCap = 'butt';
     if (fxOn === 'water') {
       const p = fxP?.w ?? [pt[0], pt[1], pt[1] + 70], L = p[2] - p[1], far = L > 300, N = far ? 22 : 7, x0 = sx(p[0]), sp = far ? 46 : 0;
@@ -415,39 +487,53 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   stg.addEventListener('pointerleave', () => { hov?.b.classList.remove('hov'); hov = null; if (v === 'home') hover(null); }, sig);
   const up = (e: PointerEvent) => {
     if (!dr) return; const moved = dr.m; dr = null; stg.classList.remove('drag'); world.style.willChange = 'auto'; if (moved) { tiles(cam); return; } if (e.type !== 'pointerup') return;
-    const s = at(e); if (v === 'guide' || v === 'other' || v === 'wait') return;
+    if (v === 'detail') { goBack(); return; }
+    const s = at(e); if (v === 'guide' || v === 'other') return;
     if (thing) { if (!s?.z || BIG.test(s.z.id)) goBack(); else if (s.z !== thing) goThing(s.z); } else if (s?.to) void enterRoom(s.to.to); else if (s?.z) goThing(s.z);
   };
   stg.addEventListener('pointerup', up, sig); stg.addEventListener('pointercancel', up, sig);
   stg.addEventListener('wheel', (e) => { if (v !== 'home' || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; e.preventDefault(); mv = null; cam = clamp({ ...cam, x: cam.x + e.deltaX / cam.k }); paint(0); }, { passive: false, signal: gone.signal });
   stu.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && v !== 'home') { e.preventDefault(); goBack(); }
+    if (e.key === 'Escape' && v !== 'home') { e.preventDefault(); dismiss(); }
     else if (e.target === stg && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); pan(e.key === 'ArrowLeft' ? -0.5 : 0.5); }
     else if (e.key === 'Tab' && v !== 'home') { // the whole screen is the picture: Tab goes round inside it
       const f = [...stu.querySelectorAll<HTMLElement>('button:not([hidden]),a[href],input')].filter((x) => x.offsetParent !== null || x === document.activeElement), i = f.indexOf(document.activeElement as HTMLElement);
       if (f.length && (e.shiftKey ? i <= 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
     }
   }, sig);
-  // Over a problem's name or point: the picture shows it at once (the drop falls, the tank opens).
-  const point = (e: PointerEvent, on: boolean) => {
-    if (e.pointerType !== 'mouse' || v !== 'thing' || !thing) return; const b = (e.target as Element).closest<HTMLElement>('[data-p]'), p = b && thing.p[Number(b.dataset.p)]; if (!p) return;
-    pinsEl.children[Number(b.dataset.p)]?.classList.toggle('hov', on); clearTimeout(wait); const z = thing;
-    wait = window.setTimeout(() => { if (thing !== z || v !== 'thing') return; hp = on ? p : null; scene(); fx(on ? p.fx ?? null : null, z, p); }, on ? 120 : 160);
+  // A short dwell avoids changing the preview as the pointer crosses a row on the way to the card.
+  // Leaving a row never closes the card. Click and touch deliberately commit the zoom.
+  const point = (e: PointerEvent) => {
+    // Once clicked, walking across other rows to the CTA cannot switch the selected problem.
+    if (e.pointerType !== 'mouse' || v !== 'thing' || e.buttons) return;
+    window.clearTimeout(pointing);
+    const b = (e.target as Element).closest<HTMLElement>('[data-p]');
+    if (!b || preview.card.contains(document.activeElement)) return;
+    pointing = window.setTimeout(() => peek(Number(b.dataset.p)), 170);
   };
-  for (const el of [pane, pinsEl]) { el.addEventListener('pointerover', (e) => point(e, true), sig); el.addEventListener('pointerout', (e) => point(e, false), sig); }
+  stu.addEventListener('pointerover', point, sig);
+  stu.addEventListener('pointermove', point, sig);
+  stu.addEventListener('pointerout', () => window.clearTimeout(pointing), sig);
+  stu.addEventListener('focusin', (e) => {
+    if (restoring) return;
+    const b = (e.target as Element).closest<HTMLElement>('[data-p]');
+    if (b && b.matches(':focus-visible')) peek(Number(b.dataset.p));
+  }, sig);
 
   function resized() {
     const n = measure(); if (Math.abs(n.w - geo.w) < 1 && Math.abs(n.h - geo.h) < 1) return;
-    side = wide() && (v === 'guide' || v === 'other') ? PANE : 0; stu.style.setProperty('--side', `${side}px`); geo = measure(); canvas(); want(); list.forEach((s) => { s.w = 0; }); mv = null; world.style.willChange = 'auto'; macroPlace();
-    if (v === 'guide') guideView(); else if (thing) zoom(v === 'wait' && prob ? probBox(thing, prob) : thingBox(thing), thing, v === 'wait'); else cam = clamp({ x: cam.x, y: 470, k: base() });
+    side = wide() && v !== 'home' ? PANE : 0; stu.style.setProperty('--side', `${side}px`); geo = measure(); canvas(); want(); list.forEach((s) => { s.w = 0; }); mv = null; world.style.willChange = 'auto'; macroPlace();
+    if (v === 'guide') guideView(); else if (thing) zoom(v === 'detail' && prob ? probBox(thing, prob) : thingBox(thing), thing, v === 'detail'); else cam = clamp({ x: cam.x, y: 470, k: base() });
     paint(0);
   }
 
   geo = measure(); canvas(); cam = clamp({ x: START[room] ?? 836, y: 470, k: base() }); drawSpots(); draw(false); stu.classList.add('hs-live');
-  const ro = new ResizeObserver(resized); ro.observe(stg);
+  // A missing observer must not interrupt mounting after the picture's click handlers have been installed.
+  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resized);
+  if (ro) ro.observe(stg); else window.addEventListener('resize', resized);
   void document.fonts?.ready.then(() => { if (gone.signal.aborted) return; list.forEach((s) => { s.w = 0; }); paint(0); });
   return {
     show: (h, gid) => { void show(h, gid); }, enter: (r) => { void enterRoom(r); },
-    destroy: () => { gone.abort(); ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(wait); document.documentElement.classList.remove('hs-lock'); },
+    destroy: () => { gone.abort(); preview.close(); more?.close(); window.clearTimeout(pointing); if (ro) ro.disconnect(); else window.removeEventListener('resize', resized); cancelAnimationFrame(raf); clearTimeout(wait); document.documentElement.classList.remove('hs-lock'); },
   };
 }

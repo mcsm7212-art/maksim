@@ -161,7 +161,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // The jobs to choose from: the site's list and the pro's own ones, each with the pro's price when they set one.
   const options = [...svcOptions.map((s) => ({ id: s.id, name: optName(s) })), ...ownJobs.map((c) => ({ id: ownKey(c), name: c.name }))].map((o) => ({ ...o, price: price(o.id), per: per(o.id) }));
   const chosen = own ? ownKey(own) : svc?.id;
-  const demo = pro?.isDemo;
+  const demo = pro?.isDemo || company?.isDemo;
   // No visit can be asked for now: the pro is paused, or there is no job they may take (`minLic`). An estimate can.
   const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate), noVisit = paused || (minLic && !estimate);
   // What would be refused after the whole form is said before it: a pro this client blocked, the client's own page or
@@ -174,7 +174,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const here = `/book?${new URLSearchParams(Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === 'string'))}`;
   // What the client has with this pro or company already stands above the form: the answer to a send can get lost, and the tab with
   // it, and nobody should ask for a second visit without knowing of the first one.
-  const already = db && meNow && !mine && !estimate ? ((read(await db.from('bookings').select(`id, status, quote_id, client_confirmed_at, starts_at, hours, day_pref, created_at, ${JOB_NAME_COLS}`).eq('client_id', meNow.id)
+  const already = db && meNow && !mine && !estimate ? ((read(await db.from('bookings').select(`id, status, quote_id, client_confirmed_at, starts_at, hours, job_hours, day_pref, created_at, ${JOB_NAME_COLS}`).eq('client_id', meNow.id)
     .eq(pro ? 'pro_id' : 'company_id', pro ? pro.id : company!.id).in('status', ['assigning', 'needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress']).order('created_at', { ascending: false }).limit(3)) ?? []) as any[]) : [];
 
   // The city or ZIP typed in the search comes along (in the link of the pro's card, else as remembered); a town outside the

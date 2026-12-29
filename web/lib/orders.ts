@@ -1,12 +1,14 @@
 // One clear phrase for every order state, from the point of view of the person looking at it.
-import { visitDays } from './visit-length';
+import { jobHours, visitDays, type VisitLength } from './visit-length';
+import { pacificDayPlus, pacificToday } from './time';
 /** 'pro': the one on the visit; 'office': the owner or a manager of its company. */
 export type OrderRole = 'client' | 'pro' | 'office';
 /** How a cancelled order ended, when it was not simply cancelled: nobody confirmed it in time, a "no" to the request, a visit
  *  that did not take place (0102), a job that was started and not done (0109), or NovaFides stopped the page of the pro or the company (0103). */
 export type OrderEnd = 'expired' | 'declined' | 'missed' | 'undone' | 'stopped' | null;
-export type OrderLike = { status: string; client_confirmed_at?: string | null; /** as public_name says it: 'Former client' once the account is closed */ client_name?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null;
-  starts_at?: string | null; /** the length of the visit (0104), null: nobody said; undefined: the page does not know it */ hours: number | null | undefined; end?: OrderEnd };
+type VisitTime = VisitLength & { starts_at?: string | null; hours: number | null | undefined };
+export type OrderLike = VisitTime & { status: string; client_confirmed_at?: string | null; /** as public_name says it: 'Former client' once the account is closed */ client_name?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null;
+  end?: OrderEnd; swap_proposed_pro?: string | null };
 
 /** The client of this order has closed the account (delete_my_account): nobody reads it on their side any more. */
 export const clientGone = (b: { client_name?: string | null }): boolean => b.client_name === 'Former client';
@@ -14,15 +16,13 @@ export const clientGone = (b: { client_name?: string | null }): boolean => b.cli
 /** The day of a visit is over in the Bay Area (and `days` more days after it): the database counts the same (0102). */
 export function dayPassed(startsAt: string | null | undefined, days = 0, now = Date.now()): boolean {
   if (!startsAt) return false;
-  const day = (x: number) => new Date(x).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
-  const [y, m, d] = day(new Date(startsAt).getTime()).split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10) < day(now);
+  return pacificDayPlus(days, new Date(startsAt)) < pacificToday(new Date(now));
 }
 /** The last day of a visit is over (and `days` more days after it): a job of several days ends with its last one (0109). */
-export const visitPassed = (b: { starts_at?: string | null; hours: number | null | undefined }, days = 0, now = Date.now()): boolean => dayPassed(b.starts_at, visitDays(b.hours) - 1 + days, now);
+export const visitPassed = (b: VisitTime, days = 0, now = Date.now()): boolean => dayPassed(b.starts_at, visitDays(jobHours(b)) - 1 + days, now);
 /** A confirmed visit whose day has passed and that nobody closed: the work is done, or it did not take place. */
-export const visitUnclosed = (b: { status: string; starts_at?: string | null; hours: number | null | undefined }): boolean =>
-  ['confirmed', 'on_the_way'].includes(b.status) && visitPassed(b);
+export const visitUnclosed = (b: VisitTime & { status: string }, now = Date.now()): boolean =>
+  ['confirmed', 'on_the_way'].includes(b.status) && visitPassed(b, 0, now);
 
 type Ev = { type: string; payload?: { status?: string; declined?: boolean; missed?: boolean; undone?: boolean; stopped?: boolean; kept?: boolean; nobody?: boolean } | null; actor_id?: string | null; created_at?: string };
 /** The step that closed a cancelled order, from its record: who and when (null: it closed by itself). */
@@ -51,14 +51,37 @@ export const PRESSED: readonly string[] = ['on_the_way', 'in_progress', 'done'];
  *  "the work has started" would not be true any more, and whoever pressed it is told. */
 export const STEP_KEPT_MS = 10 * 60e3;
 
-export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone: 'wait' | 'act' | 'ok' | 'off' } {
+/** A technician change waits for the client until the visit starts or the request closes (answer_swap). */
+export const swapWaiting = (b: OrderLike, now = Date.now()): boolean => Boolean(b.swap_proposed_pro)
+  && ['assigning', 'needs_time', 'requested', 'confirmed'].includes(b.status) && !requestClosing(b, now);
+
+/** The client may give the outcome a full Pacific day after the last day of the job, even if the pro already started work.
+ *  A started job never offers "The visit did not take place" (visitUnclosed). */
+export const clientResultDue = (b: OrderLike, now = Date.now()): boolean =>
+  ['confirmed', 'on_the_way', 'in_progress'].includes(b.status) && visitPassed(b, 1, now);
+
+/** One direct link for each open order that needs the client. A pending quote can still be read while the client waits
+ *  for the pro to report how the visit went. Each decision is made on the order itself. */
+export function clientOrderStep(b: OrderLike & { id: string }, quoted: boolean, now = Date.now()): { href: string; label: string } | null {
+  const href = `/orders/${b.id}`;
+  if (swapWaiting(b, now)) return { href: href + '#technician-change', label: 'Review technician change' };
+  if (b.status === 'needs_time') return { href, label: 'Pick a time' };
+  if (clientResultDue(b, now)) return { href: href + '#how', label: 'Say how it went' };
+  if (quoted && !['cancelled', 'done'].includes(b.status)) return { href: href + '#quote', label: 'See the quote' };
+  if (b.status === 'done' && !b.client_confirmed_at) return { href: href + '#rate', label: '✓ Confirm the job' };
+  return null;
+}
+
+export function orderPhrase(b: OrderLike, role: OrderRole, now = Date.now()): { text: string; tone: 'wait' | 'act' | 'ok' | 'off' } {
+  if (role === 'client' && swapWaiting(b, now)) return { text: 'The office proposed another technician', tone: 'act' };
+  if (role === 'client' && b.status === 'in_progress' && clientResultDue(b, now)) return { text: 'Is the work finished?', tone: 'act' };
   // the pro is asked first; from the second day after it the client can close the visit too
-  if (visitUnclosed(b)) return role === 'client' ? { text: 'The day of the visit has passed', tone: visitPassed(b, 1) ? 'act' : 'wait' } : { text: 'The day has passed: say how it went', tone: 'act' };
+  if (visitUnclosed(b, now)) return role === 'client' ? { text: 'The day of the visit has passed', tone: clientResultDue(b, now) ? 'act' : 'wait' } : { text: 'The day has passed: say how it went', tone: 'act' };
   switch (b.status) {
     case 'assigning': return role === 'office' ? { text: 'Choose a technician', tone: 'act' } : { text: 'The office is choosing your technician', tone: 'wait' };
     case 'needs_time': return role === 'client' ? { text: b.quote_id === null ? 'Pick a time' : 'Price agreed: pick a time', tone: 'act' } : { text: b.quote_id === null ? 'Waiting for the client to pick a time' : 'Price agreed: waiting for the client to pick a time', tone: 'wait' };
     // less than an hour is left: it can no longer be confirmed, and it closes by itself
-    case 'requested': return requestClosing(b) ? { text: 'Not confirmed in time', tone: 'wait' } : role === 'client' ? { text: 'Waiting for the pro to confirm the visit', tone: 'wait' } : { text: 'Confirm the visit', tone: 'act' };
+    case 'requested': return requestClosing(b, now) ? { text: 'Not confirmed in time', tone: 'wait' } : role === 'client' ? { text: 'Waiting for the pro to confirm the visit', tone: 'wait' } : { text: 'Confirm the visit', tone: 'act' };
     case 'confirmed': return { text: 'Visit scheduled', tone: 'ok' };
     case 'on_the_way': return { text: role === 'client' ? 'The pro is on the way' : role === 'office' ? 'The technician is on the way' : 'You are on the way', tone: 'ok' };
     case 'in_progress': return { text: 'Work in progress', tone: 'ok' };
@@ -162,8 +185,8 @@ export function lateError(m: string): string {
 }
 
 /** A request nobody confirmed an hour before its time is closing (the database cancels it): no answer to a proposal. */
-export function requestClosing(b: { status: string; starts_at?: string | null }): boolean {
-  return b.status === 'requested' && Boolean(b.starts_at) && new Date(b.starts_at as string).getTime() <= Date.now() + 36e5;
+export function requestClosing(b: { status: string; starts_at?: string | null }, now = Date.now()): boolean {
+  return b.status === 'requested' && Boolean(b.starts_at) && new Date(b.starts_at as string).getTime() <= now + 36e5;
 }
 /** Why the client's answer to another technician did not go through (answer_swap). */
 export function swapError(m: string): string {
@@ -202,6 +225,16 @@ function everyStep(b: OrderLike & { quote_id?: string | null }, priced: boolean,
   const at = b.status === 'done' ? (b.client_confirmed_at ? 4 : 3) : ['confirmed', 'on_the_way', 'in_progress'].includes(b.status) ? 2 : 1;
   return { steps: REQUEST_STEPS, at };
 }
+
+/** A client may have joined the company since ordering the work. The order remains visible, but they cannot
+ *  rate their own team or ask it for another visit. */
+export const worksAtCompany = (me: { companies: { id: string }[]; pro?: { company_id: string | null } | null }, id?: string | null): boolean =>
+  Boolean(id) && (me.companies.some((c) => c.id === id) || me.pro?.company_id === id);
+
+/** Help tied to a visit is limited to its starting day by invite_to_job (0111). Later days of a multi-day order
+ *  still show the existing invitations, but opening a new one would lead to "The day of this visit has passed". */
+export const inviteDayOpen = (startsAt: string | null | undefined, now = Date.now()): boolean =>
+  Boolean(startsAt) && !dayPassed(startsAt, 0, now);
 
 /** "Book again": the booking form for the same job with the same pro, or with the same company office for a company job
  *  (the office picks the technician again; a technician cannot be booked around the office). `from` lets the form fill in

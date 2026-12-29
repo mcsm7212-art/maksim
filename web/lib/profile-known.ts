@@ -1,6 +1,7 @@
 // What the profile form of a pro knew as saved when it was opened (the hidden field `was`), so a page left open in another tab
 // or on another device never puts older prices, hours or texts back over newer ones: only what was changed on that page is
 // written. No server code here: the form and the server compare in the same way.
+import { areaText, firstArea } from './area';
 import { SERVICES, type Trade } from './catalog';
 import { parseMoney } from './money';
 import { weekFromRows, weekOf, type Week } from './week-hours';
@@ -42,8 +43,11 @@ export const insuranceSeen = (p: any): boolean => Boolean(p.insured && p.insuran
 /** The same from the saved rows (pros, pro_services, availability_rules). */
 export function knownFromRows(p: any, svcs: any[] | null | undefined, hours: any[] | null | undefined): Known {
   const mine = new Set(SERVICES.filter((s) => s.trade === (p.trade as Trade)).map((s) => s.id));
+  // A profile with only a center and radius opens with a circle. Compare against the shape the form actually shows.
+  const map = firstArea(Array.isArray(p.service_polygon) ? p.service_polygon : null,
+    p.base_lat == null ? null : Number(p.base_lat), p.base_lng == null ? null : Number(p.base_lng), p.service_radius_mi);
   const raw: Record<string, string> = { name: p.display_name ?? '', business_name: p.business_name ?? '', years: String(p.years_exp ?? 0), area: p.area ?? '', languages: words(p.languages),
-    bio: p.bio ?? '', experience: p.experience ?? '', skills: words(p.skills), uniform: p.uniform_color ?? NO_UNIFORM, figure_url: p.figure_url ?? '', service_polygon: Array.isArray(p.service_polygon) ? JSON.stringify(p.service_polygon) : '' };
+    bio: p.bio ?? '', experience: p.experience ?? '', skills: words(p.skills), uniform: p.uniform_color ?? NO_UNIFORM, figure_url: p.figure_url ?? '', service_polygon: areaText(map) };
   // insured: the pro's own word. Once NovaFides has seen the paper (and what kind it is) there is no box for it in the form.
   return { text: { ...Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, same(k, v)])), insured: p.insurance_claimed && !insuranceSeen(p) ? '1' : '', photo: p.photo_url ?? '' },
     svc: Object.fromEntries((svcs ?? []).filter((x) => (x.active || x.needs_approval) && mine.has(x.service_id)).map((x) => [x.service_id, price(x.price)])), week: weekFromRows(hours) };

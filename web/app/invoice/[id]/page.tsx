@@ -13,7 +13,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificToday } from '@/lib/time';
 import { claimsLicense, cslbNo } from '@/lib/claims';
-import { clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, lineCents, madeOf, mayBill, nothingToPay, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
+import { clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, lineCents, madeOf, mayBill, nothingToPay, overdueDays, PAID_HOW, paymentRequested, reminderPlan, type InvKind } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
 import { clientGone } from '@/lib/orders';
 import AutoRefresh from '@/components/AutoRefresh';
@@ -22,6 +22,7 @@ import Press, { PressStep } from '@/components/Press';
 import Said from '@/app/friends/Said';
 import { askPro, clientPaid, markPaid, remindNow, sendInvoice, setAutoRemind, voidInvoice } from '../actions';
 import KeptBill from '../new/KeptBill';
+import { billWait } from '../new/not-yet';
 import { textLang } from '@/lib/text-lang';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Invoice') }; }
@@ -118,7 +119,9 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const moved = written !== undefined && written !== agreed;
   const paidHow = PAID_HOW.find(([k]) => k === i.client_paid_how)?.[1];
   const said = i.client_paid_at ? { d: momentDayWords(i.client_paid_at, lang), how: paidHow ? ` (${tr(paidHow)})` : '', name: from, sum: usd(Number(i.total)) } : null;
-  const free = nothingToPay(i); const asked = ['draft', 'sent'].includes(i.status) && Number(i.total) > 0;
+  const free = nothingToPay(i); const requested = paymentRequested(i);
+  const asked = requested || (i.status === 'draft' && Number(i.total) > 0);
+  const wait = mine && i.status === 'draft' ? billWait(b.status) : null;
   // The client's question goes to the job's chat with the bill named in it; without a chat yet the button opens one.
   // (`two`: a long label, in Spanish above all, takes two lines on a phone and does not make the page wider)
   const two = { whiteSpace: 'normal', maxWidth: '100%' } as const;
@@ -131,7 +134,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // Reminders about the unpaid invoice, for whoever bills the job: what went out, what goes next, "Remind now" (0083).
   const rem = !mine || shut ? null : reminderPlan(i, tr, (iso) => momentDayWords(iso, lang), (iso) => inlineSlot(iso, tr, lang));
   // The client still has to pay it.
-  const toPay = isClient && i.status === 'sent' && !free && !i.client_paid_at;
+  const toPay = isClient && requested;
   // What a button of this page did (app/invoice/actions.ts puts the word into the address), said where the button was, as long as it is so.
   const did = isClient ? (ok === 'told' && i.status === 'sent' && i.client_paid_at ? tr('{name} was told that you paid. They mark the bill paid when the money arrives.', { name: from }) : null)
     : ok === 'sent' && ['sent', 'paid'].includes(i.status) ? tr(shut ? 'The bill is issued. Print it or save it as PDF, and send it yourself.' : 'Invoice sent to the client.') : ok === 'paid' && i.status === 'paid' ? tr('Invoice marked as paid.') : ok === 'void' && i.status === 'void' ? tr('This invoice was cancelled.') : null;
@@ -165,8 +168,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           {i.status === 'void' ? <><b className="invbig">{tr('No payment is due')}</b><span className="mu sm">{tr('This invoice was cancelled.')}</span></>
             : free ? <b className="invbig">{tr('Nothing to pay')}</b>
             : i.status === 'paid' ? <><b className="invbig">{usd(Number(i.total))}</b><span className="sm">{tr('Paid')}{i.paid_at ? ` · ${momentDayWords(i.paid_at, lang)}` : ''}</span></>
-            : <><span className="mu sm">{tr(i.status === 'draft' ? 'Total' : 'Amount due')}</span><b className="invbig">{usd(Number(i.total))}</b>
-                {i.status === 'sent' && <span className="sm">{due ? tr('Due {d}', { d: dayWords(due, lang) }) : tr('Due on receipt')}{late > 0 && <b className="err" style={{ fontSize: "inherit" }}> · {st.text}</b>}</span>}
+            : <><span className="mu sm">{tr(requested ? 'Amount due' : 'Total')}</span><b className="invbig">{usd(Number(i.total))}</b>
+                {requested && <span className="sm">{due ? tr('Due {d}', { d: dayWords(due, lang) }) : tr('Due on receipt')}{late > 0 && <b className="err" style={{ fontSize: "inherit" }}> · {st.text}</b>}</span>}
                 {i.status === 'draft' && Number(i.total) === 0 && <span className="sm">{tr('The total is $0: the client will read “Nothing to pay”.')}</span>}</>}
           <span className="sm"><span className="mu">{tr('Job')}:</span> <Link href={`/orders/${i.booking_id}`} lang={job === own ? 'en' : undefined}>{job}</Link>{visit ? <> · {tr('Visit')}: {dateLabel(visit, lang)}</> : null}</span>
         </div>
@@ -249,7 +252,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           {/* keyed by the version and the agreed price it shows: a refresh that brings another price or a teammate's edit
               starts with the box clear, so a tick given for one price never sends the lines against another (Codex Part 6
               review 10) */}
-          {!sayWhy && <Press key={`send-${i.id}-${i.rev ?? ''}-${agreed ?? 'none'}`} action={sendInvoice} className="chips"><input type="hidden" name="id" value={i.id} /><input type="hidden" name="rev" value={i.rev ?? ''} />
+          {wait && <span className="mu sm" role="status">{tr(wait)}</span>}
+          {!wait && !sayWhy && <Press key={`send-${i.id}-${i.rev ?? ''}-${agreed ?? 'none'}`} action={sendInvoice} className="chips"><input type="hidden" name="id" value={i.id} /><input type="hidden" name="rev" value={i.rev ?? ''} />
             {moved
               ? <label className="sm invcheck"><input type="checkbox" name="agreed" value={agreed != null ? (agreed / 100).toFixed(2) : ''} required />{' '}
                   {agreed != null ? tr('I checked the lines against the new agreed price of {now}', { now: usd(agreed / 100) }) : tr('I checked the lines: the job has no agreed price now')}</label>

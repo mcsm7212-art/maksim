@@ -241,7 +241,13 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
   useEffect(() => { const q = (n: string) => formRef.current?.querySelector<HTMLInputElement>(`input[name=${n}]`)?.value; const v = q('name'), l = q('license'); if (v) setName(v); if (l) setLicText(l); }, []);
   const area = areaText(firstArea(I?.polygon, I?.baseLat, I?.baseLng, I?.radius)); // (the map itself comes after the page)
   const areaRef = useRef<HTMLInputElement>(null); const areaAuto = useRef(!I?.area && !prefill?.area);
-  const onTown = (town: string) => { const el = areaRef.current; if (el && (areaAuto.current || !el.value.trim())) { el.value = town.slice(0, 60); areaAuto.current = true; } };
+  const onTown = (town: string) => {
+    const el = areaRef.current;
+    if (!el || (!areaAuto.current && el.value.trim())) return;
+    el.value = town.slice(0, 60);
+    el.dispatchEvent(new Event('input', { bubbles: true })); // keep the town with this tab's draft, even if Save fails
+    areaAuto.current = true;
+  };
 
   return (
     // A wrong price in a folded group: the group opens, so the browser can show its hint at the field (it cannot in a folded one).

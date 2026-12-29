@@ -7,7 +7,8 @@ import { useLang } from './I18n';
 /** Language button in the header (phones too): the current language, a tap opens the three choices. No flags. */
 export default function LangSwitch() {
   const lang = useLang(); const path = usePathname(); const sp = useSearchParams(); const ref = useRef<HTMLDetailsElement>(null);
-  const back = encodeURIComponent(`${path}${sp.size ? `?${sp}` : ''}`);
+  const query = sp.toString();
+  const back = encodeURIComponent(`${path}${query ? `?${query}` : ''}`);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false; };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && ref.current?.open) { ref.current.open = false; ref.current.querySelector('summary')?.focus(); } };
@@ -21,7 +22,10 @@ export default function LangSwitch() {
         <span>{lang.toUpperCase()}</span>
       </summary>
       <span className="acct-menu langs-menu">
-        {LANGS.map((l) => <a key={l.code} rel="nofollow" href={`/lang?to=${l.code}&back=${back}`} aria-current={l.code === lang ? 'true' : undefined} hrefLang={l.code} lang={l.code}>{NAME[l.code]}</a>)}
+        {LANGS.map((l) => <a key={l.code} rel="nofollow" href={`/lang?to=${l.code}&back=${back}`} aria-current={l.code === lang ? 'true' : undefined} onClick={(e) => {
+          // An anchor (#rating, #house, an order step) is client-side only. Keep it on the redirect.
+          e.currentTarget.hash = window.location.hash;
+        }} hrefLang={l.code} lang={l.code}>{NAME[l.code]}</a>)}
       </span>
     </details>
   );

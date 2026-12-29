@@ -9,6 +9,7 @@ import { failed, firstPress, justNow, LOST_PRESS, pressedAgain, refused, WENT_FI
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placedFrom, placePhotos } from '@/lib/photo-place';
 import { ownClosedPhoto, ownPhotoUrl } from '@/lib/photos';
+import { saveProChoice } from '@/lib/pro-save';
 import { safePath } from '@/lib/safe-path';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
@@ -29,16 +30,13 @@ const refresh = (...paths: string[]) => paths.forEach((p) => revalidatePath(p));
 /** Save a pro to "My pros", hide them, or clear (to = ''): only what the button showed (`was`). "Saved" and "Hidden" are one record: an old "Saved" took away what had been
  *  hidden in another tab since, and the pro stood in the search again. */
 export async function setSave(_p: SocialState, f: FormData): Promise<SocialState> {
-  const proId = String(f.get('pro') ?? ''), path = String(f.get('path') ?? '/'), status = ['saved', 'hidden'].find((x) => x === f.get('to')) ?? '', was = ['saved', 'hidden'].find((x) => x === f.get('was'));
+  const proId = String(f.get('pro') ?? ''), path = String(f.get('path') ?? '/'), status = f.get('to'), was = f.get('was');
+  if (status !== '' && status !== 'saved' && status !== 'hidden') return { error: NOT_SAVED };
   const me = await signedIn(path, status === 'hidden' ? 'hide' : 'save'); if (!me) return { error: DEMO };
-  const sb = await supabaseServer();
-  const row = () => sb.from('pro_saves').delete().eq('user_id', me.id).eq('pro_id', proId);
-  const { error } = status ? await sb.from('pro_saves').upsert({ user_id: me.id, pro_id: proId, status }, { onConflict: 'user_id,pro_id' }) : await (was ? row().eq('status', was) : row());
-  if (error) return { error: failed(error, NOT_SAVED, false) };
-  const { data: other, error: silent } = !status && was ? await sb.from('pro_saves').select('status').eq('user_id', me.id).eq('pro_id', proId).maybeSingle() : { data: null, error: null };
-  if (silent) return { error: failed(silent, NOT_SAVED, false) };
+  const error = await saveProChoice(await supabaseServer(), me.id, proId, status, was === 'saved' || was === 'hidden' ? was : undefined);
+  if (error === LOST_PRESS) return { error };
   refresh(path.split(/[?#]/)[0], '/my-pros', '/feed', '/search');
-  return other ? { error: 'Changed in another tab meanwhile. The button shows how it stands now.' } : { ok: 'ok' };
+  return error ? { error } : { ok: 'ok' };
 }
 
 export async function toggleLike(_p: SocialState, f: FormData): Promise<SocialState> {

@@ -58,6 +58,8 @@ export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnl
       if (!readOnly) m.on('click', (e) => setPts((cur) => cur ?? ring([e.latlng.lat, e.latlng.lng], 10)));
       const fit = () => { if (!alive || map.current !== m) return; m.invalidateSize(); draw(); }; // the map may already be closed
       setTimeout(fit, 60); setTimeout(fit, 400);
+      // Leaflet already listens for a window resize. Older browsers can still draw and edit the map.
+      if (typeof ResizeObserver === 'undefined') return;
       const ro = new ResizeObserver(() => { if (alive && map.current === m) m.invalidateSize(); }); ro.observe(box.current);
       m.once('unload', () => ro.disconnect());
     })();

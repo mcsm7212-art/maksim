@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { isLive } from '@/lib/supabase/config';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import LineCard, { linesFor } from '@/components/LineCard';
@@ -70,7 +71,7 @@ export default async function CityPage({ params }: Props) {
             <h2 className="h3">{tr(t === 'other' ? 'Other trades' : TRADES[t].name)}</h2>
             <div className="list">{list.map((l) => <LineCard key={l.key} line={l} city={c.name} />)}
               {!list.length && <div className="card empty">{found[i].some((p) => hidden(p) && isNear(p)) ? <>{tr('No pros to show: you hid or blocked the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></>
-                : <>{tr('No pros here yet. Pros are joining now.')} <Link href={`${search}#alert`}>{tr('Tell me when a new pro joins here')}</Link></>}</div>}
+                : <>{tr('No pros here yet. Pros are joining now.')} {isLive() && <Link href={`${search}#alert`}>{tr('Tell me when a new pro joins here')}</Link>}</>}</div>}
               {n > list.length && <p style={{ margin: 0 }}><Link href={search}>{list.length ? tr(ALL[t], { city: c.name, n }) : tr('See pros farther away ({n})', { n })} →</Link></p>}</div>
           </div>);
       })}

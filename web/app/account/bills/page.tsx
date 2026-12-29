@@ -9,7 +9,7 @@ import { getLang, getT } from '@/lib/i18n';
 import { makeT, type Lang, type T } from '@/lib/i18n-core';
 import { FORMS, nForm, svcName } from '@/lib/i18n-base';
 import { jobWords } from '@/lib/job-name';
-import { clientBill, nothingToPay, overdueDays } from '@/lib/invoices';
+import { clientBill, nothingToPay, overdueDays, paymentRequested } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
@@ -53,7 +53,7 @@ export default async function MyBills() {
   const at = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
   // (a bill of $0 sent before 0103, when the database began to mark them paid, asks for nothing: it stands with the paid ones)
   const free = all.filter((v) => v.status === 'sent' && nothingToPay(v));
-  const toPay = all.filter((v) => v.status === 'sent' && !v.client_paid_at && !nothingToPay(v)).sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));
+  const toPay = all.filter(paymentRequested).sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));
   const told = all.filter((v) => v.status === 'sent' && v.client_paid_at && !nothingToPay(v));
   const paid = [...all.filter((v) => v.status === 'paid').sort((a, b) => at(b.paid_at) - at(a.paid_at)), ...free];
   const voided = all.filter((v) => v.status === 'void').sort((a, b) => at(b.voided_at) - at(a.voided_at));

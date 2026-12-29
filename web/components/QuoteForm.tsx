@@ -725,6 +725,10 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   const lineAsk = lineCents == null ? null : lineCents / 100;
   const adv = said || lineAsk != null ? { amount: said && said.amount == null && lineAsk == null ? null : Math.max(said?.amount ?? 0, lineAsk ?? 0) } : null;
   const blocked = Boolean(why) || Boolean(sumWhy) || Boolean(permitWhy) || Boolean(deal) || (askPermit && ex.permit === 'yes') || (!lic && total >= 1000) || lostJob || lostQuote;
+  // Finish typing a line without accidentally sending the quote on Enter.
+  const typeLine = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault();
+  };
   // Opened from an order, the quote is for that job from the start, with its name and the pro's own price in it: as a new
   // job it would leave the client's order saying that the price comes in the quote.
   const start = () => { const from = jobs.find((j) => j.id === job); if (from) begin(from); setOpen(true); };
@@ -737,7 +741,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
     <ActionForm action={send} className="card formcard quoteform" okText onOk={sent}>
       <input type="hidden" name="conv" value={conv} />
       <b>🧾 {t('Quote')}</b>
-      <label className="f sm">{t('Job')} <input className="inp" name="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('E.g. faucet repair')} /></label>
+      <label className="f sm">{t('Job')} <input className="inp" name="title" onKeyDown={typeLine} required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('E.g. faucet repair')} /></label>
       <div className="chips">
         <select className="inp" name="service" value={ex.service} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('Service')} onChange={(e) => { setEx({ ...ex, service: e.target.value }); fromPrice(e.target.value); }}><option value="">{t('Service (optional)')}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.label}{s.price != null ? ` · ${usdShort(s.price)}${s.unit ? ` ${t(s.unit)}` : ''}` : ''}</option>)}</select>
         {(jobs.length > 0 || lostJob) && <select className="inp" name="booking" value={ex.booking} onChange={(e) => pickJob(e.target.value)} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')} aria-invalid={lostJob || undefined}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t(j.agreed ? 'Change for' : 'Price for')}: {j.label}</option>)}{lostJob && <option value={ex.booking} disabled>{t('A job no longer open for you')}</option>}</select>}
@@ -762,9 +766,9 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
         <div className="lnrow">
           <div className="qline">
             <select className="inp" name="kind" value={l.kind} onChange={(e) => set(i, { kind: e.target.value as Line['kind'] })} aria-label={t('Type')}>{Object.entries(LINE_KINDS).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select>
-            <input className="inp" name="label" value={l.label} onChange={(e) => set(i, { label: e.target.value })} maxLength={80} placeholder={t('Description')} aria-label={t('Description')} aria-invalid={noName[i] || undefined} />
+            <input className="inp" name="label" onKeyDown={typeLine} value={l.label} onChange={(e) => set(i, { label: e.target.value })} maxLength={80} placeholder={t('Description')} aria-label={t('Description')} aria-invalid={noName[i] || undefined} />
             {/* read whole, never cut: the first 12 characters of a pasted "$1,250.50   $200" are a sum too (Codex Part 6 review 17) */}
-            <input className="inp" name="amount" inputMode="decimal" autoComplete="off" value={l.amt} onChange={(e) => set(i, { amt: e.target.value })} placeholder="$" aria-label={t('Amount, $')} aria-invalid={badAmt[i] || undefined} />
+            <input className="inp" name="amount" onKeyDown={typeLine} inputMode="decimal" autoComplete="off" value={l.amt} onChange={(e) => set(i, { amt: e.target.value })} placeholder="$" aria-label={t('Amount, $')} aria-invalid={badAmt[i] || undefined} />
             <button type="button" className="linkbtn xs" onClick={() => dropLine(i)} aria-label={t('Remove line {n}', { n: i + 1 })}>✕</button>
           </div>
           {badAmt[i] && <span className="err xs" role="alert">{t('Type the amount like 12.50.')}</span>}

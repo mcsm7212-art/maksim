@@ -10,11 +10,11 @@ import { requestClosing, visitUnclosed } from './orders';
 import { proOrders, reportsToAnswer } from './order-count';
 import { dayOfVisit, visitDays } from './office-free';
 import { extra, read } from './read';
-import { visitEndMs } from './visit-length';
+import { jobHours, visitEndMs, type VisitLength } from './visit-length';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
-export type TodayJob = { id: string; service_id: string | null; status: string; starts_at: string | null; hours: number | null; created_at: string; address: string | null;
+export type TodayJob = VisitLength & { id: string; service_id: string | null; status: string; starts_at: string | null; hours: number | null; created_at: string; address: string | null;
   /** a job of several days that began before today and stands today too: which of its days this is */
   day?: { n: number; of: number };
   title: string | null; client: string | null; eta_at: string | null;
@@ -27,7 +27,7 @@ export type TodayJob = { id: string; service_id: string | null; status: string; 
   /** a request: when the pro was last asked for an answer (sent, moved by the client, or its time picked) */
   asked_at?: string; /** a request whose time is taken in the pro's own calendar */ busy?: boolean };
 /** A visit kept on the pro's phone for Today with no signal (lib/today-offline.ts), with the client's notes. */
-export type KeptJob = { id: string; service_id: string | null; status: string; starts_at: string | null; hours?: number | null; address: string | null; notes: string | null;
+export type KeptJob = VisitLength & { id: string; service_id: string | null; status: string; starts_at: string | null; address: string | null; notes: string | null;
   title: string | null; client: string | null };
 
 /** The pro's own words for a job: the title of the quote, else of the work photo, else the job of the pro's own list (as in
@@ -100,7 +100,7 @@ export async function proToday(uid: string) {
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
   const [opened, waiting, quoted, billed, rated, finished, summed, own, { data: kept, error: keptErr }, shared, reports] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started), agreed prices without a time.
-    sb.from('bookings').select('id, pro_id, service_id, own_job, status, starts_at, hours, created_at, address, price_estimate, price_usual, price_whole, price_by, urgent_fee, quote_id, ref_photo_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title, conversation_id, decided_at), photo:pro_photos!bookings_ref_photo_id_fkey(title, price), quotes!quotes_booking_id_fkey(status, valid_until)')
+    sb.from('bookings').select('id, pro_id, service_id, own_job, status, starts_at, hours, job_hours, created_at, address, price_estimate, price_usual, price_whole, price_by, urgent_fee, quote_id, ref_photo_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title, conversation_id, decided_at), photo:pro_photos!bookings_ref_photo_id_fkey(title, price), quotes!quotes_booking_id_fkey(status, valid_until)')
       .eq('pro_id', uid).in('status', ['needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
     waitingChats(),
     // Quotes the client has not answered yet (a quote past its "valid until" day can no longer be accepted).
@@ -122,7 +122,7 @@ export async function proToday(uid: string) {
     // Today's and tomorrow's confirmed visits (also the later days of a longer job) and the job under way, with the client's notes: kept on the pro's
     // phone so Today opens with no signal (the "No connection" page lists them; package 7). Not requests: before a visit
     // is confirmed the pro sees only the area of the job.
-    sb.from('bookings').select('id, service_id, own_job, status, starts_at, hours, address, notes, client_name, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title), client:profiles!bookings_client_id_fkey(full_name)')
+    sb.from('bookings').select('id, service_id, own_job, status, starts_at, hours, job_hours, address, notes, client_name, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title), client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', uid).in('status', ['confirmed', 'on_the_way', 'in_progress'])
       .or(`status.neq.confirmed,and(last_day.gte.${new Date(dayStart).toISOString()},starts_at.lt.${new Date(day2End).toISOString()})`)
       .order('starts_at', { ascending: true, nullsFirst: false }).limit(40),
@@ -136,9 +136,9 @@ export async function proToday(uid: string) {
     totals = read<unknown>(summed), mine = read<Record<string, any> | null>(own), projects = read<{ id: string; author_name: string | null; created_at: string }[] | null>(shared);
   const asks = await chatAsks(uid, waiting);
   /** which day of the visit today is: 0 when the visit does not stand today */
-  const dayNow = (b: { starts_at: string | null; hours: number | null }) => (b.starts_at ? dayOfVisit(b.starts_at, b.hours, n.y, n.m, n.d) : 0);
-  const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, hours: b.hours, created_at: b.created_at,
-    ...(dayNow(b) > 1 && { day: { n: dayNow(b), of: visitDays(b.hours) } }),
+  const dayNow = (b: VisitLength & { starts_at: string | null }) => (b.starts_at ? dayOfVisit(b.starts_at, jobHours(b), n.y, n.m, n.d) : 0);
+  const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, job_hours: b.job_hours, hours: b.hours, created_at: b.created_at,
+    ...(dayNow(b) > 1 && { day: { n: dayNow(b), of: visitDays(jobHours(b)) } }),
     address: b.address, title: ownTitle(b), own_job: b.own_job, client: b.client_name ?? null, eta_at: b.eta_at ?? null, unpriced: proPrice(b) == null && !quoteWaits(b.quotes, today),
     price_estimate: b.price_estimate, price_usual: b.price_usual, price_whole: b.price_whole, pro_id: b.pro_id, price_by: b.price_by ?? null, urgent_fee: b.urgent_fee ?? null, quote_id: b.quote_id, ref_photo_id: b.ref_photo_id, photo: b.photo ?? null, waits: quoteWaits(b.quotes, today), chat: b.quote?.conversation_id ?? null, agreed_at: b.quote?.decided_at ?? null }));
   const at = (j: TodayJob) => (j.starts_at ? new Date(j.starts_at).getTime() : Infinity);
@@ -197,7 +197,7 @@ export async function proToday(uid: string) {
     reviews: (revs ?? []).filter((r) => !(Array.isArray(r.review_replies) ? r.review_replies.length : r.review_replies)),
     toInvoice: (done ?? []).filter((b) => !(b.invoices ?? []).some((v: any) => v.status !== 'void')),
     // null when the query failed: then the list already on the phone stays as it is (an empty one would replace it)
-    kept: keptErr || !kept ? null : (kept as any[]).filter((b) => !visitUnclosed(b)).map((b): KeptJob => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, hours: b.hours ?? null, address: b.address,
+    kept: keptErr || !kept ? null : (kept as any[]).filter((b) => !visitUnclosed(b)).map((b): KeptJob => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, job_hours: b.job_hours, hours: b.hours ?? null, address: b.address,
       notes: b.notes ?? null, title: ownTitle(b), client: b.client?.full_name || b.client_name || null })),
   };
 }

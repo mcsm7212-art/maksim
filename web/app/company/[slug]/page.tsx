@@ -20,7 +20,7 @@ import TeamBox from '@/app/admin/TeamBox';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { showStars, STARS_MIN } from '@/lib/levels';
-import { getLoc } from '@/lib/loc';
+import { getLoc, placeForLink } from '@/lib/loc';
 import { signInAgain } from '@/lib/again';
 import { officeBookable, pauseOf, whyNobody } from '@/lib/office';
 import { thumbOf } from '@/lib/photo-info';
@@ -56,6 +56,7 @@ function cheapest(team: Pro[], id: string): { pro: Pro; price: number; min: numb
 export async function generateMetadata({ params }: Props) {
   const c = await getCompany((await params).slug), lang = await getLang(), tr = makeT(lang);
   if (!c) return { title: tr('Company not found'), robots: { index: false } };
+  if (c.isDemo) return { title: `${c.name} · ${tr('Demo profile')}`, robots: { index: false, follow: false } };
   const trade = TRADES[c.trade].name;
   const rating = showStars(c) ? ` ★ ${c.rating!.toFixed(1)} (${c.reviewCount} reviews).` : c.reviewCount > 0 ? ` ${c.reviewCount} review${c.reviewCount > 1 ? 's' : ''}.` : '';
   const description = `${c.name}: ${trade.toLowerCase()} company${c.city ? ` in ${c.city}` : ''}, Bay Area. ${licText(c)}${rating} ${c.about}`.trim().slice(0, 300);
@@ -75,7 +76,9 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const c = await getCompany(slug);
   if (!c) notFound();
   if (c.slug !== slug) redirect(movedTo(`/company/${c.slug}`, sp)); // capital letters in the address
-  const [people, lang, theme, loc, me] = await Promise.all([listPros({ companySlug: slug }), getLang(), getTheme(), getLoc(), getMe()]);
+  const city = placeForLink(sp.loc);
+  const where = city ? `&loc=${encodeURIComponent(city)}` : '';
+  const [people, lang, theme, loc, me] = await Promise.all([listPros({ companySlug: slug }), getLang(), getTheme(), getLoc(city || null), getMe()]);
   const tr = makeT(lang);
   // What a price is for when it is not the whole job: " per hour".
   const per = (id: string) => { const u = priceUnit(serviceById(id)); return u ? ` ${tr(u)}` : ''; };
@@ -143,7 +146,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const reviews = latest.map((r) => ({ ...r, service: (extra.find((x) => x.id === r.id)?.review_job as string | null) ?? r.service }));
   const solo = team.length === 1 ? seen[0] ?? null : null;
   /** The office's request form, with the job already chosen in it. */
-  const office = (id?: string) => `/book?company=${c.slug}${id ? `&svc=${id}` : ''}`;
+  const office = (id?: string) => `/book?company=${c.slug}${id ? `&svc=${id}` : ''}${where}`;
   const paused = closed ? tr('New visits open after NovaFides has approved the company.')
     : !team.length ? tr('This company has no checked technician here yet, so a visit cannot be requested. Ask the office in the chat who can come.') : solo ? tr('{name} is not taking new jobs right now. You can still chat with the office.', { name: callName(solo.name) })
     : tr('No technician is taking new jobs right now. You can still chat with the office.');
@@ -232,7 +235,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
               <h1 style={{ margin: '6px 0 0', fontSize: 'clamp(28px,5vw,44px)' }}>{c.name}</h1>
               <div className="mu sm">{[c.city, c.since ? tr('since {y}', { y: c.since }) : ''].filter(Boolean).join(' · ')}</div>
               {/* California: the license line in the header, linked to the state record; without one, what that means. */}
-              <div className="co-lic"><LicenseTag license={c.license} state={c.licenseState ?? (c.license ? 'verified' : 'none')} tr={tr} />
+              <div className="co-lic">{c.isDemo ? <span className="badge p">{tr('Demo profile')}</span> : <LicenseTag license={c.license} state={c.licenseState ?? (c.license ? 'verified' : 'none')} tr={tr} />}
                 {c.license && row?.license_checked_at && <span className="hchk">{tr('license checked {date}', { date: monthLabel(row.license_checked_at, lang) })}</span>}</div>
             </div>
           </div>
@@ -283,9 +286,9 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           {/* With a job chosen: first those who do it, with their own price for it, then the rest of the team. */}
           {svc && able.length > 0 && !solo && <p className="mu sm" style={{ marginTop: -6 }}>{svcName(svc, lang)}: {nForm(able.length, lang, FORMS.techsDo)}</p>}
           <div className="list">
-            {able.map((p) => <ProCard key={p.id} pro={p} serviceId={svc!.id} next={openSlots(p, 7)[0] ?? null} showNext={!staff && !closed} />)}
+            {able.map((p) => <ProCard key={p.id} pro={p} loc={city} serviceId={svc!.id} next={openSlots(p, 7)[0] ?? null} showNext={!staff && !closed} />)}
             {svc && !solo && !elsewhere && rest.length > 0 && <h3 className="res-part">{able.length ? tr('Others on the team: this job is not in their list') : tr('They do not list this job, but they may take it: ask.')}</h3>}
-            {rest.map((p) => <ProCard key={p.id} pro={p} next={openSlots(p, 7)[0] ?? null} showNext={!staff && !closed} />)}
+            {rest.map((p) => <ProCard key={p.id} pro={p} loc={city} next={openSlots(p, 7)[0] ?? null} showNext={!staff && !closed} />)}
           </div>
         </div>}
 
@@ -293,7 +296,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           <h2>{tr('Work photos')} <small>{photos.length}</small></h2>
           <div className="co-photos">
             {photos.map((x) => (
-              <Link key={x.id} href={`/pro/${x.pro.slug}?photo=${x.id}`}>
+              <Link key={x.id} href={`/pro/${x.pro.slug}?photo=${x.id}${where}`}>
                 <img src={thumbOf(x.url)} alt={x.title || x.caption || tr('Work photo')} loading="lazy" />
                 <span className="xs">{x.title ? <b lang="en">{x.title}</b> : null}<span className="mu">{x.pro.name}</span></span>
               </Link>
@@ -307,7 +310,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             <p className="mu xs" style={{ marginTop: -6 }}>{tr('The lowest price a technician here set for the job: the request goes to that technician. The exact price is agreed in a quote before work starts; sales tax on materials may be added.')}</p>
             <div className="card co-prices">
               {prices.map((p) => (
-                <Link key={p.id} href={`/book?pro=${p.pro.slug}&svc=${p.id}`}>
+                <Link key={p.id} href={`/book?pro=${p.pro.slug}&svc=${p.id}${where}`}>
                   <span>{p.name}<br /><span className="mu xs">{tr('price set by {name}', { name: p.pro.name })}{p.min != null ? ` · ${tr('Takes jobs from {sum}', { sum: usd(p.min) })}` : ''}</span></span>
                   <b className="num">{tr('from')} {usd(p.price)}{per(p.id)}</b>
                 </Link>

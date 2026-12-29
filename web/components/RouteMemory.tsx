@@ -108,7 +108,8 @@ function restore(y: number, k: string) {
 export default function RouteMemory() {
   const path = usePathname(); const sp = useSearchParams();
   useEffect(() => {
-    const now = path + (sp.size ? `?${sp}` : '');
+    const query = sp.toString();
+    const now = path + (query ? `?${query}` : '');
     stopRestore?.();
     try {
       const m = readHist(); const st = history.state as ({ nfk?: string; __NA?: boolean } & Record<string, unknown>) | null;

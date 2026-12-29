@@ -13,6 +13,8 @@ export const PRICE_CAPS = ['200', '400', '800', '1500'];
 export const DAY_FILTERS = ['today', 'tomorrow', 'weekend'];
 /** Companies or independent pros: a switch over the list, not a filter in the panel, and never remembered. */
 export const KIND_FILTERS = ['co', 'solo'];
+/** Use the same rule on both sides. Older cookies may still contain a day or a type of pro. */
+export const lastingFilters = (filters: string[]) => filters.filter((k) => FILTERS.includes(k) && !DAY_FILTERS.includes(k) && !KIND_FILTERS.includes(k));
 export const FILTER_GROUPS: [string, [string, string][]][] = [
   ['When', [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['weekend', 'Weekend'], ['urgent', '⚡ Urgent calls']]],
   ['Where', [['area', '📍 Works in my area']]],

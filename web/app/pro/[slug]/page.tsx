@@ -30,7 +30,7 @@ import { INSURANCE } from '@/lib/insurance';
 import { colorWord } from '@/lib/colors';
 import { JOBS_COUNTER_MIN, levelOf, showStars, showStats, STARS_MIN, STATS_MIN_JOBS, STATS_MIN_REVIEWS } from '@/lib/levels';
 import { listSaves, myBlocked } from '@/lib/list-saves';
-import { getLoc } from '@/lib/loc';
+import { getLoc, placeForLink } from '@/lib/loc';
 import { lineKey, type Line } from '@/lib/results';
 import { dateLabel, monthLabel, pacificParts, slotLabel, shortDay } from '@/lib/time';
 import { getLang } from '@/lib/i18n';
@@ -95,6 +95,7 @@ export async function generateMetadata({ params, searchParams }: Props) {
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const pro = await getPro(slug), tr = makeT(await getLang());
   if (!pro) return { title: tr('Pro not found'), robots: { index: false } };
+  if (pro.isDemo) return { title: `${pro.name} · ${tr('Demo profile')}`, robots: proRobots(pro) };
   const trade = tradeLabel(pro);
   const rating = showStars(pro) ? ` ★ ${pro.rating!.toFixed(1)} (${pro.reviewCount} reviews).` : pro.reviewCount > 0 ? ` ${pro.reviewCount} review${pro.reviewCount > 1 ? 's' : ''}.` : '';
   // California: a pro without a checked license says so in every listing, link previews included.
@@ -240,7 +241,10 @@ export default async function ProPage({ params, searchParams }: Props) {
   const heroTitle = showJobs && heroJobs.every((j) => j.done > 0) ? tr('Popular jobs') : heroAsk ? tr('What {name} does', { name: first }) : tr('Starting prices');
   const minLine = pro.minJob ? tr('Takes jobs from {sum}', { sum: usd(pro.minJob) }) : null;
   const heroNote = [heroAsk && tr('Price on request'), (heroAsk || heroJobs.some((j) => j.raised || (j.per && (pro.minJob ?? 0) > (j.v ?? 0)))) && minLine, feeLine].filter(Boolean).join(' · ');
-  const loc = await getLoc();
+  const city = placeForLink(sp.loc);
+  const place: Record<string, string> = city ? { loc: city } : {};
+  const where = city ? `&loc=${encodeURIComponent(city)}` : '';
+  const loc = await getLoc(city || null);
   const alsoMap = pro.isDemo ? new Map<string, number>() : await alsoChosen(pro.id, 6);
   // In the order of every list of pros on the site (a good reputation first, then the nearest); how many clients chose
   // each one is said on the card.
@@ -274,7 +278,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const rsort = sp.rsort === 'low' || sp.rsort === 'high' ? sp.rsort : 'new';
   const rstars = /^[1-5]$/.test(sp.rstars ?? '') ? Number(sp.rstars) : 0;
   const rq = (patch: Record<string, string>) => {
-    const u = new URLSearchParams({ ...(svcId ? { svc: svcId } : {}), ...(rsort !== 'new' ? { rsort } : {}), ...(rstars ? { rstars: String(rstars) } : {}), ...patch });
+    const u = new URLSearchParams({ ...place, ...(svcId ? { svc: svcId } : {}), ...(rsort !== 'new' ? { rsort } : {}), ...(rstars ? { rstars: String(rstars) } : {}), ...patch });
     for (const [k, v] of [...u]) if (!v) u.delete(k);
     const qs = u.toString(); return `/pro/${pro.slug}${qs ? `?${qs}` : ''}#reviews`;
   };
@@ -320,11 +324,12 @@ export default async function ProPage({ params, searchParams }: Props) {
   const nv = howMany(sp.nb), { list: votes, more: moreVotes } = cut(me?.role === 'admin' ? await votesOf(pro.id, nv + 1) : [], nv); // the owner of the site: who recommends, to remove a false one
   const postAsks = isOwner ? await askedAfter(posts.map((p) => p.id)) : new Map<string, number>();
   if (notes.length) await notesSeen(await supabaseServer(), page, notes);
-  const bookHref = (t?: string) => `/book?pro=${pro.slug}${svcId ? `&svc=${svcId}` : ''}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
-  const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
+  const context = (svcId ? `&svc=${svcId}` : '') + where;
+  const bookHref = (t?: string) => `/book?pro=${pro.slug}${context}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
+  const estHref = `/book?pro=${pro.slug}&estimate=1${context}`;
   // A job of the list or one of the pro's own: the form opens with that job chosen.
-  const jobHref = (j: { book: string }) => `/book?pro=${pro.slug}&${j.book}`;
-  const q = (patch: Record<string, string>) => `/pro/${pro.slug}?${new URLSearchParams({ ...(svcId ? { svc: svcId } : {}), ...patch })}`;
+  const jobHref = (j: { book: string }) => `/book?pro=${pro.slug}&${j.book}${where}`;
+  const q = (patch: Record<string, string>) => `/pro/${pro.slug}?${new URLSearchParams({ ...place, ...(svcId ? { svc: svcId } : {}), ...patch })}`;
   const selSvc = svcId ? serviceById(svcId) : undefined;
   const { v: selPrice, raised: selRaised, per: selPer } = lift(svcId ? proPrice(pro, svcId) : null, svcId ?? null);
   // The number in the price box: the chosen job's, else the lowest the pro set.
@@ -345,7 +350,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const switchTo = (l: Line, back: boolean) => {
     const set = l.team.flatMap((c) => (c.price != null ? [c.price] : []));
     return (
-      <Link scroll={Boolean(l.co)} href={`${l.co ? `/company/${l.co.slug}` : `/pro/${l.team[0].p.slug}`}?svc=${svcId}`}>
+      <Link scroll={Boolean(l.co)} href={`${l.co ? `/company/${l.co.slug}` : `/pro/${l.team[0].p.slug}`}?svc=${svcId}${where}`}>
         {back && <i aria-hidden>‹</i>}
         <span className="yt-who"><span>{l.co?.name ?? callName(l.team[0].p.name)}</span>{' '}{set.length > 0 && <span className="num">{l.team.length > 1 ? `${tr('from')} ` : ''}{usd(Math.min(...set))}{selPer}</span>}</span>
         {!back && <i aria-hidden>›</i>}
@@ -386,7 +391,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           ? <>{licenseNeeded(asked) ? tr('In California “{job}” needs a contractor license, so {name} can’t take it.', { job: svcName(asked, lang), name: first }) : tr(LICENSE_WHY.price)}
               <span className="nh-go"><Link href={`/search?svc=${asked.id}`}>{tr('Who can take it')} →</Link></span></>
           : <>{tr('{name} does not list “{job}”.', { name: first, job: svcName(asked, lang) })}
-              <span className="nh-go">{takesVisits(pro) && !pro.servicesOff?.includes(asked.id) && (asked.trade === pro.trade || (pro.trade === 'handyman' && asked.handymanOk)) && <Link href={`/book?pro=${pro.slug}&svc=${asked.id}&estimate=1`}>{tr('Ask if they take it')} →</Link>}
+              <span className="nh-go">{takesVisits(pro) && !pro.servicesOff?.includes(asked.id) && (asked.trade === pro.trade || (pro.trade === 'handyman' && asked.handymanOk)) && <Link href={`/book?pro=${pro.slug}&svc=${asked.id}&estimate=1${where}`}>{tr('Ask if they take it')} →</Link>}
                 <Link href={`/search?svc=${asked.id}`}>{tr('See who does it')} →</Link></span></>}</p>}
         <div className="ph3 phero2 pf-hero">
           <div style={{ minWidth: 0 }}>
@@ -406,14 +411,14 @@ export default async function ProPage({ params, searchParams }: Props) {
               ? <><Stars n={pro.rating!} label={tr('{n} of 5 stars', { n: pro.rating!.toFixed(1) })} /> <b className="num">{pro.rating!.toFixed(1)}</b> · {nForm(pro.reviewCount, lang, FORMS.reviewsN)}</>
               : pro.reviewCount > 0 ? nForm(pro.reviewCount, lang, FORMS.reviewsN) : tr('No reviews yet')}</a>
             {pro.company
-              ? <Link className="pco" style={{ ['--pl' as string]: longWord(line) }} href={`/company/${pro.company.slug}${selSvc ?? asked ? `?svc=${(selSvc ?? asked)!.id}` : ''}`}>{line.toUpperCase()}<b>.</b></Link>
+              ? <Link className="pco" style={{ ['--pl' as string]: longWord(line) }} href={`/company/${pro.company.slug}${selSvc ?? asked ? `?svc=${(selSvc ?? asked)!.id}${where}` : city ? `?loc=${encodeURIComponent(city)}` : ''}`}>{line.toUpperCase()}<b>.</b></Link>
               : <span className="pco" style={{ ['--pl' as string]: longWord(line, role) }}>{line.toUpperCase()}{role && <><br />{role.toUpperCase()}</>}<b>.</b></span>}
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · {tr('San Francisco Bay Area')}</div>}
             {iBlocked && <p className="note sm blocked-top">🚫 {tr('You blocked this person.')} <a href="#block">{tr('Unblock')}</a></p>}
             {/* Laptop and tablet: the two main buttons on the first screen (a phone has them in the bar at the bottom). */}
             <div className="hero-cta">
               {takes && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
-              {noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
+              {noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
                 : <Press action={openChat} nav className="hero-chat"><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></Press>}
             </div>
           </div>
@@ -427,7 +432,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               : null}
             {selSvc
               ? <div className="yourtask">
-                  <small>{tr('Your task')} · <Link href={`/pro/${pro.slug}#prices`} scroll={false}>{tr('Change')}</Link></small>
+                  <small>{tr('Your task')} · <Link href={`/pro/${pro.slug}${city ? `?loc=${encodeURIComponent(city)}` : ''}#prices`} scroll={false}>{tr('Change')}</Link></small>
                   <span className="yt-row"><b>{svcName(selSvc, lang)}</b>{selPrice != null ? <b className="num">{usd(selPrice)}{selPer && <small className="mu">{selPer}</small>}</b> : <b className="yt-ask">{tr('Price on request')}</b>}</span>
                   {/* The price is the pro's smallest job, or there is no price: the least this pro comes for, as on the card. */}
                   {minLine && (selMin || selPrice == null) && <span className="mu xs">{minLine}</span>}
@@ -461,8 +466,8 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         {/* Each check says when, and opens "What NovaFides checked" below (the license is under the name, linked to CSLB). */}
         <div className="tchips">
-          {pro.verified.id && <CheckChip target="checked" className="tchip">{tr('ID checked')}{pro.checkedAt.id ? ` · ${monthLabel(pro.checkedAt.id, lang)}` : ''}</CheckChip>}
-          {ins && <CheckChip target="checked" className="tchip">{tr(ins.chip)}{pro.checkedAt.insured ? ` · ${tr('seen {date}', { date: monthLabel(pro.checkedAt.insured, lang) })}` : ''}</CheckChip>}
+          {!pro.isDemo && pro.verified.id && <CheckChip target="checked" className="tchip">{tr('ID checked')}{pro.checkedAt.id ? ` · ${monthLabel(pro.checkedAt.id, lang)}` : ''}</CheckChip>}
+          {!pro.isDemo && ins && <CheckChip target="checked" className="tchip">{tr(ins.chip)}{pro.checkedAt.insured ? ` · ${tr('seen {date}', { date: monthLabel(pro.checkedAt.insured, lang) })}` : ''}</CheckChip>}
           {pro.languages.length > 0 && <span className="tchip">{pro.languages.map((l) => tr(l)).join(', ')}</span>}
         </div>
         {/* Links to the parts clients look for, near the top (Part 8, DT-3): one row, only the parts this page has. */}
@@ -474,7 +479,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           {pro.serviceArea && <a href="#area">{tr('Area')}</a>}
         </nav>
 
-        <details className="card trustinfo" id="checked">
+        {!pro.isDemo && <details className="card trustinfo" id="checked">
           <summary className="sum-ic"><Ic3d name="verified" size={30} />{tr('What NovaFides checked')}</summary>
           <ul>
             {pro.unchecked && <li className="n"><b>{tr('New profile')}</b>: {tr('{name} joined NovaFides recently, and NovaFides has not checked the profile yet. What is checked appears here with the date.', { name: first })}</li>}
@@ -490,7 +495,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             <li className="i"><b>{tr('Experience and skills')}</b>: {tr('written by the pro')}</li>
           </ul>
           <span className="mu xs">{tr('A check confirms the item at that date. It is not a guarantee of future work; if something goes wrong, use “Report a problem” in the order.')}</span>
-        </details>
+        </details>}
         {me?.role === 'admin' && <TeamBox kind="pro" id={pro.id} tr={tr} lang={lang} />}
         {barred && !isOwner && <div className="note" style={{ marginTop: 16 }}>{tr(minWhy(pro), { name: first, sum: usd(pro.minJob!) })} <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}`}>{tr('Find another pro')} →</Link></div>}
         {!barred && !pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{pro.pausedUntil ? tr('{name} is not taking new jobs right now: back on {date}. You can still send a message.', { name: first, date: shortDay(pro.pausedUntil, lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
@@ -525,9 +530,9 @@ export default async function ProPage({ params, searchParams }: Props) {
               {takes && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
               {takes && <span className="mu xs cta-hint">{tr('The pro confirms the visit. Nothing is booked until then.')}</span>}
               {takes && <Link className="btn ghost" href={estHref}>{tr('Ask for estimate')}</Link>}
-              {noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
+              {noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
                 : <Press action={openChat} nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></Press>}
-              <Link className="btn ghost" href={`/callback?pro=${pro.slug}`}>📞 {tr('Request a call back')}</Link>
+              <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}`}>📞 {tr('Request a call back')}</Link>
               {phone && !callsPaused && <div className="callrow">
                 {pro.isDemo ? <span className="btn ghost off">📞 {phone}</span> : <a className="btn ghost" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>📞 {tr('Call')} {phone}</a>}
                 {callText && <span className="mu xs">{callOpen ? <><i className="dot-live" aria-hidden /> {tr('Takes calls now')} · </> : <>{tr('Not taking calls right now')} · </>}{tr('Calls')}: {callText}</span>}

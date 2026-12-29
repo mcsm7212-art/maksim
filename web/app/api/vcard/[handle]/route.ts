@@ -1,4 +1,4 @@
-import { TRADES, tradeLabel } from '@/lib/catalog';
+import { tradeLabel } from '@/lib/catalog';
 import { getPro, resolveHandle } from '@/lib/data';
 import { siteUrl } from '@/lib/site';
 
@@ -10,9 +10,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ handle:
   if (!pro) return new Response('Not found', { status: 404 });
   const url = `${await siteUrl()}/${pro.slug}`;
   const [first, ...rest] = pro.name.split(' ');
-  const title = `${tradeLabel(pro)}${pro.license ? ` · CSLB #${pro.license}${pro.licenseFrom === 'company' ? ' (company license)' : ''}` : ''}`;
-  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `N:${esc(rest.join(' '))};${esc(first)};;;`, `FN:${esc(pro.name)}`,
-    `TITLE:${esc(title)}`, `URL:${url}`, `NOTE:${esc(`${pro.photos.length && pro.reviewCount ? 'Book online, see work photos and reviews' : 'Book online'}: ${url}`)}`];
+  const title = pro.isDemo ? `Demo profile · ${tradeLabel(pro)}` : `${tradeLabel(pro)}${pro.license ? ` · CSLB #${pro.license}${pro.licenseFrom === 'company' ? ' (company license)' : ''}` : ''}`;
+  const note = pro.isDemo ? 'Demo profile. Requests cannot be sent.' : pro.photos.length && pro.reviewCount ? 'Book online, see work photos and reviews' : 'Book online';
+  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `N:${esc(rest.join(' '))};${esc(first)};;;`, `FN:${esc(pro.isDemo ? `[Demo] ${pro.name}` : pro.name)}`,
+    `TITLE:${esc(title)}`, `URL:${url}`, `NOTE:${esc(`${note} ${url}`)}`];
   // the company they work in, or their own business name; a pro without either is not an employee of the site that names them
   const org = pro.company?.name ?? pro.businessName; if (org) lines.push(`ORG:${esc(org)}`);
   if (pro.photoUrl?.startsWith('https://')) lines.push(`PHOTO;VALUE=URI:${pro.photoUrl}`);

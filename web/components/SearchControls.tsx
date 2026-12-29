@@ -2,18 +2,17 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useT } from './I18n';
-import { DAY_FILTERS, FILTER_GROUPS, FILTER_LABEL, KIND_FILTERS, PRICE_CAPS, SORT_LABEL, SORTS } from '@/lib/search-ui';
+import { DAY_FILTERS, FILTER_GROUPS, FILTER_LABEL, KIND_FILTERS, lastingFilters, PRICE_CAPS, SORT_LABEL, SORTS } from '@/lib/search-ui';
 
 type Pick = { sort: string; f: string[]; lang: string; max: string };
 const isKind = (f: string) => KIND_FILTERS.includes(f);
 /** Remembered for the next visit (the page brings back the sort, filters and language, not a day or a price cap; the
  *  switch between companies and independent pros belongs to this search only). */
 const remember = (x: Pick) => {
-  const keep = new URLSearchParams(); const f = x.f.filter((k) => !isKind(k));
+  const keep = new URLSearchParams(); const f = lastingFilters(x.f);
   if (x.sort && x.sort !== 'best') keep.set('sort', x.sort);
   if (f.length) keep.set('f', f.join(','));
   if (x.lang) keep.set('lang', x.lang);
-  if (x.max) keep.set('max', x.max);
   try { document.cookie = `nf_sf=${encodeURIComponent(keep.toString())}; path=/; max-age=31536000; samesite=lax`; } catch { /* cookies off */ }
 };
 
@@ -104,7 +103,8 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
   // On a wide screen the place is asked in the search box above; this line shows there only after a tap on "Nearest".
   useEffect(() => { if (nearAsked) whereRef.current?.focus(); }, [nearAsked]);
   const byOrder = (k: string) => { const a = to({ sort: k }); return k !== 'near' || place ? a : { ...a, onClick: (e: MouseEvent<HTMLAnchorElement>) => { e.preventDefault(); setNearAsked(true); whereRef.current?.focus(); } }; };
-  const askPlace: Pick = nearAsked ? { ...now, sort: 'near' } : now;
+  // On phones this form is visible even without a tap on Nearest. Its submit button always promises that order.
+  const askPlace: Pick = { ...now, sort: 'near' };
   const goPlace = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); const v = whereRef.current?.value.trim().slice(0, 40) ?? ''; if (!v) { whereRef.current?.focus(); return; }
     const p = address(askPlace); p.set('loc', v); window.dispatchEvent(new Event('nf-nav')); router.push(`${path}?${p}`);

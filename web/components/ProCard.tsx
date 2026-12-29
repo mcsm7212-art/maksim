@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { placeForLink } from '@/lib/loc';
 import { extList } from '@/lib/ext-sites';
 import { canTakeJob, marketMid, priceUnit, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import { atLeast, leastCost, takesVisits } from '@/lib/pro-price';
@@ -64,10 +65,11 @@ export default async function ProCard({ pro, serviceId, own: ownJob, saved, reas
   const low = serviceId ? null : ownJob ? ofOwn(pro, ownJob) : lowestOffer(pro, lang), own = serviceId ? proPrice(pro, serviceId) : low?.set ?? null, price = serviceId ? atLeast(pro, own, serviceId) : low?.price ?? null;
   const unit = serviceId ? priceUnit(serviceById(serviceId)) : low?.per, per = unit ? ` ${tr(unit)}` : '';
   const q = new URLSearchParams(); if (serviceId) q.set('svc', serviceId);
+  const city = placeForLink(loc); if (city) q.set('loc', city);
   // At most four marks, the ones a client decides by first: what the pro may legally take, whether NovaFides checked
   // the profile, the reviews; then the client's own mark. The pro's text (English only) and photos are on the profile.
   const badges = [
-    pro.license ? <span key="lic" className="badge ok" title={`CSLB #${pro.license}`}>CSLB #{pro.license}{pro.licenseFrom === 'company' ? ` · ${tr('company license')}` : ''}</span>
+    pro.isDemo ? null : pro.license ? <span key="lic" className="badge ok" title={`CSLB #${pro.license}`}>CSLB #{pro.license}{pro.licenseFrom === 'company' ? ` · ${tr('company license')}` : ''}</span>
       : <span key="lic" className="badge n" title={tr('Without a CSLB license: jobs under $1,000 with materials, no permit')}>{tr(pro.licenseState === 'pending' ? 'License not checked yet · jobs under $1,000' : pro.licenseState === 'expired' ? 'License expired · jobs under $1,000' : 'No contractor license · jobs under $1,000')}</span>,
     pro.unchecked && <span key="unc" className="badge p">{tr('New · not checked yet')}</span>,
     showStars(pro) ? <span key="rev" className="badge cu">★ {pro.rating!.toFixed(1)} · {pro.reviewCount}</span> : pro.reviewCount > 0 ? <span key="rev" className="badge n">{tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount })}</span> : !pro.unchecked && <span key="rev" className="badge n">{tr('New')}</span>,
@@ -77,7 +79,7 @@ export default async function ProCard({ pro, serviceId, own: ownJob, saved, reas
   // When the pro is free is the fact clients choose by, and the next step: a tap opens the booking form with that time. Without
   // one the form is opened to ask for a time. A paused pro and a demo have their own label instead.
   const when = next ? tr('Free {when}', { when: dayClock(next, tr) }) : tr('Ask for a time');
-  const go = new URLSearchParams({ pro: pro.slug, ...(serviceId ? { svc: serviceId } : ownJob ? { own: ownJob.name } : {}), ...(next ? { t: next } : {}), ...(loc ? { loc } : {}) });
+  const go = new URLSearchParams({ pro: pro.slug, ...(serviceId ? { svc: serviceId } : ownJob ? { own: ownJob.name } : {}), ...(next ? { t: next } : {}), ...(city ? { loc: city } : {}) });
   const step = showNext && !pro.isDemo && takesVisits(pro)
     ? <Link className="pc-go" href={`/book?${go}`} prefetch={false} aria-label={`${when} · ${pro.name}`} title={next ? undefined : tr(pro.busyUnknown ? 'Open times could not be checked: ask the pro' : 'No open time this week: ask for a time')}>📅 {when} <span aria-hidden>›</span></Link> : null;
   return (

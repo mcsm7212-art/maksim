@@ -16,11 +16,13 @@ import PageOf from '@/components/PageOf';
 import { getMe } from '@/lib/auth';
 import { takesVisits } from '@/lib/pro-price';
 import { read } from '@/lib/read';
+import { placeForLink } from '@/lib/loc';
+import { serviceById } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificParts } from '@/lib/time';
 
-export async function generateMetadata({ searchParams }: { searchParams: Promise<{ pro?: string; msg?: string }> }) {
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ pro?: string; msg?: string; svc?: string; loc?: string }> }) {
   const sp = await searchParams; const tr = makeT(await getLang());
   const pro = sp.pro ? await getPro(sp.pro) : null;
   const title = !pro ? tr('Contact a pro') : sp.msg ? tr('Write to {name}', { name: pro.name }) : tr('Ask {name} to call you back', { name: pro.name });
@@ -28,7 +30,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 }
 
 /** Request a call back (or, with ?msg=1, write a first message). On demo profiles the form is shown but sending is off. */
-export default async function Callback({ searchParams }: { searchParams: Promise<{ pro?: string; msg?: string }> }) {
+export default async function Callback({ searchParams }: { searchParams: Promise<{ pro?: string; msg?: string; svc?: string; loc?: string }> }) {
   const sp = await searchParams; const tr = await getT();
   const pro = sp.pro ? await getPro(sp.pro) : null; if (!pro) notFound();
   const first = callName(pro.name); const msg = Boolean(sp.msg); // "Tom", but a business name whole ("Bay Test Plumbing", never "Bay")
@@ -37,7 +39,10 @@ export default async function Callback({ searchParams }: { searchParams: Promise
   const notePro = pro.license && pro.trade !== 'handyman' ? null : { name: first, trade: pro.trade, license: pro.license, minJob: pro.minJob, prices: Object.fromEntries(pro.services.flatMap((x) => (x.price != null ? [[x.id, x.price]] : []))) };
   const meNow = isLive() ? await getMe() : null; const guest = isLive() && !meNow;
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim()); // sign-in asks no name: ask it with the first request
-  const here = `/callback?pro=${pro.slug}${msg ? '&msg=1' : ''}`, late = pacificParts(new Date()).h >= 20; // (late in the evening "Today" is over, as on the booking form)
+  const city = placeForLink(sp.loc), svc = serviceById(sp.svc ?? '');
+  const query = new URLSearchParams({ ...(svc ? { svc: svc.id } : {}), ...(city ? { loc: city } : {}) });
+  const context = query.size ? `&${query}` : '';
+  const here = `/callback?pro=${pro.slug}${context}${msg ? '&msg=1' : ''}`, late = pacificParts(new Date()).h >= 20; // (late in the evening "Today" is over, as on the booking form)
   // Nothing to fill in for one's own page, or for a pro I blocked (the database would refuse it at the very end).
   const mine = meNow?.id === pro.id;
   const iBlocked = meNow && !mine && !pro.isDemo ? Boolean(read(await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', meNow.id).eq('blocked_id', pro.id).maybeSingle())) : false;
@@ -49,7 +54,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
         <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? (pro.inCompany ? tr('Technician at a company') : pro.businessName ?? tr('Independent pro'))}{pro.callHours ? ` · ${tr('Calls')}: ${pro.callHours}` : ''}</span>
           {!pro.isDemo && <><br /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} company={pro.licenseFrom === 'company'} /></>}</span>
-        <Link href={`/${pro.slug}`} className="btn ghost sm side" style={{ justifySelf: 'start' }}>{tr('Profile')}</Link>
+        <Link href={`/${pro.slug}${query.size ? `?${query}` : ''}`} className="btn ghost sm side" style={{ justifySelf: 'start' }}>{tr('Profile')}</Link>
       </div>
       {!pro.accepting && !pro.isDemo && !mine && !iBlocked && <div className="note" style={{ marginBottom: 14 }}>⏸ {tr('{name} is not taking new jobs right now and may not answer soon. You can still write.', { name: first })}</div>}
       {pro.isDemo && <div className="note" style={{ marginBottom: 14 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
@@ -77,7 +82,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
         {guest && !pro.isDemo && <GuestGate cta={msg ? tr('Send') : tr('Ask {name} to call me', { name: first })} loginNext={here} />}
         <button className="btn" disabled={pro.isDemo}>{msg ? tr('Send') : tr('Ask {name} to call me', { name: first })}</button>
       </CallForm>}
-      {!mine && !iBlocked && <p className="mu xs" style={{ marginTop: 12 }}><Link href={`/book?pro=${pro.slug}&estimate=1`}>{tr('Ask for estimate')}</Link>{(pro.isDemo || takesVisits(pro)) && <> · <Link href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link></>}</p>}
+      {!mine && !iBlocked && <p className="mu xs" style={{ marginTop: 12 }}><Link href={`/book?pro=${pro.slug}${context}&estimate=1`}>{tr('Ask for estimate')}</Link>{(pro.isDemo || takesVisits(pro)) && <> · <Link href={`/book?pro=${pro.slug}${context}`}>{tr('Request a time')}</Link></>}</p>}
     </div></section>
   );
 }

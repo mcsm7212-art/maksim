@@ -19,4 +19,4 @@ export const FRIEND_SAY: Record<string, { ok: boolean; text: string }> = {
   error: { ok: false, text: 'Could not save. Try again.' },
 };
 /** The sentence for the word in the address; `off`: this person has switched these notifications off, so none is promised. */
-export const friendSay = (say: string | null | undefined, off = false) => (say && Object.hasOwn(FRIEND_SAY, say) ? FRIEND_SAY[say === 'sent' && off ? 'sent-off' : say] : undefined);
+export const friendSay = (say: string | null | undefined, off = false) => (say && Object.prototype.hasOwnProperty.call(FRIEND_SAY, say) ? FRIEND_SAY[say === 'sent' && off ? 'sent-off' : say] : undefined);

@@ -26,7 +26,7 @@ export default async function Companies() {
   const order = inOrder('best', pacificToday());
   const list = all.map((c) => ({ c, r: standing(c, loc.pt) })).sort((a, b) => order(a.r, b.r)).map((x) => x.c);
   // "Licensed companies" only while every company listed has a checked license (one without may be listed, marked).
-  const allLicensed = list.length > 0 && list.every((c) => c.license);
+  const allLicensed = list.length > 0 && list.every((c) => !c.isDemo && c.license);
   return (
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr(allLicensed ? 'Licensed companies' : 'Bay Area companies')}</div><h1 className="pt h-ic"><Ic3d name="company" size={54} />{tr('Companies')}</h1>
@@ -39,7 +39,7 @@ export default async function Companies() {
             <h2>{c.name}</h2>
             <span className="mu sm">{[tr(TRADES[c.trade].name), c.city, c.since ? tr('since {y}', { y: c.since }) : ''].filter(Boolean).join(' · ')}</span>
             {/* The license line on every card (plain text: the card is one link); the team's rating from 3 reviews. */}
-            <LicenseTag license={c.license} state={c.licenseState ?? (c.license ? 'verified' : 'none')} tr={tr} plain className="lic-tag xs" />
+            {c.isDemo ? <span className="badge p">{tr('Demo profile')}</span> : <LicenseTag license={c.license} state={c.licenseState ?? (c.license ? 'verified' : 'none')} tr={tr} plain className="lic-tag xs" />}
             {showStars(c) ? <span className="badge cu" style={{ alignSelf: 'flex-start' }}>★ {c.rating!.toFixed(1)} · {nForm(c.reviewCount, lang, FORMS.reviewsN)}</span>
               : c.reviewCount > 0 ? <span className="mu xs">{nForm(c.reviewCount, lang, FORMS.reviewsN)}</span> : null}
           </Link>

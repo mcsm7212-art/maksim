@@ -6,6 +6,11 @@ import { parseMoney, parseQty } from '@/lib/money';
 
 /** A line as typed: the quantity and the price stay text while typing ("12." is fine until the next key). */
 export type Row = { kind: InvLine['kind']; description: string; qty: string; price: string };
+/** Prices in the form are unsigned. A stored credit can have either sign, and the kind already carries it. */
+export const invoiceRows = (lines: InvLine[], editing: boolean): Row[] => lines.map((l) => ({
+  kind: l.kind, description: l.description, qty: l.qty ? String(l.qty) : '',
+  price: Number(l.price) || (editing && l.description) ? Math.abs(Number(l.price)).toFixed(2) : '',
+}));
 /** What is typed into one form of a bill and not on the site yet, kept in this browser as the quote form keeps its own: it comes back
  *  after a reload or a look at another page. Every open form writes a place of its own, so two tabs with the same bill never write over
  *  each other. With the lines go the account that wrote them, the agreed price they were written for, and the bill they are for: the
@@ -28,7 +33,11 @@ const another = (place: string) => place.slice(0, place.lastIndexOf('_') + 1) + 
 const whole = (raw: string | null, uid: string): Kept | null => {
   let d: Kept | null; try { d = JSON.parse(raw ?? 'null'); } catch { return null; }
   return d && d.uid === uid && Array.isArray(d.rows) && d.rows.length > 0 && d.rows.length <= MAX_LINES && d.rows.every((r) => INV_KINDS.includes(r?.kind) && [r.description, r.qty, r.price].every((x) => typeof x === 'string'))
-    && [d.rate, d.note, d.pay, d.due].every((x) => typeof x === 'string') && (d.seen === null || typeof d.seen === 'number') && (d.was === undefined || (Array.isArray(d.was) && d.was.every((w) => Array.isArray(w?.items))))
+    && [d.rate, d.note, d.pay, d.due].every((x) => typeof x === 'string') && (d.seen === null || typeof d.seen === 'number')
+    && [d.key, d.bill].every((x) => x == null || typeof x === 'string') && (d.rev == null || Number.isInteger(d.rev))
+    && (d.was === undefined || (Array.isArray(d.was) && d.was.every((w) => Array.isArray(w?.items)
+      && w.items.every((l) => typeof l?.description === 'string' && INV_KINDS.includes(l.kind))
+      && [w.notes, w.payment_instructions].every((x) => x == null || typeof x === 'string'))))
     && (d.from === undefined || typeof d.from === 'string') && (d.took === undefined || (Array.isArray(d.took) && d.took.every((x) => typeof x === 'string'))) ? d : null;
 };
 /** What the words of a form say, and for which bill. */
@@ -109,9 +118,11 @@ export const byLost = (was: BillWords[] | undefined, site: BillWords) => Boolean
 
 /** Everything this browser keeps for the bills of a job: what was typed in this tab first, then the newest. Words of another tab that a form
  *  has gone on from are in there already. */
-function held(uid: string, booking: string): Held[] {
+function held(uid: string, booking: string, include?: (k: Held) => boolean): Held[] {
   const tab = tabName(), own = (k: Kept) => Number(Boolean(tab) && k.tab === tab);
-  const all = unsent.keys(`${PLACE}${booking}_`).flatMap((place): Held[] => { const raw = unsent.getItem(place), k = whole(raw, uid); return k ? [{ ...k, place, raw: raw!, m: markOf(k), old: false }] : []; });
+  const entries = unsent.keys(`${PLACE}${booking}_`).flatMap((place): Held[] => { const raw = unsent.getItem(place), k = whole(raw, uid); return k ? [{ ...k, place, raw: raw!, m: markOf(k), old: false }] : []; });
+  // A copy that is already on the site must not conceal a different version still in another tab.
+  const all = include ? entries.filter(include) : entries;
   const took = new Set(all.flatMap((k) => k.took ?? []));
   return all.filter((k) => own(k) || !took.has(k.m)).sort((a, b) => own(b) - own(a) || (b.time || 0) - (a.time || 0));
 }
@@ -125,8 +136,17 @@ const billOf = (k: Kept, made: Bill[]) => made.find((b) => (k.bill ? b.id === k.
  *  save was lost. Words that say the same as the site are over. Those that go on from what the site says now stand first: typed for this
  *  version of the draft, or for one that a press without an answer has saved. */
 export function waiting(uid: string, booking: string, b: Made, made: Bill[]): Held[] {
-  const all = held(uid, booking).filter((k) => billOf(k, made)?.id === b.id).filter((k) => !sameBill(typedWords(k), b.words) || (drop(k), false))
-    .map((k) => ({ ...k, old: b.status === 'draft' && !(k.bill === b.id && k.rev === b.rev) && !byLost(k.was, b.words) }));
+  const all = held(uid, booking, (k) => {
+    if (billOf(k, made)?.id !== b.id) return false;
+    if (!sameBill(typedWords(k), b.words)) return true;
+    // A tab may be showing a previous revision. A correction back to the original text is still needed
+    // when a different save got no answer and the page may predate that save.
+    const beforeEdit = k.rev != null && b.rev < k.rev;
+    const unresolved = k.was?.some((w) => !sameBill(w, b.words)) && (k.rev == null || b.rev <= k.rev);
+    // Reading is not “Drop these changes”: forget only this exact copy, never the edits it started from.
+    if (b.status !== 'draft' || (!beforeEdit && !unresolved)) forget(k);
+    return false;
+  }).map((k) => ({ ...k, old: b.status === 'draft' && !(k.bill === b.id && k.rev === b.rev) && !byLost(k.was, b.words) }));
   return once([...all.filter((k) => !k.old), ...all.filter((k) => k.old)]);
 }
 /** What the form of the draft `id`, or of a new bill of this job, finds in this browser, the words that go into it first. For a new one:

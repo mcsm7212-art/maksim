@@ -35,6 +35,10 @@ void (async () => {
   is('typed into the form of the draft itself', [ask({ a: { bill: 'bill', rev: 3 } }, bill({ rev: 3 })), ask({ a: { bill: 'bill', rev: 2 } }, bill({ rev: 3 })), ask({ a: { bill: 'bill', rev: 2, was: [other] } }, bill({ rev: 3 })), ask({ a: { bill: 'bill', rev: 3 } }, bill({ rev: 4, status: 'sent' })), ask({ a: { bill: 'bill2', rev: 3, key: 'K' } }, bill({ rev: 3 }))],
     [['a', 'a'], ['a beside', 'a'], ['a', 'a'], ['a', 'a'], ['', 'a']]);
   is('the words of another account are not read, nor broken ones', ask({ a: { key: 'K', uid: 'somebody' }, b: { key: 'K', rows: [] }, c: { key: 'K', was: [{} as never] }, d: { key: 'K', note: 5 as never } }, bill()), ['', 'a,b,c,d']);
+  is('a corrupt key or saved reply cannot hide a valid draft', ask({
+    a: { key: 42 as never }, b: { key: 'K', was: [{ ...site, items: [null as never] }] },
+    c: { bill: 'bill', rev: 0 },
+  }, bill()), ['c', 'a,b,c']);
   clear(); local.setItem(k.placeOf('job', 'x'), '{"uid":'); is('nor a torn one', [say(k.waiting(A, 'job', bill(), [bill()])), left()], ['', 'x']);
   // two tabs: neither takes the place of the other, and what goes on from the site stands first
   is('words of two tabs for one draft', ask({ a: { bill: 'bill', rev: 2, time: 9, note: 'one' }, b: { bill: 'bill', rev: 3, time: 5, note: 'two' }, c: { bill: 'bill', rev: 3, time: 7 } }, bill({ rev: 3 })), ['c, b, a beside', 'a,b,c']);
@@ -42,6 +46,24 @@ void (async () => {
   is('what was typed in this very tab stands first', ask({ a: { bill: 'bill', rev: 3, time: 5, tab: 'this' }, b: { bill: 'bill', rev: 3, time: 9, note: 'two' } }, bill({ rev: 3 })), ['a, b', 'a,b']);
   tab.removeItem('nf_tab'); { const s = globalThis.sessionStorage; Object.assign(globalThis, { sessionStorage: null }); is('a browser that names no tabs: the newest first', ask({ a: { bill: 'bill', rev: 3, tab: '', note: 'one' }, b: { bill: 'bill', rev: 3, tab: '', time: 9 } }, bill({ rev: 3 })), ['b, a', 'a,b']); Object.assign(globalThis, { sessionStorage: s }); } tab.setItem('nf_tab', 'this');
   is('saved in one tab, waiting in the other', ask({ a: { bill: 'bill', rev: 3 }, b: { bill: 'bill', rev: 3, note: 'typed in the other tab' } }, bill({ rev: 4, words: site })), ['b beside', 'b']);
+  // Looking at an old page cannot acknowledge edits made on a newer version of the draft.
+  const browserEdit = { bill: 'bill', rev: 4 };
+  const stale = bill({ words: site, rev: 3 }), latest = bill({ rev: 4 });
+  is('the earlier copy says the same, but it predates this edit', ask({ a: browserEdit }, stale), ['', 'a']);
+  is('the newer page recovers the edit', say(k.waiting(A, 'job', latest, [latest])), 'a');
+  // The user sent "other", lost the answer, then changed their mind and restored "site" before leaving.
+  // A previous tab still shows "site" while revision 5 is arriving. The correction is still needed.
+  const pending = { ...browserEdit, was: [other] };
+  const after = bill({ rev: 5 });
+  is('an old page cannot settle a correction after a lost answer', ask({ a: pending }, bill({ rev: 4, words: site })), ['', 'a']);
+  is('the correction survives when the answer arrives', say(k.waiting(A, 'job', after, [after])), 'a');
+  is('a colleague saved different words after the lost answer: compare', ask({ a: pending }, bill({ rev: 6, words: { ...other, notes: 'colleague' } })), ['a beside', 'a']);
+  // Comparing the page to the browser is not a press on “Drop these changes”.
+  clear(); put('a', { ...browserEdit, note: 'another open tab', from: 'shared' });
+  const prior = k.waiting(A, 'job', latest, [latest])[0];
+  put('b', { ...browserEdit, took: [prior.m], from: 'shared' });
+  const matched = bill({ rev: 5, words: site });
+  is('only the matching version is over: the other tab is still available', [say(k.waiting(A, 'job', matched, [matched])), left()], ['a beside', 'a']);
   /** What the form of a new bill of the job finds. */
   const fresh = (forms: Record<string, Partial<Kept>>, made: Made[], id?: string) => { clear(); for (const [f, x] of Object.entries(forms)) put(f, x); return [say(k.forForm(A, 'job', made, id)), left()]; };
   is('“Add another invoice” after the lost answer to one: it starts with nothing of it', fresh({ a: { key: 'K' } }, [bill()]), ['', 'a']);

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import ShortSlot from '@/components/ShortSlot';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -17,7 +18,7 @@ import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, inlineDay, inlineSlot, pacificParts, slotLabel } from '@/lib/time';
-import { visitDays } from '@/lib/visit-length';
+import { jobHours, visitDays } from '@/lib/visit-length';
 import { waitFor } from '@/lib/wait';
 import { makeFeedLink, saveBusyLink, syncNow } from './actions';
 
@@ -46,7 +47,7 @@ export default async function CalendarPage() {
   const n = pacificParts(new Date());
   const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const until = atPacific(n.y, n.m, n.d + 7, 0).toISOString();
   // (a job agreed with a colleague takes its hours too, 0097; it has its own row below, so it is not "busy in your calendar")
-  const JOB = 'id, status, starts_at, hours, address, client_name, ' + JOB_NAME_COLS;
+  const JOB = 'id, status, starts_at, hours, job_hours, address, client_name, ' + JOB_NAME_COLS;
   const [jobs, past, busy, { count }, open, ahead] = await Promise.all([
     sb.from('bookings').select(JOB)
       .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('last_day', from).lt('starts_at', until).order('starts_at').limit(100).then(read),
@@ -70,9 +71,10 @@ export default async function CalendarPage() {
     const first = firstOf(j); const name = nameOf(j);
     const [state, tone] = requestClosing(j) ? ['Not confirmed in time', 'n'] : STATE[j.status] ?? ['', 'n'];
     // a job of several days stands on each of its days
-    for (let i = 0; i < visitDays(j.hours); i++) add(dayOf(j.starts_at) + i, { key: `${j.id}-${i}`, at: j.starts_at, node: <Link className={`cal-row s-${j.status}`} href={`/orders/${j.id}`}>
-      <span className="cal-t num">{i ? tr('Day {a} of {b}', { a: i + 1, b: visitDays(j.hours) }) : clock(j.starts_at)}</span>
-      <span className="cal-w"><b>{name}</b>{first && ` · ${first}`}{j.address && <span className="mu xs"> · {String(j.address).split(',').slice(-2, -1)[0]?.trim() || j.address}</span>}</span>
+    const count = visitDays(jobHours(j));
+    for (let i = 0; i < count; i++) add(dayOf(j.starts_at) + i, { key: `${j.id}-${i}`, at: j.starts_at, node: <Link className={`cal-row s-${j.status}`} href={`/orders/${j.id}`}>
+      <span className="cal-t num">{i ? tr('Day {a} of {b}', { a: i + 1, b: count }) : clock(j.starts_at)}</span>
+      <span className="cal-w"><b>{name}</b>{first && ` · ${first}`}{j.address && <span className="mu xs"> · {String(j.address).split(',').slice(-2, -1)[0]?.trim() || j.address}</span>}<ShortSlot job={j} tr={tr} totalShown={i > 0} /></span>
       <span className={`badge ${tone}`}>{tr(state)}</span></Link> });
   }
   // A time that goes over midnight stands on every day of the week it touches, "(continued)" after its first one; one that ends at midnight

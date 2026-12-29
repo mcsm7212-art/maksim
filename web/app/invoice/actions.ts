@@ -5,7 +5,7 @@ import { openChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
 import { getT } from '@/lib/i18n';
-import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, nextKey, sameBill, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
+import { draftRevision, DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, nextKey, sameBill, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
 import { LOST, LOST_PRESS, refused } from '@/lib/lost';
 import { usd } from '@/lib/money';
 import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
@@ -112,7 +112,7 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
     if (had?.length && !cur) return { error: 'This job already has an invoice. Open it from the job, or choose “Add another invoice for this job”.' };
   }
   if (cur) {
-    const same = sameBill(cur, words), mine = same || sentBefore(cur), bill = id ? {} : { bill: cur.id };
+    const same = sameBill(cur, words), retry = sentBefore(cur), mine = same || retry, bill = id ? {} : { bill: cur.id };
     // Only a draft is edited; a sent one stays as the client got it (the database refuses it too). It says the same: the press before
     // this one did the work, and its page opens.
     if (cur.status !== 'draft') {
@@ -122,10 +122,11 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
     // And only the version this form was opened with, or saved itself: a change made meanwhile in another tab or by a teammate is not
     // overwritten unseen, nor is the bill that another tab with the same new form has made (one save key for both).
     if (!id && !mine) return { error: THERE, ...bill };
-    const rev = mine ? String(cur.rev) : String(f.get('rev') ?? '');
-    let upd = sb.from('invoices').update(row).eq('id', cur.id).eq('status', 'draft');
-    if (/^\d{1,9}$/.test(rev)) upd = upd.eq('rev', Number(rev));
-    res = await upd.select('id').maybeSingle();
+    // Equal lines do not prove that the version is ours: a teammate may have checked a new
+    // agreement without changing a line. Only a known lost save can advance this edit's revision.
+    const rev = !id || retry ? cur.rev : draftRevision(f.get('rev'));
+    if (rev == null || rev !== cur.rev) return { error: CHANGED, ...bill };
+    res = await sb.from('invoices').update(row).eq('id', cur.id).eq('status', 'draft').eq('rev', rev).select('id').maybeSingle();
     if (!res.error && !res.data) {
       const { data: now, error: silent } = await sb.from('invoices').select('status').eq('id', cur.id).maybeSingle(); if (silent) return { error: LOST };
       return { error: now?.status === 'draft' ? CHANGED : now?.status === 'sent' ? SENT : CLOSED, ...bill };
@@ -166,18 +167,21 @@ async function setInvoiceStatus(f: FormData, status: 'sent' | 'paid' | 'void'): 
   const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const sb = await supabaseServer();
   const id = String(f.get('id'));
-  // Void: from the state the page showed (a stale tab of a draft must not void the invoice sent meanwhile); a form
-  // without it (a page loaded before this change) voids a draft or a sent one, as before.
+  // Void only from the state on the page. An older page without that state must be refreshed.
   const was = String(f.get('was') ?? '');
-  const from = status === 'sent' ? ['draft'] : status === 'paid' ? ['sent'] : was === 'draft' || was === 'sent' ? [was] : ['draft', 'sent'];
+  if (status === 'void' && was !== 'draft' && was !== 'sent') { revalidatePath(`/invoice/${id}`); return { error: STALE }; }
+  const from = status === 'sent' ? ['draft'] : status === 'paid' ? ['sent'] : [was];
   let upd = sb.from('invoices').update({ status, ...(status === 'sent' ? shownAgreed(f) : {}) }).eq('id', id).in('status', from);
   // Send, or void a draft: only the version of the draft the page showed (a teammate or another tab may have changed it
   // since: their corrected draft is not voided or sent unseen).
-  const rev = String(f.get('rev') ?? '');
-  if ((status === 'sent' || (status === 'void' && was === 'draft')) && /^\d{1,9}$/.test(rev)) upd = upd.eq('rev', Number(rev));
+  const rev = draftRevision(f.get('rev'));
+  if (status === 'sent' || (status === 'void' && was === 'draft')) {
+    if (rev == null) { revalidatePath(`/invoice/${id}`); return { error: STALE }; }
+    upd = upd.eq('rev', rev);
+  }
   // Void a sent invoice: not when the client said "I've paid" after the page was shown. The pro sees the client's note
   // first, and the client is not told "no payment is due" right after paying unseen (Codex Part 6 review 46).
-  if (status === 'void' && was === 'sent' && f.get('told') === '0') upd = upd.is('client_paid_at', null);
+  if (status === 'void' && was === 'sent' && f.get('told') !== '1') upd = upd.is('client_paid_at', null);
   const { data, error } = await upd.select('id');
   // The bill as it is now, for the words of a refusal, or when nothing changed.
   const { data: now, error: silent } = data?.length ? { data: null, error: null } : await sb.from('invoices').select('status, rev, booking:bookings(status, bills:invoices(status, total, tax))').eq('id', id).maybeSingle();

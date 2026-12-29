@@ -3,6 +3,7 @@
 // rounded half away from zero. Here they are integer cents, so the form, the page, the print and the database agree.
 
 import { FORMS, nForm, type Lang, type T } from './i18n-base';
+import { pacificParts } from './time';
 
 export type InvKind = 'labor' | 'material' | 'fee' | 'discount';
 export type InvLine = { kind: InvKind; description: string; qty: number; price: number };
@@ -24,6 +25,10 @@ export const sameBill = (a: BillWords, b: BillWords): boolean => {
 export const nextKey = (k: string): string => k.slice(0, 32) + ((parseInt(k.slice(32), 16) + 1) & 0xffff).toString(16).padStart(4, '0');
 /** Do two save keys come from one form of a new bill? */
 export const sameForm = (a: string | null | undefined, b: string | null | undefined): boolean => Boolean(a && b) && a!.slice(0, 32) === b!.slice(0, 32);
+/** Revisions are non-negative PostgreSQL integers. Never let a missing edit number turn into an unconditional write. */
+export function draftRevision(value: FormDataEntryValue | null): number | null {
+  return typeof value === 'string' && /^\d{1,10}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null;
+}
 /** Who bills a job (can_bill in the database, 0109): the office of its company, or the pro on it: a company's job only while they are on its team. */
 export const mayBill = (me: { id: string; companies: { id: string; role: string }[] }, b: { pro_id?: string | null; company_id?: string | null }): boolean =>
   b.company_id ? me.companies.some((c) => c.id === b.company_id && (c.role !== 'technician' || b.pro_id === me.id)) : b.pro_id === me.id;
@@ -86,8 +91,7 @@ export function dueDay(issuedAt: string | null | undefined, days: number | null 
   if (!issuedAt || !days) return null;
   const d = new Date(issuedAt);
   if (Number.isNaN(d.getTime())) return null;
-  const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d);
-  const [y, m, dd] = ymd.split('-').map(Number);
+  const { y, m, d: dd } = pacificParts(d);
   const due = new Date(Date.UTC(y, m - 1, dd + days));
   return due.toISOString().slice(0, 10);
 }
@@ -102,9 +106,11 @@ type InvState = { status: string; issued_at?: string | null; due_days?: number |
  *  sent (0103); the ones sent before that still say "sent". */
 export const nothingToPay = (inv: Pick<InvState, 'status' | 'total'>): boolean =>
   (inv.status === 'sent' || inv.status === 'paid') && inv.total != null && Number(inv.total) === 0;
+/** A reported payment waits for the pro. Until then, do not ask the client for the money again. */
+export const paymentRequested = (inv: InvState): boolean => inv.status === 'sent' && !inv.client_paid_at && !nothingToPay(inv);
 /** Whole days an unpaid sent invoice is past its due day (0: not overdue). `today` is a Pacific YYYY-MM-DD. */
 export function overdueDays(inv: InvState, today: string): number {
-  if (inv.status !== 'sent' || inv.client_paid_at || nothingToPay(inv)) return 0;
+  if (!paymentRequested(inv)) return 0;
   const due = remindDay(inv.issued_at, inv.due_days);
   if (!due || today <= due) return 0;
   return Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due}T00:00:00Z`)) / 864e5);
@@ -157,7 +163,7 @@ type RemState = InvState & { reminders?: number | null; reminded_at?: string | n
  *  into a day in the reader's language, `clock` into a time and day ("9:15 PM tomorrow"). Null when nothing is waited for. */
 export function reminderPlan(inv: RemState, tr: T, words: (iso: string) => string, clock: (iso: string) => string, now: number = Date.now()):
   { text: string; can: boolean; why: string | null; more: boolean } | null {
-  if (inv.status !== 'sent' || inv.client_paid_at || !inv.issued_at || nothingToPay(inv)) return null;
+  if (!paymentRequested(inv) || !inv.issued_at) return null;
   const n = Number(inv.reminders ?? 0); const auto = inv.auto_remind !== false;
   const last = inv.reminded_at ?? null; const lastMs = last ? new Date(last).getTime() : null;
   // the next automatic one: at the due moment (a week after it was sent, for an invoice due on receipt) and a week after

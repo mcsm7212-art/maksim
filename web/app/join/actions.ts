@@ -235,7 +235,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer();
   const [{ data: cur }, { data: svcs, error: e1 }, { data: hours, error: e2 }] = await Promise.all([
-    sb.from('pros').select('display_name, business_name, trade, years_exp, photo_url, figure_url, accent, uniform_color, service_polygon, license_no, company_id, insured, insurance_kind, insurance_claimed, bio, experience, skills, area, languages').eq('id', me.id).single(),
+    sb.from('pros').select('display_name, business_name, trade, years_exp, photo_url, figure_url, accent, uniform_color, service_polygon, base_lat, base_lng, service_radius_mi, license_no, company_id, insured, insurance_kind, insurance_claimed, bio, experience, skills, area, languages').eq('id', me.id).single(),
     sb.from('pro_services').select('service_id, price, active, needs_approval').eq('pro_id', me.id),
     sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
   ]);
