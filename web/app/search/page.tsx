@@ -31,12 +31,13 @@ import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import { askReaches } from '@/lib/ask-reach';
 import { askJob, canAsk } from '@/lib/ask-who';
 import { getLoc } from '@/lib/loc';
+import { nearbyPros } from '@/lib/nearby-pros';
 import { findByName, type NameHit } from '@/lib/names-index';
 import { notesOff } from '@/lib/notes-off';
 import { ownPros } from '@/lib/own-pros';
 import { comesTo, inOrder, shownStars } from '@/lib/rank';
 import { read } from '@/lib/read';
-import { candidate, countLines, isCompany, lineKey, toLines, type Cand, type Line } from '@/lib/results';
+import { candidate, countLines as countBy, isCompany, lineKey, personKey, toLines, type Cand, type Line } from '@/lib/results';
 import { confident } from '@/lib/search';
 import { askedHref, nobodyFor, placeIn, whoAsked } from '@/lib/who-asked';
 import { COMMON_JOBS, DAY_FILTERS, FILTER_LABEL, FILTERS, KIND_FILTERS, lastingFilters, ORDER_SAY, PRICE_CAPS, SORTS, TRADE_PROS, type Sort } from '@/lib/search-ui';
@@ -171,7 +172,12 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const alike = !nameCards.length && !sureJob ? hits.filter((h) => !named.includes(h) && saves.get(h.id) !== 'hidden').slice(0, 3) : [];
   // A trade or a job in a pro's own words ("Roofing", "Chimney cleaning"): the site lets a pro add both, so who types it finds
   // them. With a job of the list chosen: those who do the same by their own words, when the license rule lets them.
-  const ownMatches = sp.ask ? [] : (await ownPros(svc ? '' : sp.q ?? '', svc ? [svc] : sureJob ? matches.slice(0, 1) : [], svc)).filter((x) => saves.get(x.p.id) !== 'hidden');
+  const ownFound = sp.ask ? [] : await ownPros(svc ? '' : sp.q ?? '', svc ? [svc] : sureJob ? matches.slice(0, 1) : [], svc);
+  // A house preview counts individual people accepting requests. A normal search still groups a team as one company.
+  const nearby = sp.nearby === '1' && svc && loc.pt && !loc.far && isLive() ? nearbyPros(svc, loc.pt, me, saves, found, ownFound) : null;
+  const keyOf = nearby ? personKey : lineKey;
+  const countLines = (rows: Cand[]) => countBy(rows, keyOf);
+  const ownMatches = nearby?.own ?? ownFound.filter((x) => saves.get(x.p.id) !== 'hidden');
   // An online filter changes who can be shown, not what was searched for. Keep the way back to offline matches.
   const ownHits = sp.online ? ownMatches.filter((x) => x.p.online) : ownMatches;
   // Nothing in the site's own list for these words, or only jobs with a word like "cleaning" in common ("chimney cleaning" is
@@ -187,7 +193,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // home page (new=1, or a tap in the house) always opens clean: the best first and nobody hidden.
   let pick = { sort: sp.sort, f: sp.f, lang: sp.lang, max: sp.max };
   let restored = false; // the filters on screen came from the last visit, not from this link: the page says so
-  if (!sp.sf && !sp.sort && !sp.f && !sp.lang && !sp.max && !sp.new && !spot) {
+  if (!sp.sf && !sp.sort && !sp.f && !sp.lang && !sp.max && !sp.new && !spot && !nearby) {
     let raw = ''; try { raw = decodeURIComponent((await cookies()).get('nf_sf')?.value ?? ''); } catch { /* a broken cookie is no choice */ }
     const saved = new URLSearchParams(raw);
     // All three day choices expire with this search. A day from another visit would hide pros
@@ -210,9 +216,9 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // offered as chips (an amount with no chip could not be seen or turned off).
   const max = svc && PRICE_CAPS.includes(pick.max ?? '') ? Number(pick.max) : null;
   // (Those found by their own trade or job are the whole answer: nobody else is on the page.)
-  let pros = onlyOwn ? [] : sp.online ? found.filter((p) => p.online) : found;
+  let pros = nearby?.catalog ?? (onlyOwn ? [] : sp.online ? found.filter((p) => p.online) : found);
   // Jobs of $1,000 or more (a smallest job counts) or with a permit need a CSLB license: only those who may take the job.
-  if (svc) pros = pros.filter((p) => canTakeJob(p, svc, jobPrice(p, svc.id)));
+  if (svc && !nearby) pros = pros.filter((p) => canTakeJob(p, svc, jobPrice(p, svc.id)));
   // My pros: hidden ones are left out, and blocked ones. Pros this client hid who fit the search: an empty list then says so.
   const hiddenN = pros.filter((p) => saves.get(p.id) === 'hidden').length;
   pros = pros.filter((p) => saves.get(p.id) !== 'hidden');
@@ -233,11 +239,11 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // bookings first (one call for the whole list). Somebody found for the chosen job by their trade only has named no price for
   // it: the price of another job of theirs says nothing here.
   const people = [...pros.filter((p) => !ownIn.has(p.id)), ...ownHits.map((x) => x.p)];
-  const [busy, scores] = await Promise.all([withBusy(people), scoresOf(people)]);
+  const [busy, scores] = await Promise.all([withBusy(people), scoresOf(nearby ? [] : people)]);
   const before: Cand[] = busy.map((p) => { const own = ownIn.get(p.id), v = own?.job?.price ?? null; return own?.job ? { ...asCand(p), own: v, ownJob: own.job.name, price: atLeast(p, v, null) } : own && svc ? { ...asCand(p), own: null, ownJob: null, price: null } : asCand(p, svc?.id); });
   const isOwn = (c: Cand) => ownIn.has(c.p.id), listed = before.some((c) => !isOwn(c));
   // The stars the client sees: a company line shows its whole team's rating, so the filter goes by that one too.
-  const stars = (c: Cand) => { const k = lineKey(c.p); const s = isCompany(k) ? scores.get(c.p.company!.id) : c.p; return s ? shownStars(s) : null; };
+  const stars = (c: Cand) => { const k = keyOf(c.p); const s = isCompany(k) ? scores.get(c.p.company!.id) : c.p; return s ? shownStars(s) : null; };
   const under = (r: Cand, cap: number) => r.price != null && Math.max(r.price, r.p.minJob ?? 0) <= cap;
   // One test per choice, so the page can also say how many each choice is hiding (the other choices stay on).
   const tests: Record<string, (r: Cand) => boolean> = {
@@ -268,8 +274,8 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // both parts (one technician lists the job, another does it by their own words) stands in the first of them: with a job
   // chosen that is the list, after words it is "Found by trade or job". Both do the chosen job, so the nearest, the soonest
   // and the cheapest of them stand in one list; in the order "Best" those who list the job come first.
-  const linesBy = (k: Sort, own: boolean, from = kept) => { const first = new Set(own === Boolean(svc) ? from.filter((c) => isOwn(c) !== own).map((c) => lineKey(c.p)) : []);
-    return toLines(from.filter((c) => isOwn(c) === own && !first.has(lineKey(c.p))), scores, { place, sort: k }).sort(inOrder(k, day)); };
+  const linesBy = (k: Sort, own: boolean, from = kept) => { const first = new Set(own === Boolean(svc) ? from.filter((c) => isOwn(c) !== own).map((c) => keyOf(c.p)) : []);
+    return toLines(from.filter((c) => isOwn(c) === own && !first.has(keyOf(c.p))), scores, { place, sort: k, keyOf }).sort(inOrder(k, day)); };
   const oneList = (k: Sort) => Boolean(svc) && k !== 'best';
   const asOnPage = (k: Sort, from = kept) => { const a = [...linesBy(k, !svc, from), ...linesBy(k, Boolean(svc), from)]; return oneList(k) ? a.sort(inOrder(k, day)) : a; };
   const lines = oneList(by) ? asOnPage(by) : linesBy(by, false), ownLines = oneList(by) ? [] : linesBy(by, true), both = [...lines, ...ownLines], total = both.length;
@@ -330,7 +336,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     return `/search?${p}`;
   };
   // Another job or trade: the place in the house picture and the price cap belonged to the old one.
-  const toJob = (patch: Record<string, string | null>) => link({ h: null, names: null, max: null, ...patch });
+  const toJob = (patch: Record<string, string | null>) => link({ h: null, nearby: null, names: null, max: null, ...patch });
   // The choices on screen, also those brought back from the last visit (they are not in the address): a link that
   // changes one choice keeps the others ("sf=1" then stops the page bringing the old ones back).
   const cur = { sort: sort === 'best' ? null : sort, f: filters.join(',') || null, lang: pick.lang ?? null, max: max ? String(max) : null };
@@ -355,7 +361,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // job and nobody of these comes to the client: those farther away then, the nearest first (`far`).
   const ready = both.filter((l) => l.open && l.comes && !l.demo).length;
   let others: Line[] = [], far: Line[] = [], reaches = false, barred = false;
-  if (svc && !sp.online && (!listed || (!active.length && ready < 3))) {
+  if (svc && !nearby && !sp.online && (!listed || (!active.length && ready < 3))) {
     const taken = new Set(before.map((c) => lineKey(c.p)));
     const near = await Promise.all((svc.handymanOk && svc.trade !== 'handyman' ? [svc.trade, 'handyman' as const] : [svc.trade]).map((t) => listPros({ trade: t })));
     const rest = near.flat().filter((p) => !p.isDemo && p.accepting && saves.get(p.id) !== 'hidden' && !taken.has(lineKey(p)) && !p.services.some((x) => x.id === svc.id) && !p.servicesOff?.includes(svc.id) && canTakeJob(p, svc, jobPrice(p, svc.id)));
@@ -402,7 +408,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // "Ask up to 3 at once" (/ask), once on the page: after the third card (or the last), when at least two of the list would get the
   // request there. It goes on with what this page knows: the trade, the job, the words and the place.
   const askLaw = svc ?? (sp.q ? askJob(sp.q, !scope || scope === 'other' ? 'handyman' : scope) : null), askWords = sp.q || (svc ? svcName(svc, lang) : '');
-  const askable = scope === 'other' || (sp.q && !matches.length && !svc) ? 0 : lines.filter((l) => l.team.some((c) => canAsk(c.p, askLaw) && c.p.id !== me?.id)).length;
+  const askable = scope === 'other' || (sp.q && !matches.length && !svc) ? 0 : new Set(lines.filter((l) => l.team.some((c) => canAsk(c.p, askLaw) && c.p.id !== me?.id)).map((l) => lineKey(l.team[0].p))).size;
   const askTo = new URLSearchParams({ ...(scope ? { trade: scope } : {}), ...(svc ? { svc: svc.id } : {}), ...(askWords ? { q: askWords } : {}), ...(sp.loc ? { loc: sp.loc } : {}) });
   const withAsk = (rows: React.ReactNode[]) => {
     if (askable < 2) return rows; let n = 0; const third = rows.findIndex((x) => isValidElement(x) && x.type === 'div' && ++n === 3), at = third < 0 ? rows.length : third + 1;
@@ -463,10 +469,11 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const dayNone: Record<string, [string, string]> = what
     ? { today: ['{what}: no openings today.', '{what}: no openings today with these filters.'], tomorrow: ['{what}: no openings tomorrow.', '{what}: no openings tomorrow with these filters.'], weekend: ['{what}: no openings this weekend.', '{what}: no openings this weekend with these filters.'] }
     : { today: ['Nobody is free today.', 'Nobody is free today with these filters.'], tomorrow: ['Nobody is free tomorrow.', 'Nobody is free tomorrow with these filters.'], weekend: ['Nobody is free this weekend.', 'Nobody is free this weekend with these filters.'] };
+  const houseLoc = spot && loc.city ? `&loc=${encodeURIComponent(loc.zip ?? loc.city)}` : '';
   return (
     <section className="sec pad srch"><div className="in">
       {/* Where the client came from, with one tap back to the same thing in the picture; else the name of the page. */}
-      {spot ? <p className="from-house sm"><Link href={`/?h=${spot.at}#house`}>← {spot.room.n}: {spot.thing.n.toLocaleLowerCase(lang)}</Link>{spot.thing.g && <Link href={`/?h=${spot.at}&g=${spot.thing.g}#house`}>{tr('How to shut it off')}</Link>}</p>
+      {spot ? <p className="from-house sm"><Link href={`/?h=${spot.at}${houseLoc}#house`}>← {spot.room.n}: {spot.thing.n.toLocaleLowerCase(lang)}</Link>{spot.thing.g && <Link href={`/?h=${spot.at}&g=${spot.thing.g}${houseLoc}#house`}>{tr('How to shut it off')}</Link>}</p>
         : <div className="eyebrow">{tr('Find a pro')}</div>}
       {/* The box searches the chosen trade only when the client chose it: words typed over a job's name ("outlet" on a
           plumbing job) search every trade. */}
@@ -529,6 +536,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       </>}
       {!onlyNames && <>
         {onlyOwn && sp.online && <div className="chips trade-row"><Link className="chip is-on" href={link({ online: null })}>● {tr('Online now')}<span className="sr-only"> ({tr('turned on')})</span></Link></div>}
+        {nearby && <p className="sm res-foot"><span>{tr('Near you')}</span> <Link href={link({ nearby: null, n: null, new: '1' })}>{tr('See all pros for this job')} →</Link></p>}
         <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={max ? String(max) : ''} hasPrice={Boolean(svc) && (Boolean(max) || before.some((c) => c.price != null))} few={svc ? total < 2 : lines.length < 2 && ownLines.length < 2} restored={restored} counts={counts} langCounts={langCounts} priceCounts={priceCounts}
           kinds={kinds} says={says} place={place} loc={loc.text} noPrice={!both.some((l) => l.price != null)} rule={rule} online={Boolean(svc || onlyOwn) && !sp.online} />
         {filters.includes('today') && total > 0 && <p className="mu xs">{tr('Showing pros with open hours today by their schedule. The pro confirms the exact time.')}</p>}
@@ -566,7 +574,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           {emptyArea && <div className="card empty">
             <b>{tr(active.length > 1 ? 'With these filters, no pro lists your area in their service area yet.' : 'No pro lists your area in their service area yet.')}</b>
             {!onlyOwn && alertBox()}
-            <p>{nForm(without('area'), lang, FORMS.travel)} {townsOf(toLines(before.filter((r) => pass(r, 'area')), scores, { place })).join(' · ')}</p>
+            <p>{nForm(without('area'), lang, FORMS.travel)} {townsOf(toLines(before.filter((r) => pass(r, 'area')), scores, { place, keyOf })).join(' · ')}</p>
             <Link className="btn sm" href={link({ ...cur, f: filters.filter((f) => f !== 'area').join(',') || null, today: null, sf: '1' })}>{tr('Show them')} →</Link></div>}
           {/* Nobody for the job or the trade. In this order: tell me when one joins, those farther away, then the request to
               several pros, only when it would reach somebody (else it led to "nobody may take it" and back here). */}

@@ -53,7 +53,7 @@ export function overlay(k: string, L: Record<string, string>): string {
     // The two valves under a sink stand side by side: their names go one above the other, so they never run together.
     case 'stopS': return turn(727.2, 674, 14) + turn(750, 674, 14) + part(label(722, 640, L.hot, 'middle') + label(758, 653, L.cold, 'middle'));
     case 'stopB': return turn(846, 611, 16) + turn(985, 612, 16) + part(label(846, 640, L.hot, 'middle') + label(985, 640, L.cold, 'middle'));
-    case 'stopG': return turn(664, 640, 15);
+    case 'stopG': return turn(600, 665, 15) + turn(690, 665, 15) + part(label(600, 694, L.hot, 'middle') + label(690, 694, L.cold, 'middle'));
     case 'stopW': return turn(743, 431.5, 12.5) + turn(771, 431.5, 12.5);
     case 'stopH': return lever('lev-b', 910.5, 52.5, 919.5, 122.5, 90, 'M936 66a52 52 0 0 1 32 30', 'M974 109l-13.5-11.5 16-7.5z') + part(label(896, 92, L.open, 'end') + label(990, 128, L.closed));
     case 'gasH': return lever('lev-g', 574.4, 396.6, 583.4, 466.6, -90, 'M568 410a52 52 0 0 0-32 30', 'M530 453l-2.5-19 16 7.5z') + part(label(604, 436, L.open) + label(506, 472, L.closed, 'end'));

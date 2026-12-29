@@ -356,8 +356,12 @@ async function fromHome(t) {
       const one = things.nth(Math.floor(Math.random() * n)); what = await one.getAttribute('data-h');
       // before the picture's script is there the same words are plain links to a page with the same rows
       await t.click(one, { wait: 700 });
-      const rows = t.page.locator('.hs-pane a.hs-row[href*="/search?"]:visible, .hs-nojs a:visible'); await rows.first().waitFor({ timeout: 10000 });
+      const rows = t.page.locator('.hs-pane .hs-row[data-p]:visible, .hs-nojs details summary:visible'); await rows.first().waitFor({ timeout: 10000 });
       await t.click(rows.nth(Math.floor(Math.random() * (await rows.count()))), { wait: 300 });
+      if (new URL(t.page.url()).pathname === '/search') throw new Error('A problem opened search without showing its preview');
+      const results = t.page.locator('.hs-pane .hs-results[href]:visible, .hs-nojs details[open] a:visible');
+      await results.first().waitFor({ timeout: 10000 });
+      await t.click(results.first(), { wait: 300 });
     }
     await t.page.waitForURL(/\/search\?/, { timeout: 15000 }); await t.page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
   });

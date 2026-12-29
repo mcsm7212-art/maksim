@@ -28,12 +28,13 @@ export type Line = Ranked & {
   /** Why this technician speaks for the company: the nearest, the first free or the cheapest (null: a pro, or a company of one). */ lead: 'near' | 'soon' | 'price' | null;
   d: number | null; cov: boolean | null; slots: string[]; shown: string | null; /** the price as that pro set it (`price`: not less than their smallest job) */ own: number | null; /** without a job searched: the job of that price (an id of the site's list, or the technician's own words) */ ownJob: string | null; /** the smallest job of the one with that price */ minJob: number | null; /** the fastest reply of the team, in minutes */ reply: number | null; jobs: number; fav: boolean; online: boolean; urgent: boolean; busyUnknown: boolean;
 };
-/** Technicians of a checked company stand as one line, the company; everybody else for themselves (a technician not
- *  checked yet, or of a company still being checked, too). */
-export const lineKey = (p: Pro) => (p.company?.license && !p.unchecked ? `c:${p.company.id}` : `p:${p.id}`);
+/** The house preview and its matching list show individual technicians, including teammates. */
+export const personKey = (p: Pro) => `p:${p.id}`;
+/** In ordinary search a checked company's verified technicians share one line. */
+export const lineKey = (p: Pro) => (p.company?.license && !p.unchecked ? `c:${p.company.id}` : personKey(p));
 export const isCompany = (key: string) => key.startsWith('c:');
 /** How many lines these people make. */
-export const countLines = (c: Cand[]) => new Set(c.map((x) => lineKey(x.p))).size;
+export const countLines = (c: Cand[], keyOf = lineKey) => new Set(c.map((x) => keyOf(x.p))).size;
 
 const min = (a: (number | null)[]) => { const v = a.filter((x): x is number => x != null); return v.length ? Math.min(...v) : null; };
 const up = (a: number | null, b: number | null) => (a === b ? 0 : a == null ? 1 : b == null ? -1 : a - b);
@@ -46,9 +47,9 @@ const leader = (team: Cand[], by: 'near' | 'soon' | 'price') => {
   const steps = by === 'soon' ? [soon, near, has, price] : by === 'price' ? [price, near, soon] : [near, has, soon, price];
   return [...team].sort((a, b) => { for (const f of steps) { const x = f(a, b); if (x) return x; } return a.p.id < b.p.id ? -1 : 1; })[0];
 };
-export function toLines(cands: Cand[], scores: Map<string, Score>, o: { place: boolean; sort?: Sort }): Line[] {
+export function toLines(cands: Cand[], scores: Map<string, Score>, o: { place: boolean; sort?: Sort; keyOf?: typeof lineKey }): Line[] {
   const by = new Map<string, Cand[]>();
-  for (const c of cands) { const k = lineKey(c.p); by.set(k, [...(by.get(k) ?? []), c]); }
+  for (const c of cands) { const k = (o.keyOf ?? lineKey)(c.p); by.set(k, [...(by.get(k) ?? []), c]); }
   const lead = o.sort === 'soon' || o.sort === 'price' ? o.sort : 'near';
   return [...by].map(([key, all]) => {
     // A company with somebody free to take jobs is judged by those people, not by a paused colleague.
