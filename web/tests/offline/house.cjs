@@ -179,6 +179,23 @@ const props={lang,first:H.houseRoom('kitchen',lang),rooms:H.houseRoomNames(lang)
      await jump(room.id);
    }
  }
+ // Another tab can change the shared cookie while this one is still on the original ZIP.
+ document.cookie='nf_loc=94040; path=/';
+ win.history.replaceState({},'', '/?loc=94566');
+ const located=React.createElement(House,{...props,key:'located',place:'94566',open:'sink'});
+ const fallback=document.createElement('div');
+ fallback.innerHTML=require('react-dom/server').renderToStaticMarkup(located);
+ for(const selector of ['.hs-rooms a','.hs-dots a','.hs-things a','.hs-nojs > a','.hs-nojs details a','.hs-out details a']){
+   const links=fallback.querySelectorAll(selector);assert.ok(links.length,selector);
+   for(const a of links)assert.equal(new URL(a.href).searchParams.get('loc'),'94566',selector);
+ }
+ await act(async()=>root.render(located));
+ await click('.hs-things [data-h="kitchen.sink"]');
+ await click('.hs-pane button[data-other]');
+ $('#hs-own-q').value='Demo job';target='';
+ await click('form.hs-own button[type=submit]');
+ assert.equal(new URL(target,win.location.href).searchParams.get('loc'),'94566');
+ console.log('PASS explicit ZIP survives fallback links and custom search despite a different cookie');
  console.log('PASS',lang,width,'px',guides,'guide openings,',steps,'steps,',words,'custom searches,',rooms,'rooms,',things,'things,',jobs,'previews, pin clicks and explicit results links; room downloads',requestCount);
  await act(async()=>root.unmount());win.close();
 })().catch(e=>{console.error(e);process.exitCode=1});

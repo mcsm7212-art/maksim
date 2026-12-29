@@ -32,6 +32,8 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
     if (field && /^\d{5}$/.test(field.value.trim())) return field.value.trim();
     return field && field.value !== place ? '' : place;
   };
+  const placeQuery = place ? '&loc=' + encodeURIComponent(place) : '';
+  const houseHref = (h: string) => `/?h=${h}${placeQuery}#house`;
   const view = lang === 'ru' ? 'Посмотреть мастеров' : lang === 'es' ? 'Ver profesionales' : 'View pros';
   const box = useRef<HTMLDivElement>(null); const api = useRef<HouseApi | null>(null);
   const [room, setRoom] = useState(first); const [busy, setBusy] = useState<string | null>(null);
@@ -75,7 +77,10 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
         },
         href: listHref,
         go: (url) => router.push(url),
-        words: (r, z, q) => router.push(`/search?${new URLSearchParams({ q, ...(z.tr ? { trade: z.tr } : {}), h: `${r}.${z.id}` })}`),
+        words: (r, z, q) => {
+          const loc = getLoc();
+          router.push(`/search?${new URLSearchParams({ q, ...(z.tr ? { trade: z.tr } : {}), h: `${r}.${z.id}`, ...(loc ? { loc } : {}) })}`);
+        },
         room: (r, b) => { if (r) setRoom(r); setBusy(b); },
       });
       const [h, g] = now(); if (h) api.current.show(h, g); setLive(true);
@@ -116,7 +121,7 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
           {/* The small picture (phones): the whole room, every main thing with its word, each a link. */}
           <ul className="hs-dots" key={room.id} ref={dots} data-inpage>
             {room.z.map((z) => z.w && <li key={z.id} style={{ left: `${z.w.x}%`, top: `${z.w.y}%`, '--dx': z.w.dx, '--dy': z.w.dy, '--a': `${Math.atan2(z.w.dy, z.w.dx).toFixed(3)}rad`, '--len': Math.round(Math.hypot(z.w.dx, z.w.dy)) } as React.CSSProperties}>
-              <a href={`/?h=${room.id}.${z.id}#house`} data-h={`${room.id}.${z.id}`} onClick={tap(`${room.id}.${z.id}`)} onPointerEnter={warm} onFocus={warm}><u /><i /><b>{z.w.n}</b></a></li>)}
+              <a href={houseHref(`${room.id}.${z.id}`)} data-h={`${room.id}.${z.id}`} onClick={tap(`${room.id}.${z.id}`)} onPointerEnter={warm} onFocus={warm}><u /><i /><b>{z.w.n}</b></a></li>)}
           </ul>
           <p className="hs-hint" aria-hidden="true">{text.hint}</p><div className="hs-pins" />
 
@@ -126,10 +131,10 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
       </div></div>
       <div className="pad hs-under"><div className="in">
         {/* Until the script is here (a slow phone, or none at all) a thing opens as a page: its rows in words, each a link to the list. */}
-        {picked && !live && <div className="card hs-nojs"><a href={`/?h=${first.id}#house`}>← {text.back} · {first.n}</a><b>{picked.n}</b>{rowsOf(picked).map((g) => <div key={g.h ?? '-'}>{g.h && <span className="mu sm">{text[g.h]}</span>}<ul>{g.l.map(({ p }) => <li key={p.id}><details><summary>{p.n}</summary><a href={listHref(first.id, picked, p) + (place ? '&loc=' + encodeURIComponent(place) : '')}>{view} →</a></details></li>)}</ul></div>)}</div>}
+        {picked && !live && <div className="card hs-nojs"><a href={houseHref(first.id)}>← {text.back} · {first.n}</a><b>{picked.n}</b>{rowsOf(picked).map((g) => <div key={g.h ?? '-'}>{g.h && <span className="mu sm">{text[g.h]}</span>}<ul>{g.l.map(({ p }) => <li key={p.id}><details><summary>{p.n}</summary><a href={listHref(first.id, picked, p) + placeQuery}>{view} →</a></details></li>)}</ul></div>)}</div>}
         <nav className="hs-rooms" aria-label={text.list} data-inpage>
           {rooms.map((r) => (
-            <a key={r.id} href={`/?h=${r.id}#house`} aria-current={room.id === r.id ? 'true' : undefined} aria-busy={busy === r.id || undefined} onClick={tap(r.id)} onPointerEnter={warm} onFocus={warm}>
+            <a key={r.id} href={houseHref(r.id)} aria-current={room.id === r.id ? 'true' : undefined} aria-busy={busy === r.id || undefined} onClick={tap(r.id)} onPointerEnter={warm} onFocus={warm}>
               <img src={roomPicture(r.id, '-s')} alt="" width={240} height={135} loading="lazy" draggable={false} /><b>{r.n}</b>
             </a>))}
         </nav>
@@ -137,7 +142,7 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
         <div className="hs-more" data-inpage>
           <b className="hs-also">{labels[`also-${room.id}`]}</b>
           <ul className="hs-things" aria-label={room.n}>
-            {room.z.map((z) => <li key={z.id} className={z.w ? 'm' : undefined}><a href={`/?h=${room.id}.${z.id}#house`} data-h={`${room.id}.${z.id}`} onClick={tap(`${room.id}.${z.id}`)}>{z.n}</a></li>)}
+            {room.z.map((z) => <li key={z.id} className={z.w ? 'm' : undefined}><a href={houseHref(`${room.id}.${z.id}`)} data-h={`${room.id}.${z.id}`} onClick={tap(`${room.id}.${z.id}`)}>{z.n}</a></li>)}
           </ul>
         </div>
         <div className="hs-out"><b>{text.not}</b>
@@ -145,7 +150,7 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
             <summary>{m.n}</summary>
             <ul>{m.l.map((s) => <li key={s.id}>{live
               ? <button type="button" data-svc={s.id} aria-controls={`hs-match-${m.id}`} aria-expanded="false">{s.n}</button>
-              : <details><summary>{s.n}</summary><Link href={`/search?svc=${s.id}&new=1${place ? '&loc=' + encodeURIComponent(place) : ''}`} prefetch={false}>{view} →</Link></details>}</li>)}</ul>
+              : <details><summary>{s.n}</summary><Link href={`/search?svc=${s.id}&new=1${placeQuery}`} prefetch={false}>{view} →</Link></details>}</li>)}</ul>
             <div className="hs-inline hs-stu" hidden />
           </details>)}
         </div>
