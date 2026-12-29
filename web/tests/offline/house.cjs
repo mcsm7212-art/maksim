@@ -101,6 +101,18 @@ const props={lang,first:H.houseRoom('kitchen',lang),rooms:H.houseRoomNames(lang)
  await pop(()=>$('.hs-bk').click());assert.equal(at(),'bathroom');assert.ok(panel().hidden);
  await click('.hs-things [data-h="bathroom.toilet"]');await click(row(1));await click(row(2));
  await pop(()=>$('.hs-head [data-exit]').click());assert.equal(at(),'bathroom');assert.ok(panel().hidden);
+ await jump('garage');
+ await click('.hs-things [data-h="garage.softener"]');
+ await click('.hs-things [data-h="garage.washer"]');
+ await click('.hs-things [data-h="garage.utilitySink"]');
+ assert.equal(at(),'garage.utilitySink');
+ await pop(()=>win.history.back());assert.equal(at(),'garage.washer','Browser Back retraces items');
+ await pop(()=>win.history.forward());assert.equal(at(),'garage.utilitySink');
+ await pop(()=>$('.hs-bk').click());
+ assert.equal(at(),'garage','The room button skips previously selected items');assert.ok(panel().hidden);
+ await jump('garage.washer');
+ await click('.hs-things [data-h="garage.utilitySink"]');
+ await pop(esc);assert.equal(at(),'garage','Direct item link can still exit to the room');
  await jump('bathroom.toilet');
  const blank={count:null,location:null,loc:null};
  await sample(3,{...blank,reason:'demo'});assert.ok(!link().href.includes('nearby='));assert.ok(!/\d/.test(status()));
