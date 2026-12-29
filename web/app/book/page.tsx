@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { randomUUID } from 'crypto';
 import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
@@ -36,7 +36,7 @@ import { read } from '@/lib/read';
 import { postById } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { getLoc } from '@/lib/loc';
+import { getLoc, placeForLink } from '@/lib/loc';
 import { bookKey, picsKey } from '@/lib/drafts';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { ownPriceWords } from '@/lib/order-price';
@@ -58,6 +58,12 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }) {
 
 export default async function Book({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams; const lang = await getLang(); const tr = makeT(lang);
+  // Opening the form without a recipient starts with choosing one.
+  if (!sp.pro && !sp.company) {
+    const svc = serviceById(sp.svc ?? ''), loc = placeForLink(sp.loc);
+    const q = new URLSearchParams({ ...(svc ? { svc: svc.id } : {}), ...(loc ? { loc } : {}) });
+    redirect(q.size ? `/search?${q}` : '/search');
+  }
   const pro = sp.pro ? await getPro(sp.pro) : null;
   const company = !pro && sp.company ? await getCompany(sp.company) : null;
   if (!pro && !company) notFound();
@@ -179,7 +185,12 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
 
   // The city or ZIP typed in the search comes along (in the link of the pro's card, else as remembered); a town outside the
   // short list is added to it.
-  const loc = await getLoc(sp.loc || null);
+  const loc = await getLoc(sp.loc ?? null);
+  // Keep only a resolved city or ZIP and catalog job, never an address or another client's order.
+  const area = loc.city ? loc.zip ?? loc.city : '';
+  const place: Record<string, string> = area ? { loc: area } : {};
+  const profile = new URLSearchParams({ ...(asked ? { svc: asked.id } : {}), ...place });
+  const findAnother = (id?: string) => `/search?${new URLSearchParams({ ...(id ? { svc: id } : { trade }), ...place })}`;
   const cityNames = [...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)];
   // The steps below have keys although they are not a list: on a long page (a company with all jobs of its trade) they reach
   // the browser in pieces, and React then takes them for a list without keys and warns.
@@ -200,9 +211,9 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       <h2><i>2</i>{tr('When')} <Ic3d name="calendar" size={30} className="h3-ic" /></h2>
       {pro ? <SlotPicker days={days} picked={sp.t} /> : (
         <div className="tbtn">
-          {askDays.map(([v, l]) => <label key={v}><input type="radio" name="day" value={v} defaultChecked={v === sp.day} />{tr(l)}</label>)}
+          {askDays.map(([v, l]) => <label key={v}><input type="radio" name="day" value={v} data-base={sp.day ?? ''} defaultChecked={v === sp.day} />{tr(l)}</label>)}
         </div>)}
-      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(own ? { own: String(own.id) } : svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...(sp.loc ? { loc: sp.loc } : {}), ...(follows ? { after: follows } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
+      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(own ? { own: String(own.id) } : svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...place, ...(follows ? { after: follows } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
     </div>);
   const whereStep = mode === 'estimate' ? cityStep(2) : (
     <div key="where" className="card step">
@@ -220,7 +231,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {pro && <div className="card book-who">
         <span className="bw-fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
         <span className="sm">{pro.company?.name ?? (pro.inCompany ? tr('Technician at a company') : pro.businessName ?? tr('Independent pro'))}{showStars(pro) ? <span className="nobr"> · ★ {pro.rating!.toFixed(1)}</span> : ''}</span>
-        <Link href={`/pro/${pro.slug}`} className="btn ghost sm">{tr('Profile')}</Link>
+        <Link href={`/pro/${pro.slug}${profile.size ? `?${profile}` : ''}`} className="btn ghost sm">{tr('Profile')}</Link>
       </div>}
       {/* California: before a client books a pro without a checked license, say plainly what that pro may take. */}
       {pro && !pro.license && !blocked && !pro.isDemo && <div className="note lic-note" role="note" style={{ marginBottom: 16 }}>{pro.unchecked ? `${tr('New on NovaFides, not checked yet.')} ` : ''}{tr(pro.licenseState === 'pending'
@@ -232,17 +243,17 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           {refPhoto?.price != null && <><br /><b className="num refprice">{usd(refPhoto.price)}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
       </div>}
       {blocked && !(minLic && noVisit) && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr(blockWhy === 'min' ? minWhy(pro!) : blockWhy === 'permit' ? 'This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : blockWhy === 'usual' ? 'This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: first, sum: usd(pro?.minJob ?? 0) })}
-        {lookFor ? <> <Link href={`/search?svc=${lookFor.id}`}>{tr(blockWhy === 'permit' ? 'Find a licensed pro for this job' : 'Find another pro for this job')} →</Link></> : pro && <> <Link href={`/search?trade=${pro.trade}`}>{tr('Find another pro for this job')} →</Link></>}</div>}
+        {lookFor ? <> <Link href={findAnother(lookFor.id)}>{tr(blockWhy === 'permit' ? 'Find a licensed pro for this job' : 'Find another pro for this job')} →</Link></> : pro && <> <Link href={findAnother()}>{tr('Find another pro for this job')} →</Link></>}</div>}
       {/* No visit with this pro now (bots: "no free day to pick"): say why instead of an empty calendar, and offer the ways that still work. */}
       {noVisit && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>
         <b>{minLic ? `⚠ ${tr(minWhy(pro!), { name: first, sum: usd(pro!.minJob!) })}` : `⏸ ${tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}`}</b>
         <div className="chips">
-          <Link className="btn sm wrapbtn" href={`/search?${new URLSearchParams(lookFor ? { svc: lookFor.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
-          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(lookFor ? { svc: lookFor.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...(follows ? { after: follows } : {}) })}`}>{tr(paused ? 'Ask for an estimate: they answer when they are back' : 'Ask for estimate')}</Link>
+          <Link className="btn sm wrapbtn" href={findAnother(lookFor?.id)}>{tr('Find another pro for this job')} →</Link>
+          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(own ? { own: String(own.id) } : lookFor ? { svc: lookFor.id } : {}), ...place, ...(sp.ref ? { ref: sp.ref } : {}), ...(follows ? { after: follows } : {}) })}`}>{tr(paused ? 'Ask for an estimate: they answer when they are back' : 'Ask for estimate')}</Link>
         </div>
         <CarrySaid from={bookKey({ pro: pro!.slug }, false, follows)} to={bookKey({ pro: pro!.slug }, true)} />
       </div>}
-      {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: first, job: svcName(asked, lang) })} <Link href={`/search?svc=${asked.id}`}>{tr('Find another pro for this job')} →</Link></div>}
+      {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: first, job: svcName(asked, lang) })} <Link href={findAnother(asked.id)}>{tr('Find another pro for this job')} →</Link></div>}
       {ownAsked && !own && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('That job is not in the list of {name} any more. Choose another one below, or describe yours.', { name: first })}</div>}
       {mine && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr(pro ? 'This is how clients book you or your company. You cannot send a request to yourself.' : 'This is how clients ask your company for a visit. You cannot send a request to yourself.')}</div>}
       {iBlocked && !mine && <BlockPerson id={pro!.id} name={name} blocked back={here} tr={tr} />}
@@ -250,7 +261,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <b>⏸ {tr('Nobody of {name} can come right now, so there is no visit to ask for.', { name })}</b>
         <div className="chips">
           <Press action={openChat} nav><input type="hidden" name="company" value={company!.slug} /><button className="btn sm" data-again="office"><Icon name="chat" /> {tr('Chat with the office')}</button></Press>
-          <Link className="btn ghost sm wrapbtn" href={`/search?${new URLSearchParams(svc ? { svc: svc.id } : { trade })}`}>{tr('Find another pro for this job')} →</Link>
+          <Link className="btn ghost sm wrapbtn" href={findAnother(svc?.id)}>{tr('Find another pro for this job')} →</Link>
         </div>
       </div>}
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}

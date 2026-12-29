@@ -14,7 +14,14 @@ const parse = (raw: string | null): Item[] => {
   try {
     const v: unknown = JSON.parse(raw ?? '[]');
     // Anything else saved under the key (null, an object, broken items) counts as no picks, never a crash.
-    return Array.isArray(v) ? v.filter((x): x is Item => Boolean(x) && typeof x.slug === 'string' && /^[a-z0-9-]{2,80}$/.test(x.slug) && typeof x.name === 'string').slice(0, 3) : EMPTY;
+    if (!Array.isArray(v)) return EMPTY;
+    const items: Item[] = [];
+    for (const x of v) {
+      if (!x || typeof x.slug !== 'string' || !/^[a-z0-9-]{2,80}$/.test(x.slug) || typeof x.name !== 'string') continue;
+      if (!items.some((it) => it.slug === x.slug)) items.push({ slug: x.slug, name: x.name });
+      if (items.length === 3) break;
+    }
+    return items;
   } catch { return EMPTY; }
 };
 const read = (): Item[] => { if (mem) return mem; let raw: string | null = null; try { raw = localStorage.getItem(KEY); } catch { noStore = true; } mem = parse(raw); return mem; };
@@ -61,8 +68,20 @@ export default function CompareToggle({ slug, name }: { slug: string; name: stri
 /** On the comparison page: those picked who cannot be shown now (`slugs`). Their names are known only here, from the pick. The
  *  page says who is missing and takes them out of the picks, so the bar in the search counts only those it can open. */
 export function CompareGone({ slugs }: { slugs: string[] }) {
-  const t = useT(); const [names, setNames] = useState<string[]>([]); const key = slugs.join(',');
-  useEffect(() => { fresh(); const out = key.split(','), all = read(), lost = all.filter((x) => out.includes(x.slug)); if (lost.length) { setNames(lost.map((x) => x.name)); write(all.filter((x) => !out.includes(x.slug))); } }, [key]);
+  // A navigation between comparison links can reuse this component. Keep the names for this list only.
+  const key = slugs.join(',');
+  return <GoneNotice key={key} missing={key} />;
+}
+function GoneNotice({ missing }: { missing: string }) {
+  const t = useT(); const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    fresh();
+    const out = missing.split(','), all = read(), lost = all.filter((x) => out.includes(x.slug));
+    if (lost.length) {
+      setNames(lost.map((x) => x.name));
+      write(all.filter((x) => !out.includes(x.slug)));
+    }
+  }, [missing]);
   return <p className="note sm" role="status">{names.length ? t('No longer in your comparison: {names}. Not in our lists right now.', { names: names.join(', ') }) : t('A pro from this link is not in our lists right now.')}</p>;
 }
 
@@ -76,7 +95,7 @@ const short = (x: Item, all: Item[]) => {
 };
 
 /** `svc`: the job being searched, so the comparison opens on that job's prices. */
-export function CompareBar({ label, svc }: { label: string; svc?: string | null }) {
+export function CompareBar({ label, svc, loc }: { label: string; svc?: string | null; loc?: string }) {
   const t = useT(); const items = useItems();
   // The space kept at the end of the page, under the footer of the site, follows the bar's real height (long names or the limit line wrap it),
   // so the fixed bar never covers the last lines; the CSS heights stay as the first guess.
@@ -92,7 +111,7 @@ export function CompareBar({ label, svc }: { label: string; svc?: string | null 
     <div className="cmp-bar" role="region" aria-label={label} ref={bar}>
       {/* First names; two pros with the same first name also get the first letter of the last name. */}
       <span className="sm cmp-names">{items.map((x) => short(x, items)).join(' · ')}</span>
-      {items.length >= 2 ? <a className="btn sm" href={`/compare?p=${items.map((x) => x.slug).join(',')}${svc ? `&svc=${encodeURIComponent(svc)}` : ''}`}>{t('Compare')} ({items.length}) →</a> : <span className="mu xs">{t('Pick one more pro')}</span>}
+      {items.length >= 2 ? <a className="btn sm" href={`/compare?p=${items.map((x) => x.slug).join(',')}${svc ? `&svc=${encodeURIComponent(svc)}` : ''}${loc ? `&loc=${encodeURIComponent(loc)}` : ''}`}>{t('Compare')} ({items.length}) →</a> : <span className="mu xs">{t('Pick one more pro')}</span>}
       <button type="button" className="linkbtn xs" onClick={() => write([])} aria-label={t('Clear comparison')} title={t('Clear comparison')}>✕</button>
       {/* Said in words, not only in a tooltip: on a phone or with a keyboard the greyed-out boxes explain nothing. */}
       {items.length >= 3 && <span className="mu xs cmp-max" role="status">{t('You can compare up to 3 pros')}</span>}

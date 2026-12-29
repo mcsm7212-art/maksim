@@ -10,7 +10,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { nothingToPay, overdueDays } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
-import { BILLS, howMany } from '@/lib/more';
+import { BILLS, howMany, invoiceLogin } from '@/lib/more';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { pacificToday } from '@/lib/time';
@@ -28,7 +28,7 @@ export async function generateMetadata() { return { title: makeT(await getLang()
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<BillsShown> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr('My invoices')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
-  const me = await getMe(); if (!me) redirect('/login?next=/account/invoices');
+  const me = await getMe(); if (!me) redirect(invoiceLogin('/account/invoices', await searchParams));
   // a client's own bills have their own page (My bills)
   if (!me.pro) redirect(me.role === 'client' ? '/account/bills' : '/account');
   const sb = await supabaseServer();

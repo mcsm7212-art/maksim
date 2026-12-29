@@ -25,9 +25,12 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Notifications')}</h1><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();
-  if (!me) redirect('/login?next=/account/notifications');
   const sp = await searchParams;
   const before = AT.test(sp.before ?? '') && /^\d{1,18}$/.test(sp.bid ?? '') ? { at: sp.before!, id: sp.bid! } : null;
+  if (!me) {
+    const next = before ? `/account/notifications?${new URLSearchParams({ before: before.at, bid: before.id })}` : '/account/notifications';
+    redirect(`/login?next=${encodeURIComponent(next)}`);
+  }
   const sb = await supabaseServer();
   let q = sb.from('notifications').select('id, body, link, read_at, created_at').eq('user_id', me.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE + 1);
   if (before) q = q.or(`created_at.lt.${before.at},and(created_at.eq.${before.at},id.lt.${before.id})`);

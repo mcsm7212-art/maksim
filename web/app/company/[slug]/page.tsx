@@ -172,7 +172,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
       <div className="co-ways">
         {bookable.length > 0 && !elsewhere && <Link className="btn" href={office(svc.id)}>{solo ? tr('Request a visit') : tr('Let the office choose')} <Icon name="arrow" /></Link>}
         {/* Nobody here for this job now: the others who do it. */}
-        {!ready.length ? <Link className="btn ghost" href={`/search?svc=${svc.id}`}>{tr('Other pros for this job')}&nbsp;→</Link>
+        {!ready.length ? <Link className="btn ghost" href={`/search?svc=${svc.id}${where}`}>{tr('Other pros for this job')}&nbsp;→</Link>
           : !solo && <a className="btn ghost" href="#team">{tr('Choose a technician yourself')}&nbsp;↓</a>}
       </div>
       {!(elsewhere && bookable.length > 0) && <span className="mu xs">{bookable.length > 0 ? officeSays : paused} {bookable.length > 0 && estimate}</span>}
@@ -221,7 +221,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     <div className={`themed ${theme === 'light' ? 'light' : c.base}`} style={{ ['--acc' as string]: c.accent, minHeight: '70vh' }}>
       {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />}
       <div className="pad"><div className="in" style={{ paddingBottom: 40 }}>
-        {!staff && <div className="backrow"><BackToResults fallback={asked ? `/search?svc=${asked.id}` : `/search?trade=${c.trade}`} /></div>}
+        {!staff && <div className="backrow"><BackToResults fallback={asked ? `/search?svc=${asked.id}${where}` : `/search?trade=${c.trade}${where}`} /></div>}
         {chatNote && <p className="note sm" id="chat-note" role="status" style={{ marginTop: 12 }}>{chatNote}{chatWhy === 'signin' && <> <Link href={signInAgain(`/company/${c.slug}`, 'office')}>{tr('Sign in')}&nbsp;→</Link></>}</p>}
         {closed && (refusal ? <div style={{ marginTop: 14 }}><AskCheck kind="company" id={c.id} tr={tr} lang={lang} mayAsk={me?.companies.find((x) => x.id === c.id)?.role === 'owner'} number={row?.license_no} /></div>
           : <p className="note sm" role="note" style={{ marginTop: 14 }}>{closed === 'pending' ? tr('Clients do not see this page yet: NovaFides is checking the company.') : `${tr('Clients do not see this page now')}.`}</p>)}
@@ -239,7 +239,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                 {c.license && row?.license_checked_at && <span className="hchk">{tr('license checked {date}', { date: monthLabel(row.license_checked_at, lang) })}</span>}</div>
             </div>
           </div>
-          {beyond && <p className="note sm co-beyond">{tr('In California “{job}” needs a contractor license, so {name} can’t take it.', { job: svcName(asked, lang), name: c.name })} <Link href={`/search?svc=${asked!.id}`}>{tr('Who can take it')}&nbsp;→</Link></p>}
+          {beyond && <p className="note sm co-beyond">{tr('In California “{job}” needs a contractor license, so {name} can’t take it.', { job: svcName(asked, lang), name: c.name })} <Link href={`/search?svc=${asked!.id}${where}`}>{tr('Who can take it')}&nbsp;→</Link></p>}
           {jobBox ? <>{jobBox}{chat}{about}</> : <>
             {about}
             {/* Nobody to book: one card says so, instead of two ways to ask for a visit that lead nowhere. One technician: that
@@ -248,7 +248,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
               <div className="card co-solo">
                 <b>{tr(team.length && !closed ? 'Nobody can be booked here right now' : 'Nobody can be booked here yet')}</b>
                 <span className="mu sm">{paused}</span>
-                {!staff && <Link className="btn ghost" href={`/search?trade=${c.trade}`}>{tr('Find another pro')}&nbsp;→</Link>}
+                {!staff && <Link className="btn ghost" href={`/search?trade=${c.trade}${where}`}>{tr('Find another pro')}&nbsp;→</Link>}
               </div>
             ) : solo ? (
               <div className="card co-solo">
@@ -332,7 +332,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             <div className="list">{reviews.map((r) => (
               <div key={r.id} className="card rv">
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{shownName(r.who, tr)}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: r.stars.toFixed(1) })} /></div>
-                <span className="mu xs">{jobWords(r.service, lang) || tr('Job by agreement')} · {dateLabel(r.date, lang)}{shown.has(r.pro.id) && <> · <Link href={`/pro/${r.pro.slug}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></>}</span>
+                <span className="mu xs">{jobWords(r.service, lang) || tr('Job by agreement')} · {dateLabel(r.date, lang)}{shown.has(r.pro.id) && <> · <Link href={`/pro/${r.pro.slug}${city ? `?loc=${encodeURIComponent(city)}` : ''}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></>}</span>
                 {r.text && <p lang={textLang(r.text)} style={{ margin: 0 }}>{r.text}</p>}
                 {r.reply && <div className="reply" lang={textLang(r.reply)}><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{fromOffice.get(r.id) ? tr('Reply from the office of {company}', { company: fromOffice.get(r.id)! }) : shown.has(r.pro.id) ? tr('Reply from {name}', { name: callName(r.pro.name) }) : tr('Reply')}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
               </div>

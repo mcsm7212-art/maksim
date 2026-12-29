@@ -13,3 +13,13 @@ export function moreHref(path: string, params: Record<string, string | null | un
   const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
   q.set(key, String(Math.min(most, n + step))); return `${path}?${q}`;
 }
+
+/** Keep the lengths of the three invoice lists on sign-in, leaving one-time notices behind. */
+export function invoiceLogin(path: '/account/invoices' | '/business/invoices', sp: Partial<Record<'d' | 'p' | 'v', string>>): string {
+  const q = new URLSearchParams();
+  for (const key of ['d', 'p', 'v'] as const) {
+    const n = howMany(sp[key], BILLS);
+    if (n > BILLS.step) q.set(key, String(n));
+  }
+  return `/login?next=${encodeURIComponent(q.size ? `${path}?${q}` : path)}`;
+}

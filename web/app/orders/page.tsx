@@ -35,10 +35,11 @@ const PAST_STEP = 60;
 export default async function Orders({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Orders')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
-  const me = await getMe(); if (!me) redirect('/login?next=/orders');
+  const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
+  const me = await getMe();
+  if (!me) redirect(page ? `/login?next=${encodeURIComponent(`/orders?page=${page}`)}` : '/login?next=/orders');
   const sb = await supabaseServer();
   await sb.rpc('auto_confirm_done');
-  const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
   const from = page * PAST_STEP;
   const own = ownOrders(me);
   const COLS = 'id, client_id, client_name, pro_name, company_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, day_pref, hours, job_hours, price_estimate, price_usual, price_whole, price_by, quote_id, swap_proposed_pro, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';

@@ -125,7 +125,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // What the page filled in by itself: the city and ZIP of its link (from the search: data-base holds them), the address of
   // "Book again", the last phone, the words of the request before. A draft made over the same words brings back what the client wrote there, also a corrected
   // or emptied field; a new link's city and ZIP win.
-  const PREFILL = ['city', 'zip', 'address', 'phone', ...(lastWords ? ['notes'] : [])];
+  const PREFILL = ['day', 'city', 'zip', 'address', 'phone', ...(lastWords ? ['notes'] : [])];
   const prefilled = (k: string) => (k === 'address' ? lastAddress : k === 'phone' ? lastPhone : k === 'notes' ? lastWords : ref.current?.querySelector<HTMLElement>(`[name="${k}"][data-base]`)?.dataset.base) ?? '';
   // The time the page link chose (the calendar's data-base): the same rule for the time the client ticked instead.
   const linkTime = () => ref.current?.querySelector<HTMLElement>('.daypick[data-base]')?.dataset.base;
@@ -238,6 +238,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       // filled in by the page with the same words as then: the draft wins, also when it is empty (a draft from before this
       // rule, or from another link, fills only an empty field, as below)
       const mine = PREFILL.includes(k) && typeof d[`_base_${k}`] === 'string' && d[`_base_${k}`] === prefilled(k);
+      // A new preferred day in a company link wins over the old draft. A correction under this same link still survives reload.
+      if (k === 'day' && prefilled(k) && !mine) continue;
       const els = [...f.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${k}"]`)];
       for (const el of els) {
         if (el instanceof HTMLInputElement && el.type === 'radio') { if (el.value === x && !el.checked) { el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); } continue; }

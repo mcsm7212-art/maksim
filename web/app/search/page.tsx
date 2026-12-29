@@ -101,7 +101,7 @@ const DIAG: Record<string, string> = { plumbing: 'plumbing-diagnostic-visit', el
 const HOUSE_DANGER: Record<string, 'gas' | 'elec' | 'flood'> = { gas: 'gas', elec: 'elec', water: 'flood' };
 
 /** The answer to "ремонт холодильника" and the like: nobody here does it yet, and what the client can do instead. */
-function NoTrade({ q, loc, jobs, lang, elec }: { q: string; loc: string; jobs: Service[]; lang: Lang; /** the words name a fire or shock risk */ elec: boolean }) {
+function NoTrade({ q, loc, area, jobs, lang, elec }: { q: string; loc: string; area: string; jobs: Service[]; lang: Lang; /** the words name a fire or shock risk */ elec: boolean }) {
   const tr = makeT(lang);
   return (
     <section className="sec pad srch"><div className="in">
@@ -113,8 +113,8 @@ function NoTrade({ q, loc, jobs, lang, elec }: { q: string; loc: string; jobs: S
         <h2>{tr('No pros for this here yet.')}</h2>
         <p className="mu sm">{tr('NovaFides is for plumbing, electrical, handyman and building jobs.')}</p>
         {jobs.length > 0 && <><p className="sm">{tr('Or did you mean one of these jobs?')}</p>
-          <div className="chips">{jobs.map((m) => <Link key={m.id} className="chip" href={`/search?${new URLSearchParams({ svc: m.id, ...(elec ? { q } : {}) })}`}>{svcName(m, lang)}</Link>)}</div></>}
-        <p className="res-foot sm"><Link href={`/questions?${new URLSearchParams({ q: q.slice(0, 140) })}`}>{tr('Ask in Questions')} →</Link><Link href="/search?trade=all&new=1">{tr('All pros')} →</Link></p>
+          <div className="chips">{jobs.map((m) => <Link key={m.id} className="chip" href={`/search?${new URLSearchParams({ svc: m.id, ...(area ? { loc: area } : {}), ...(elec ? { q } : {}) })}`}>{svcName(m, lang)}</Link>)}</div></>}
+        <p className="res-foot sm"><Link href={`/questions?${new URLSearchParams({ q: q.slice(0, 140) })}`}>{tr('Ask in Questions')} →</Link><Link href={`/search?trade=all&new=1${area ? `&loc=${encodeURIComponent(area)}` : ''}`}>{tr('All pros')} →</Link></p>
       </div>
     </div></section>
   );
@@ -152,6 +152,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const [loc, saves, blocked, me, hits, found] = await Promise.all([getLoc(sp.loc ?? null), listSaves(), myBlocked(), getMe(),
     sp.q && !svc && !sp.ask && sp.names !== '0' ? findByName(sp.q) : Promise.resolve([] as NameHit[]), noTrade ? Promise.resolve([]) : listPros({ trade: svc ? null : scope, serviceId: svc?.id, online: Boolean(sp.online) })]);
   const place = Boolean(loc.pt);
+  // Freeze this tab's resolved location on links to other pages, even if a second tab changes the location cookie.
+  const area = loc.city ? loc.zip ?? loc.city : '';
+  const where = area ? `&loc=${encodeURIComponent(area)}` : '';
+  const areaQuery = area ? `?loc=${encodeURIComponent(area)}` : '';
   // Words that surely name a job read as that job. A name typed whole (or almost) stands above it; when the words are
   // no sure job, the people with that name are the answer, and no long list of strangers follows them.
   const sureJob = surely(sp, sc, hits), named = wellNamed(sp, sc, hits);
@@ -186,7 +190,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const onlyOwn = !svc && !nameCards.length && ownMatches.length > 0 && (beside || noTrade), only = onlyNames || onlyOwn;
   // No way to write a gas leak is missed: a list that begins with that job warns too, unless the words name planned gas work or say that there is no smell.
   const warn = danger ?? (!svc && !only && GAS_SERVICES.has(matches[0]?.id ?? '') && !gasPlanned(sp.q) && !gasDenied(sp.q) && !nobodyFor(sp.q) ? 'gas' : null);
-  if (noTrade && !nameCards.length && !onlyOwn) return <NoTrade q={sp.q!} loc={loc.text} jobs={matches.slice(0, 3)} lang={lang} elec={danger === 'elec'} />;
+  if (noTrade && !nameCards.length && !onlyOwn) return <NoTrade q={sp.q!} loc={loc.text} area={area} jobs={matches.slice(0, 3)} lang={lang} elec={danger === 'elec'} />;
   // A link can ask for Today alongside other filters ("licensed plumber"). A day picked explicitly takes priority.
   if (sp.today && !sp.f?.split(',').some((k) => DAY_FILTERS.includes(k))) sp.f = [sp.f, 'today'].filter(Boolean).join(',');
   // Sort and filters: from the address, or the visitor's last choice (remembered in a cookie). A search started from the
@@ -384,8 +388,8 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     return [...m].sort((a, b) => a[1].d - b[1].d).slice(0, 4).map(([city, x]) => tr('{pros} in {city}, {miles}', { pros: nForm(x.n, lang, FORMS.pros), city, miles: x.d < 1 ? tr('<1 mi') : nForm(x.d, lang, FORMS.miles) }));
   };
   const card = (l: Line, job?: string, extra?: React.ReactNode, first: string[] = []) => (l.co
-    ? <CompanyCard loc={sp.loc} co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={job} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={l.d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} saved={l.fav} reasons={[...first, ...why(l)]} />
-    : <ProCard pro={l.team[0].p} serviceId={job} own={ownOf(l)[0]?.job} saved={l.fav} reasons={[...first, ...why(l)]} next={l.shown} showNext loc={sp.loc} extra={extra} />);
+    ? <CompanyCard loc={area} co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={job} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={l.d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} saved={l.fav} reasons={[...first, ...why(l)]} />
+    : <ProCard pro={l.team[0].p} serviceId={job} own={ownOf(l)[0]?.job} saved={l.fav} reasons={[...first, ...why(l)]} next={l.shown} showNext loc={area} extra={extra} />);
   // Twenty cards at a time: a long list stays quick on a phone.
   // With custom jobs mixed in, a sorted list can exceed the 200 catalog entries. Never offer a link to the same slice.
   const show = Math.min(Math.max(lines.length, ownLines.length), Math.max(20, Math.floor(Number(sp.n)) || 20)); const shown = lines.slice(0, show);
@@ -401,7 +405,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       .map((part) => [part.h && <h3 key={`${part.k}-h`} className="res-part">{part.h}</h3>, ...part.l.map((l) => { const own = ownOf(l)[0]; return (
         <div key={l.key} className="pc-wrap" data-kind={l.kind}>
           {own?.job ? card(l, undefined, undefined, ownWhy(l)) : card(l, svc?.id, !own && !l.co && !l.demo && <CompareToggle slug={l.team[0].p.slug} name={l.team[0].p.name} />)}
-          {!l.co && own?.job && <Link className="btn ghost sm wrapbtn ask-one" href={`/book?${new URLSearchParams({ pro: l.team[0].p.slug, own: own.job.name, ...(sp.loc ? { loc: sp.loc } : {}) })}`}>{tr('Ask about this job')} →</Link>}
+          {!l.co && own?.job && <Link className="btn ghost sm wrapbtn ask-one" href={`/book?${new URLSearchParams({ pro: l.team[0].p.slug, own: own.job.name, ...(area ? { loc: area } : {}) })}`}>{tr('Ask about this job')} →</Link>}
         </div>); })]);
   };
   const moreLines = (n: number) => n > show && <Link className="btn ghost wrapbtn more-lines" scroll={false} href={link({ n: String(show + 20) })}>{tr('Show {n} more', { n: Math.min(20, n - show) })}</Link>;
@@ -409,7 +413,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // request there. It goes on with what this page knows: the trade, the job, the words and the place.
   const askLaw = svc ?? (sp.q ? askJob(sp.q, !scope || scope === 'other' ? 'handyman' : scope) : null), askWords = sp.q || (svc ? svcName(svc, lang) : '');
   const askable = scope === 'other' || (sp.q && !matches.length && !svc) ? 0 : new Set(lines.filter((l) => l.team.some((c) => canAsk(c.p, askLaw) && c.p.id !== me?.id)).map((l) => lineKey(l.team[0].p))).size;
-  const askTo = new URLSearchParams({ ...(scope ? { trade: scope } : {}), ...(svc ? { svc: svc.id } : {}), ...(askWords ? { q: askWords } : {}), ...(sp.loc ? { loc: sp.loc } : {}) });
+  const askTo = new URLSearchParams({ ...(scope ? { trade: scope } : {}), ...(svc ? { svc: svc.id } : {}), ...(askWords ? { q: askWords } : {}), ...(area ? { loc: area } : {}) });
   const withAsk = (rows: React.ReactNode[]) => {
     if (askable < 2) return rows; let n = 0; const third = rows.findIndex((x) => isValidElement(x) && x.type === 'div' && ++n === 3), at = third < 0 ? rows.length : third + 1;
     return [...rows.slice(0, at), <div key="ask-many" className="card ask-many"><span className="sm">{tr('Hard to choose? Describe the job once: only the pros you tick get it, each in a chat of their own.')}</span>
@@ -434,7 +438,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     : spot.p.e === 2 ? tr('Closest job on the list: {job}. Say exactly what you need in your request.', { job: jobName })
     : `${tr(TRADES[svc.trade].name)}: ${jobName}`;
   const sewer = spot?.p?.d === 'sewer' || svc?.id === 'main-sewer-line-clearing';
-  const everyone = scope ? `/search?trade=${scope}&new=1` : '/search?trade=all&new=1';
+  const everyone = `/search?trade=${scope ?? 'all'}&new=1${where}`;
   // Nobody at all for this search: not the filters, not a day, nobody hidden. The message then begins with what helps: the alert.
   const nobody = !before.length && !hiddenN && !sp.online;
   // The alert for this trade and place: whether it is on, and the answer to the last press (?alert=, app/social/actions).
@@ -461,10 +465,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       <div className="list">{rowsOf(ownLines.slice(0, show), by)}{moreLines(ownLines.length)}</div>
       {onlyOwn && matches.length > 0 && <><p className="sm">{tr('Or did you mean one of these jobs?')}</p>
         <div className="chips">{matches.slice(0, 3).map((m) => <Link key={m.id} className="chip" href={toJob({ svc: m.id, q: keepQ, trade: null })}>{svcName(m, lang)}</Link>)}</div></>}
-      {onlyOwn && <p className="mu sm">{tr('Not what you need?')} <Link href="/search?trade=all&new=1">{tr('See all pros')} →</Link></p>}
+      {onlyOwn && <p className="mu sm">{tr('Not what you need?')} <Link href={`/search?trade=all&new=1${area ? `&loc=${encodeURIComponent(area)}` : ''}`}>{tr('See all pros')} →</Link></p>}
     </section>);
   // The way to ask the one who is free first: at that very time, or the office of a company (it answers for a day, not an hour).
-  const askAt = (l: Line) => `/book?${new URLSearchParams({ ...(l.co ? { company: l.co.slug } : { pro: l.team[0].p.slug }), ...(ownOf(l)[0]?.job ? (l.co ? {} : { own: ownOf(l)[0].job!.name }) : svc ? { svc: svc.id } : {}), ...(l.co ? { day: askDay(l.shown!) ?? '' } : { t: l.shown! }), ...(sp.loc ? { loc: sp.loc } : {}) })}`;
+  const askAt = (l: Line) => `/book?${new URLSearchParams({ ...(l.co ? { company: l.co.slug } : { pro: l.team[0].p.slug }), ...(ownOf(l)[0]?.job ? (l.co ? {} : { own: ownOf(l)[0].job!.name }) : svc ? { svc: svc.id } : {}), ...(l.co ? { day: askDay(l.shown!) ?? '' } : { t: l.shown! }), ...(area ? { loc: area } : {}) })}`;
   const inText = (s: string) => (lang === 'en' ? s : s.charAt(0).toLocaleLowerCase(lang) + s.slice(1));
   const dayNone: Record<string, [string, string]> = what
     ? { today: ['{what}: no openings today.', '{what}: no openings today with these filters.'], tomorrow: ['{what}: no openings tomorrow.', '{what}: no openings tomorrow with these filters.'], weekend: ['{what}: no openings this weekend.', '{what}: no openings this weekend with these filters.'] }
@@ -496,12 +500,12 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       {nameCards.length > 0 && <section className="named" aria-labelledby="named-h">
         <h2 id="named-h">{tr('Found by name')}</h2>
         <div className="list">{nameCards.map((x) => <div key={x.key} className="pc-wrap">{'pro' in x && x.pro
-          ? <><ProCard pro={x.pro.p} saved={x.pro.fav} next={x.pro.shown} showNext={x.hid !== 'blocked'} loc={sp.loc}
+          ? <><ProCard pro={x.pro.p} saved={x.pro.fav} next={x.pro.shown} showNext={x.hid !== 'blocked'} loc={area}
               extra={!x.hid && !x.pro.p.isDemo && <CompareToggle slug={x.pro.p.slug} name={x.pro.p.name} />} />{x.hid && <p className="mu xs hid-line">{tr(x.hid === 'blocked' ? 'You blocked this pro: they do not show in your lists.' : 'You hid this pro: they do not show in your lists.')} <Link href={x.hid === 'blocked' ? '/account/contact#blocked' : '/my-pros'}>{tr(x.hid === 'blocked' ? 'Blocked people' : 'My pros')} →</Link></p>}</>
-          : 'co' in x && x.co ? <CompanyCard loc={sp.loc} co={x.co} techs={x.line?.team.length ?? 0} rating={x.co.rating} reviewCount={x.co.reviewCount} counted={x.co.counted} price={x.line?.own ?? null} priceJob={x.line?.ownJob} minJob={x.line?.minJob} lead={x.line?.lead} d={x.line?.d} next={x.line?.shown} busyUnknown={x.line?.busyUnknown} open={x.line ? x.line.open : true} online={x.line?.online} urgent={x.line?.urgent} /> : null}</div>)}</div>
+          : 'co' in x && x.co ? <CompanyCard loc={area} co={x.co} techs={x.line?.team.length ?? 0} rating={x.co.rating} reviewCount={x.co.reviewCount} counted={x.co.counted} price={x.line?.own ?? null} priceJob={x.line?.ownJob} minJob={x.line?.minJob} lead={x.line?.lead} d={x.line?.d} next={x.line?.shown} busyUnknown={x.line?.busyUnknown} open={x.line ? x.line.open : true} online={x.line?.online} urgent={x.line?.urgent} /> : null}</div>)}</div>
         {onlyNames && <p className="mu sm">{tr('Not who you meant?')} <Link href={link({ names: '0', was: loc.text })}>{matches.length ? tr('Search jobs for “{q}”', { q: sp.q! }) : tr('See all pros')} →</Link></p>}
       </section>}
-      {alike.length > 0 && <p className="mu sm alike">{tr('Did you mean')} {alike.map((h, i) => <span key={h.id}>{i > 0 && ', '}<Link href={h.kind === 'co' ? `/company/${h.slug}` : `/pro/${h.slug}`}>{h.name}</Link></span>)}?</p>}
+      {alike.length > 0 && <p className="mu sm alike">{tr('Did you mean')} {alike.map((h, i) => <span key={h.id}>{i > 0 && ', '}<Link href={h.kind === 'co' ? `/company/${h.slug}${areaQuery}` : `/pro/${h.slug}${areaQuery}`}>{h.name}</Link></span>)}?</p>}
 
       {!only && <>
         {/* The trade shown is marked, also when it was guessed from the words; "All" then really shows every trade. With a
@@ -546,7 +550,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         {/* A heading over the list for screen readers (the names below are its sub-headings), unless another one says it. */}
         {lines.length > 0 && !(sp.q && !matches.length && !svc) && (svc || !ownPart) && <h2 className="sr-only">{tr('Pros for this search')}</h2>}
         {noKind && <p className="note sm" role="status">{tr(noKind === 'co' ? 'No companies for this yet. Independent pros are below.' : 'No independent pros for this yet. Companies are below.')}</p>}
-        {mineBelow.length > 0 && <p className="sm mine-line">♥ {tr('Your pros here:')} {mineBelow.map((l, i) => <span key={l.key}>{i > 0 && ', '}<Link href={l.co ? `/company/${l.co.slug}${svc ? `?svc=${svc.id}` : ''}` : `/pro/${l.team[0].p.slug}${svc ? `?svc=${svc.id}` : ''}`}>{l.co?.name ?? l.team[0].p.name}</Link></span>)}</p>}
+        {mineBelow.length > 0 && <p className="sm mine-line">♥ {tr('Your pros here:')} {mineBelow.map((l, i) => <span key={l.key}>{i > 0 && ', '}<Link href={l.co ? `/company/${l.co.slug}${svc ? `?svc=${svc.id}${where}` : areaQuery}` : `/pro/${l.team[0].p.slug}${svc ? `?svc=${svc.id}${where}` : areaQuery}`}>{l.co?.name ?? l.team[0].p.name}</Link></span>)}</p>}
         {/* Found by the client's words: the best answer, first. The list of the trade follows under its own name. */}
         {!svc && ownPart}
         {!svc && ownPart && lines.length > 0 && <h2 className="allpros">{scope ? tr(TRADE_PROS[scope]) : tr('All pros on NovaFides')}</h2>}
@@ -598,13 +602,13 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           <h2 id="res-ask-h">{tr(far.length ? (far.some((l) => l.d == null) ? 'Farther away, or no area listed: ask if they come to you' : 'Farther away: ask if they come to you') : total ? 'You can ask these pros too' : 'You can ask these pros')}</h2>
           <p className="mu sm">{tr('They do not list this job, but they may take it: ask.')}</p>
           <div className="list">{(others.length ? others : far.slice(0, 5)).map((l) => <div key={l.key} className="pc-wrap" data-kind={l.kind}>{card(l)}
-            <Link className="btn ghost sm wrapbtn ask-one" href={l.co ? `/company/${l.co.slug}?svc=${svc.id}` : `/book?${new URLSearchParams({ pro: l.team[0].p.slug, svc: svc.id, estimate: '1', ...(sp.loc ? { loc: sp.loc } : {}) })}`}>{tr('Ask about this job')} →</Link></div>)}</div>
+            <Link className="btn ghost sm wrapbtn ask-one" href={l.co ? `/company/${l.co.slug}?svc=${svc.id}${where}` : `/book?${new URLSearchParams({ pro: l.team[0].p.slug, svc: svc.id, estimate: '1', ...(area ? { loc: area } : {}) })}`}>{tr('Ask about this job')} →</Link></div>)}</div>
         </section>}
         {svc && <p className="res-foot sm"><Link href={everyone}>{tr(TRADE_PROS[svc.trade])} →</Link></p>}
         <p className="mu xs" style={{ marginTop: 14 }}>🤝 {tr('Your request is never sold or passed to anyone you did not choose. Pros do not pay us for your contact.')}</p>
         {!nobody && !emptyArea && !onlyOwn && alertBox()}
       </>}
-      <CompareBar label={tr('Compare')} svc={svc?.id} />
+      <CompareBar label={tr('Compare')} svc={svc?.id} loc={area} />
     </div></section>
   );
 }

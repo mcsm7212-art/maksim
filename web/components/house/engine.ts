@@ -35,7 +35,7 @@ export type HouseOpts = {
   /** The room on the screen, for the buttons and the list under the picture; busy = that room is on its way. */
   room: (r: Room | null, busy: string | null) => void;
 };
-export type HouseApi = { show: (h: string | null, g: string | null) => void; enter: (room: string) => void; destroy: () => void };
+export type HouseApi = { show: (h: string | null, g: string | null) => void; enter: (room: string) => void; clearMore: () => void; destroy: () => void };
 
 export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   const q = <T extends Element = HTMLElement>(s: string) => stu.querySelector(s) as unknown as T;
@@ -306,10 +306,26 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   }
   function openThing(z: Thing) { fx(null); hz = hp = null; prob = null; guide = null; v = 'thing'; thing = z; draw(); zoom(thingBox(z), z); hint.classList.add('no'); }
   function openOther() { fx(null); hp = null; prob = null; guide = null; v = 'other'; draw(); zoom(thingBox(thing!), thing); }
-  async function openGuide(id: string, my: number) {
-    if (!whole) { try { await all(); } catch { return; } if (my !== turnNo) return; }
+  async function openGuide(id: string, my: number, how?: 'swap' | 'push') {
+    if (!whole) {
+      pane.querySelector('[data-guide-error]')?.remove();
+      try { await all(); } catch {
+        if (my !== turnNo || gone.signal.aborted) return;
+        // A direct link already has the guide in the address. Keep the visible object as the retry point.
+        if (!how) o.address(here(), null, 'swap');
+        const note = document.createElement('div');
+        note.dataset.guideError = ''; note.className = 'hs-alert'; note.setAttribute('role', 'alert');
+        note.textContent = o.lang === 'ru' ? 'Не удалось загрузить инструкцию. Попробуйте ещё раз.'
+          : o.lang === 'es' ? 'No se pudo cargar la guía. Inténtalo de nuevo.' : 'Could not load the guide. Please try again.';
+        pane.querySelector('.hs-head')?.after(note);
+        return;
+      }
+      if (my !== turnNo || gone.signal.aborted) return;
+    }
     const G = data.guides.find((x) => x.id === id); if (!G) return;
     if (G.r && G.r !== room) { const from = room; if (!(await enter(G.r, my))) return; backTo ??= from; }
+    // Only the winning tap gets a history entry, after the guide and its room have loaded.
+    if (how) o.address(here(), id, how);
     fx(null); hp = null; guide = G; step = 0; v = 'guide'; draw(); guideView();
   }
   function guideView() { const G = guide!; if (G.vs || G.v) zoom(G.vs ? G.vs[step] : G.v!, null, true); }
@@ -369,6 +385,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   }
   function pickProblem(i: number, fromHistory = false) {
     const z = thing, p = z?.p[i]; if (!z || !p || !problemView()) return;
+    pane.querySelector('[data-guide-error]')?.remove();
     window.clearTimeout(pointing); turnNo++;
     if (!fromHistory && prob !== p) o.address(`${room}.${z.id}.${p.id}`, null, v === 'detail' ? 'swap' : 'push');
     const zoomed = prob === p; hp = null; prob = p; v = 'detail';
@@ -376,7 +393,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     if (!zoomed) { zoom(probBox(z, p), z, true); fx(p.fx ?? null, z, p); }
     const row = pane.querySelector<HTMLElement>(`[data-p="${i}"]`); if (row) reveal(row);
   }
-  function guideTap(id: string) { const my = ++turnNo; o.address(here(), id, v === 'guide' || v === 'detail' ? 'swap' : 'push'); void openGuide(id, my); }
+  function guideTap(id: string) { void openGuide(id, ++turnNo, v === 'guide' || v === 'detail' ? 'swap' : 'push'); }
 
   stu.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLElement>('button,a'); if (!b || !stu.contains(b)) return; const d = b.dataset;
@@ -534,6 +551,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   void document.fonts?.ready.then(() => { if (gone.signal.aborted) return; list.forEach((s) => { s.w = 0; }); paint(0); });
   return {
     show: (h, gid) => { void show(h, gid); }, enter: (r) => { void enterRoom(r); },
+    clearMore: () => more?.close(),
     destroy: () => { gone.abort(); preview.close(); more?.close(); window.clearTimeout(pointing); if (ro) ro.disconnect(); else window.removeEventListener('resize', resized); cancelAnimationFrame(raf); clearTimeout(wait); document.documentElement.classList.remove('hs-lock'); },
   };
 }
