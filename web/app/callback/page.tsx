@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import AskText from '@/components/AskText';
 import BlockPerson from '@/components/BlockPerson';
 import DangerWatch from '@/components/DangerWatch';
@@ -32,6 +32,12 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 /** Request a call back (or, with ?msg=1, write a first message). On demo profiles the form is shown but sending is off. */
 export default async function Callback({ searchParams }: { searchParams: Promise<{ pro?: string; msg?: string; svc?: string; loc?: string }> }) {
   const sp = await searchParams; const tr = await getT();
+  // Opening the form without a recipient starts with choosing one.
+  if (!sp.pro) {
+    const svc = serviceById(sp.svc ?? ''), loc = placeForLink(sp.loc);
+    const q = new URLSearchParams({ ...(svc ? { svc: svc.id } : {}), ...(loc ? { loc } : {}) });
+    redirect(q.size ? `/search?${q}` : '/search');
+  }
   const pro = sp.pro ? await getPro(sp.pro) : null; if (!pro) notFound();
   const first = callName(pro.name); const msg = Boolean(sp.msg); // "Tom", but a business name whole ("Bay Test Plumbing", never "Bay")
   // Under the client's words: "it needs a contractor license, so {name} can't take it" (components/LicenseNote), read from

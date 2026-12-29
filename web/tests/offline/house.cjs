@@ -67,6 +67,24 @@ const props={lang,first:H.houseRoom('kitchen',lang),rooms:H.houseRoomNames(lang)
  const point=(el,event)=>el.dispatchEvent(new win.PointerEvent(event,{pointerType:'mouse',bubbles:true}));
  const at=()=>new URL(win.location.href).searchParams.get('h');
  const sample=async (i,m)=>{answer=async()=>m;target='';await click(row(i));assert.equal(target,'');assert.ok(!link().hidden);assert.equal(card().dataset.reason,m.reason);};
+ // A failed first download or a double tap must never add a phantom entry before the guide.
+ const guideSelector='.hs-pane [data-guide="sink"]', guideId=()=>new URL(win.location.href).searchParams.get('g');
+ const previousFetch=global.fetch, beforeGuide=win.history.length;
+ global.fetch=async()=>{throw new Error('offline')};
+ await click(guideSelector);
+ assert.ok($('.hs-pane [data-guide-error][role=alert]'));assert.equal(guideId(),null);assert.equal(win.history.length,beforeGuide);
+ global.fetch=previousFetch;
+ await act(async()=>{const b=$(guideSelector);b.click();b.click()});
+ assert.equal(guideId(),'sink');assert.equal(win.history.length,beforeGuide+1);
+ assert.equal($('.hs-pane h2').textContent,all.guides.find(g=>g.id==='sink').t);
+ await pop(()=>$('.hs-bk').click());assert.equal(guideId(),null);assert.equal(at(),'kitchen.sink');assert.ok($(guideSelector));
+ await click(guideSelector);assert.equal(guideId(),'sink');
+ await pop(()=>win.history.back());assert.equal(guideId(),null);assert.ok($(guideSelector));
+ win.history.replaceState({},'', '/?h=kitchen.sink&g=sink');
+ await act(async()=>root.render(React.createElement(House,{...props,key:'direct-guide',open:'sink'})));
+ assert.equal($('.hs-pane h2').textContent,all.guides.find(g=>g.id==='sink').t);
+ await click('.hs-bk');assert.equal(guideId(),null);assert.equal(at(),'kitchen.sink');assert.ok($(guideSelector));
+ console.log('PASS guide offline retry, double tap, browser Back and direct link Back');
  await jump('bathroom');
  await click('.hs-things [data-h="bathroom.toilet"]');target='';
  assert.equal(at(),'bathroom.toilet');assert.ok(card().hidden);assert.ok($('.hs-bk').textContent.includes('back'));
@@ -153,8 +171,8 @@ const props={lang,first:H.houseRoom('kitchen',lang),rooms:H.houseRoomNames(lang)
  console.log('PASS',moreJobs,'outside and whole-house jobs');
  await jump('kitchen');
  for(const room of all.rooms) {
-   await click('.hs-rooms a[href="/?h='+room.id+'#house"]');rooms++;
-   assert.ok($('.hs-rooms a[aria-current=true]').href.includes('?h='+room.id+'#'));
+   await click('.hs-rooms a[href="/?h='+room.id+'&loc=94566#house"]');rooms++;
+   assert.ok($('.hs-rooms a[aria-current=true]').href.includes('?h='+room.id+'&loc=94566#'));
    for(const z of room.z) {
      const item=room.id+'.'+z.id;
      await click('.hs-things a[data-h="'+item+'"]');things++;
@@ -208,6 +226,47 @@ const props={lang,first:H.houseRoom('kitchen',lang),rooms:H.houseRoomNames(lang)
  await click('form.hs-own button[type=submit]');
  assert.equal(new URL(target,win.location.href).searchParams.get('loc'),'94566');
  console.log('PASS explicit ZIP survives fallback links and custom search despite a different cookie');
+ // A ZIP explicitly checked in a room is the place for the whole page, including typed and outside jobs.
+ const SearchBox=require('./render.cjs')({...stubs,'./Icon':()=>null,'./GasAlert':()=>null,'./DangerNote':()=>null,
+   './I18n':{...stubs['./I18n'],useLang:()=>lang},'@/lib/drafts':{newPerson:()=>false,oldWords:()=>false}
+ })(resolve('components/SearchBox.tsx')).default;
+ win.history.replaceState({},'', '/?loc=94566');
+ await act(async()=>root.render(React.createElement(React.Fragment,null,
+   React.createElement('div',{className:'hero'},React.createElement(SearchBox,{fresh:true,loc:'94566'})),
+   React.createElement(House,{...props,key:'shared',place:'94566'}))));
+ const hero=$('.hero input[name=loc]'), addr=()=>new URL(win.location.href).searchParams.get('loc');
+ const inputPlace=async value=>act(async()=>{
+   Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value').set.call(hero,value);
+   hero.dispatchEvent(new win.Event('input',{bubbles:true}));
+ });
+ const houseLinks=()=>[...document.querySelectorAll('.hs-rooms a,.hs-dots a,.hs-things a')].map(a=>new URL(a.href).searchParams.get('loc'));
+ const setZip=async (scope,value)=>{
+   await click(scope+'.hs-place');
+   assert.ok($(scope+'.hs-results').hidden,'Hide the old location until the new ZIP is checked');
+   $(scope+'.hs-zip input').value=value;
+   await click(scope+'.hs-zip button');
+ };
+ answer=async()=>{const loc=counts.at(-1).params.get('loc');return loc?{...near,location:loc,loc}:{...blank,reason:'location'}};
+ await click('.hs-things [data-h="kitchen.sink"]');await click(row(0));
+ await setZip('.hs-pane ','94040');
+ assert.equal(hero.value,'94040');assert.equal(addr(),'94040');assert.ok(document.cookie.includes('nf_loc=94040'));
+ assert.ok(houseLinks().every(x=>x==='94040'));
+ await pop(()=>$('.hs-bk').click());assert.equal(at(),'kitchen.sink');assert.equal(addr(),'94040');
+ await click('.hs-pane button[data-other]');$('#hs-own-q').value='Demo job';target='';
+ await click('form.hs-own button[type=submit]');assert.equal(new URL(target,win.location.href).searchParams.get('loc'),'94040');
+ await pop(()=>$('.hs-bk').click());await pop(()=>$('.hs-bk').click());assert.equal(addr(),'94040');
+ const outside='details[data-more="'+props.more[0].id+'"] ';
+ await click(outside+'summary');await click(outside+'[data-svc]');assert.equal(counts.at(-1).params.get('loc'),'94040');
+ await setZip(outside,'94002');assert.equal(hero.value,'94002');assert.equal(addr(),'94002');
+ await click('.hs-things [data-h="kitchen.sink"]');await click(row(1));assert.equal(counts.at(-1).params.get('loc'),'94002');
+ await pop(()=>$('.hs-head [data-exit]').click());assert.equal(at(),'kitchen');assert.equal(addr(),'94002');
+ await inputPlace('94568');assert.ok(houseLinks().every(x=>x==='94568'));
+ await click(outside+'[data-svc]');assert.equal(counts.at(-1).params.get('loc'),'94568');
+ await inputPlace('San Jose');assert.ok($(outside+'.hs-inline').hidden);assert.ok(houseLinks().every(x=>x==='San Jose'));
+ await inputPlace('');assert.equal(addr(),null);assert.ok(houseLinks().every(x=>x===null));assert.ok(!document.cookie.includes('nf_loc='));
+ await click('.hs-things [data-h="kitchen.sink"]');await click(row(1));assert.equal(counts.at(-1).params.get('loc'),null);
+ assert.ok(!$('.hs-pane .hs-zip').hidden);
+ console.log('PASS one place across previews, links, custom jobs, Back, hero edits and clear');
  console.log('PASS',lang,width,'px',guides,'guide openings,',steps,'steps,',words,'custom searches,',rooms,'rooms,',things,'things,',jobs,'previews, pin clicks and explicit results links; room downloads',requestCount);
  await act(async()=>root.unmount());win.close();
 })().catch(e=>{console.error(e);process.exitCode=1});

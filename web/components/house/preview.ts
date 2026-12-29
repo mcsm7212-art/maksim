@@ -67,7 +67,7 @@ export function createPreview(lang: string, getLoc: () => string, dismiss: () =>
   const edit = find<HTMLButtonElement>('.hs-place'), place = find('.hs-place span'), form = find('.hs-zip'), zip = find<HTMLInputElement>('input');
   const link = find<HTMLAnchorElement>('a'), caption = find('.hs-results b');
   let active: { p: Pick<Problem, 's' | 'n' | 'e' | 'd'>; href: string } | null = null;
-  let request: AbortController | null = null, timer = 0, chosenZip = '';
+  let request: AbortController | null = null, timer = 0;
   const cached = new Map<string, { result: Match; expires: number }>();
   function stop() {
     request?.abort(); request = null; window.clearTimeout(timer);
@@ -95,13 +95,19 @@ export function createPreview(lang: string, getLoc: () => string, dismiss: () =>
     link.hidden = false; card.removeAttribute('aria-busy'); card.dataset.reason = result.reason;
     if (form.contains(document.activeElement) && form.hidden) link.focus({ preventScroll: true });
   }
-  async function load(loc: string) {
+  async function load(loc: string, checkingZip = false) {
     if (!active) return;
     stop();
     const params = new URLSearchParams({ svc: active.p.s });
     if (loc) params.set('loc', loc);
+    const present = (result: Match) => {
+      if (checkingZip && result.loc && (result.reason === 'ok' || result.reason === 'demo')) {
+        window.dispatchEvent(new window.CustomEvent('nf-house-zip', { detail: loc }));
+      }
+      draw(result, loc);
+    };
     const key = params.toString(), saved = cached.get(key);
-    if (saved && saved.expires > Date.now()) { draw(saved.result, loc); return; }
+    if (saved && saved.expires > Date.now()) { present(saved.result); return; }
     count.textContent = t.loading; note.textContent = '';
     edit.hidden = form.hidden = link.hidden = true; link.removeAttribute('href');
     card.setAttribute('aria-busy', 'true'); card.dataset.reason = 'loading';
@@ -111,7 +117,7 @@ export function createPreview(lang: string, getLoc: () => string, dismiss: () =>
       if (request !== control) return;
       window.clearTimeout(timer); request = null;
       if (result.reason === 'ok') cached.set(key, { result, expires: Date.now() + 15000 });
-      draw(result, loc);
+      present(result);
     };
     timer = window.setTimeout(() => { control.abort(); finish(unavailable); }, 6000);
     try {
@@ -123,10 +129,10 @@ export function createPreview(lang: string, getLoc: () => string, dismiss: () =>
     } catch { finish(unavailable); }
   }
   find('.hs-dismiss').onclick = dismiss;
-  edit.onclick = () => { edit.hidden = true; form.hidden = false; zip.value = ''; zip.focus(); };
+  edit.onclick = () => { edit.hidden = link.hidden = true; link.removeAttribute('href'); count.textContent = t.place; note.textContent = ''; form.hidden = false; zip.value = ''; zip.focus(); };
   form.onsubmit = (e) => {
     e.preventDefault(); e.stopPropagation();
-    if (/^\d{5}$/.test(zip.value)) { chosenZip = zip.value; void load(chosenZip); }
+    if (/^\d{5}$/.test(zip.value)) void load(zip.value, true);
   };
   link.onclick = (e) => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -144,7 +150,7 @@ export function createPreview(lang: string, getLoc: () => string, dismiss: () =>
         p.s === 'main-sewer-line-clearing' ? 'sewer' : undefined);
       warning.hidden = !danger;
       warning.textContent = danger ? t.warning[danger] : '';
-      void load(chosenZip || getLoc());
+      void load(getLoc());
     },
     close() { stop(); cached.clear(); active = null; card.hidden = true; link.removeAttribute('href'); },
   };

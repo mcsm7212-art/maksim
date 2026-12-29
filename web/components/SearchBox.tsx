@@ -104,6 +104,18 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   }, [at, id]);
   const closing = useRef<number | undefined>(undefined); // closes the list a moment after the box loses focus (a tap on a suggestion lands first)
   const remember = (v: string) => { const l = v.trim().slice(0, 40); if (l && l.length < 3) return; try { document.cookie = l ? `nf_loc=${encodeURIComponent(l)}; path=/; max-age=31536000; samesite=lax` : 'nf_loc=; path=/; max-age=0'; } catch { /* cookies off */ } };
+  // A ZIP checked in either house preview is also the ZIP for the main search.
+  useEffect(() => {
+    if (!fresh) return;
+    const checked = (e: Event) => {
+      const zip = (e as CustomEvent<string>).detail;
+      if (/^\d{5}$/.test(zip)) { setLoc(zip); remember(zip); }
+    };
+    window.addEventListener('nf-house-zip', checked);
+    return () => window.removeEventListener('nf-house-zip', checked);
+  }, [fresh]);
+  // Includes a location cleared when another person signed in on this browser.
+  useEffect(() => { if (fresh) window.dispatchEvent(new Event('nf-search-place')); }, [fresh, loc]);
   // A place that came in a link (/search?loc=94566) is remembered too, so the pro's estimate form opens with it. Not the street in the address of a list that somebody searched
   // who has signed out here since: "Back" opens it for the next person, whose home page showed it from then on.
   useEffect(() => {

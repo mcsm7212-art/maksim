@@ -11,7 +11,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { nothingToPay, overdueDays } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
-import { BILLS, howMany } from '@/lib/more';
+import { BILLS, howMany, invoiceLogin } from '@/lib/more';
 import { allRows } from '@/lib/office';
 import { extra, read } from '@/lib/read';
 import { nameInText, shownName } from '@/lib/shown-name';
@@ -30,7 +30,7 @@ export const generateMetadata = titled('Company invoices');
 export default async function CompanyInvoices({ searchParams }: { searchParams: Promise<BillsShown> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Company invoices')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
-  const me = await getMe(); if (!me) redirect('/login?next=/business/invoices');
+  const me = await getMe(); if (!me) redirect(invoiceLogin('/business/invoices', await searchParams));
   const co = me.companies.find((c) => c.role !== 'technician');
   if (!co) { const tech = me.companies[0]; if (tech) return <TechOnly company={tech.name} />; redirect('/join/company'); }
   const sb = await supabaseServer();

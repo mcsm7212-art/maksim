@@ -382,17 +382,17 @@ export default async function ProPage({ params, searchParams }: Props) {
       <div className="pad"><div className="in" style={{ maxWidth: 1040, paddingBottom: 40 }}>
 
         {pro.isDemo && <div className="note demo-note" style={{ marginTop: 12 }}>🧪 <b>{tr('Demo profile')}</b> · {tr('This is an example profile. It shows how NovaFides works; requests cannot be sent to it.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
-        {!isOwner && <div className="backrow"><BackToResults fallback={selSvc ?? asked ? `/search?svc=${(selSvc ?? asked)!.id}` : `/search?trade=${pro.trade}`} /></div>}
+        {!isOwner && <div className="backrow"><BackToResults fallback={selSvc ?? asked ? `/search?svc=${(selSvc ?? asked)!.id}${where}` : `/search?trade=${pro.trade}${where}`} /></div>}
         {pro.closed && (refusal ? <div style={{ marginTop: 14 }}><AskCheck kind="pro" id={pro.id} tr={tr} lang={lang} /></div> : <p className="note sm" role="note" style={{ margin: `${isOwner ? 14 : 4}px 0 0` }}>{tr(isOwner ? 'Clients do not see your page now' : 'Clients do not see this page now')}.</p>)}
         {chatNote && <p className="note sm chat-note" id="chat-note" role="status">{chatNote}{sp.chat === 'signin' && <> <Link href={signInAgain(`/pro/${pro.slug}`, 'message')}>{tr('Sign in')} →</Link></>}{sp.chat === 'own' && <> <Link href="/messages">{tr('Messages')} →</Link></>}</p>}
         {/* The job in the link is not one this pro does: why, and who does it. Asking is offered only where it can help (as
             under the results: the same trade, or a handyman for a small job), and not for a job the pro turned off. */}
         {asked && !isOwner && <p className="note sm not-here" role="note">{!mayTake(pro, asked.id)
           ? <>{licenseNeeded(asked) ? tr('In California “{job}” needs a contractor license, so {name} can’t take it.', { job: svcName(asked, lang), name: first }) : tr(LICENSE_WHY.price)}
-              <span className="nh-go"><Link href={`/search?svc=${asked.id}`}>{tr('Who can take it')} →</Link></span></>
+              <span className="nh-go"><Link href={`/search?svc=${asked.id}${where}`}>{tr('Who can take it')} →</Link></span></>
           : <>{tr('{name} does not list “{job}”.', { name: first, job: svcName(asked, lang) })}
               <span className="nh-go">{takesVisits(pro) && !pro.servicesOff?.includes(asked.id) && (asked.trade === pro.trade || (pro.trade === 'handyman' && asked.handymanOk)) && <Link href={`/book?pro=${pro.slug}&svc=${asked.id}&estimate=1${where}`}>{tr('Ask if they take it')} →</Link>}
-                <Link href={`/search?svc=${asked.id}`}>{tr('See who does it')} →</Link></span></>}</p>}
+                <Link href={`/search?svc=${asked.id}${where}`}>{tr('See who does it')} →</Link></span></>}</p>}
         <div className="ph3 phero2 pf-hero">
           <div style={{ minWidth: 0 }}>
             <h1 className="pname">{pro.name}</h1>
@@ -497,7 +497,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <span className="mu xs">{tr('A check confirms the item at that date. It is not a guarantee of future work; if something goes wrong, use “Report a problem” in the order.')}</span>
         </details>}
         {me?.role === 'admin' && <TeamBox kind="pro" id={pro.id} tr={tr} lang={lang} />}
-        {barred && !isOwner && <div className="note" style={{ marginTop: 16 }}>{tr(minWhy(pro), { name: first, sum: usd(pro.minJob!) })} <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}`}>{tr('Find another pro')} →</Link></div>}
+        {barred && !isOwner && <div className="note" style={{ marginTop: 16 }}>{tr(minWhy(pro), { name: first, sum: usd(pro.minJob!) })} <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}${where}`}>{tr('Find another pro')} →</Link></div>}
         {!barred && !pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{pro.pausedUntil ? tr('{name} is not taking new jobs right now: back on {date}. You can still send a message.', { name: first, date: shortDay(pro.pausedUntil, lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
         {selSvc && <details className="card taskinfo">
           <summary>{tr(selPrice != null ? 'What the price for “{job}” means' : 'How you get the price for “{job}”', { job: svcName(selSvc, lang) })}</summary>
@@ -681,7 +681,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             </div>{free.length > slots.length && <Link className="sm tap" href={bookHref()}>{tr('More times')} →</Link>}</>
             : <p className="mu" style={{ marginTop: 0 }}>{pro.isDemo ? tr('This is an example profile: it has no open times.')
               : barred ? tr(isOwner ? minOwn(pro) : 'No open times: {name} cannot be booked right now.', { name: first, sum: usd(pro.minJob!) })
-              : !pro.accepting ? <>{tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}{!isOwner && <> <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}`}>{tr('Find another pro')} →</Link></>}</>
+              : !pro.accepting ? <>{tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}{!isOwner && <> <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}${where}`}>{tr('Find another pro')} →</Link></>}</>
               : pro.busyUnknown ? tr('Open times could not be checked: ask the pro')
               : <>{tr('No open times in the next 14 days. Ask for an estimate: {name} can offer a time in the chat.', { name: first })} <Link href={estHref}>{tr('Ask for estimate')} →</Link></>}</p>}
         </div>

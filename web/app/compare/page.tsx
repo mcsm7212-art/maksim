@@ -14,6 +14,7 @@ import { canTakeJob, priceUnit, serviceById, usd, tradeLabel } from '@/lib/catal
 import { getPro, openSlots, resolveHandle } from '@/lib/data';
 import { showDemo } from '@/lib/demo-view';
 import { getLang } from '@/lib/i18n';
+import { placeForLink } from '@/lib/loc';
 import { listSaves } from '@/lib/list-saves';
 import { replyTime } from '@/lib/reply-time';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
@@ -39,10 +40,17 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   // Picked, but not in the lists now (left, hidden, stopped): the page says so and takes them out of the picks of this browser.
   const gone = asked.filter((_, i) => !now[i] || !open.some((p) => p.slug === now[i]));
   const svc = one(sp.svc) ? serviceById(one(sp.svc)) : undefined;
+  const city = sp.loc ? placeForLink(sp.loc) : '';
+  const place: Record<string, string> = city ? { loc: city } : {};
+  const where = city ? `&loc=${encodeURIComponent(city)}` : '';
   const yes = (v: boolean, date?: string | null) => (v ? <span className="tchip">✓ {date ? monthLabel(date, lang) : ''}</span> : <span className="mu">{tr('No')}</span>);
   // The job is one the pro offers and may take (a permit job or one of $1,000 or more needs a CSLB license, as in search).
   const does = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
   // A smallest job of $1,000 or more without a license: every job needs one, so the pro takes none (as on the booking page).
+  const profile = (p: Pro) => {
+    const params = new URLSearchParams({ ...(svc && offers(p) ? { svc: svc.id } : {}), ...place });
+    return `/pro/${p.slug}${params.size ? `?${params}` : ''}`;
+  };
   const big = (p: Pro) => p.trade !== 'handyman' && Boolean(p.license);
   const offers = (p: Pro) => (svc ? does(p) && canTakeJob(p, svc, jobPrice(p, svc.id)) : !minBars(p));
   // Only prices the pros set themselves, by the rule of their card and page: the price of the job, else the lowest one of
@@ -152,11 +160,11 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr('Side by side')}</div><h1 className="pt">{tr('Compare pros')}{svc ? `: ${svcName(svc, lang)}` : ''}</h1>
       {gone.length > 0 && <CompareGone slugs={gone} />}
-      {pros.length < 2 ? <div className="card empty">{pros[0] ? tr('Pick one more pro to compare with {name}.', { name: pros[0].name }) : tr('Pick 2 or 3 pros in the search with “Compare”.')} <Link href={pros[0] ? `/search?${new URLSearchParams({ ...(svc ? { svc: svc.id } : { trade: pros[0].trade }), new: '1' })}` : '/search'}>{tr('Find a pro')}</Link></div> :
+      {pros.length < 2 ? <div className="card empty">{pros[0] ? tr('Pick one more pro to compare with {name}.', { name: pros[0].name }) : tr('Pick 2 or 3 pros in the search with “Compare”.')} <Link href={`/search?${new URLSearchParams({ ...(svc ? { svc: svc.id } : pros[0] ? { trade: pros[0].trade } : {}), ...place, new: '1' })}`}>{tr('Find a pro')}</Link></div> :
       <>
       {common.length > 0 && <div className="chips cmp-svc" role="group" aria-label={tr('Compare the price for one job')}>
         <span className="mu xs">{tr('Compare the price for one job')}:</span>
-        {common.map((id) => <Link key={id} className="chip" aria-current={svc?.id === id ? 'true' : undefined} href={`/compare?p=${pros.map((p) => p.slug).join(',')}&svc=${id}`}>{svcName(serviceById(id), lang)}</Link>)}
+        {common.map((id) => <Link key={id} className="chip" aria-current={svc?.id === id ? 'true' : undefined} href={`/compare?p=${pros.map((p) => p.slug).join(',')}&svc=${id}${where}`}>{svcName(serviceById(id), lang)}</Link>)}
       </div>}
       {(win.price || win.soon || win.rating) && <div className="card cmp-sum">
         {win.price && <span>💵 {tr('Lowest price for this job')}: <b>{nameOf(win.price)?.name}</b></span>}
@@ -168,17 +176,17 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
       <div className="cmp-scroll" id="cmp-scroll"><table className={`cmp-table n${pros.length}`}>
         <thead><tr><th><span className="sr-only">{tr('Pro')}</span></th>{pros.map((p, i) => (
           <th key={p.id} data-col={i} style={{ ['--acc' as string]: p.accent }}>
-            <Link href={`/pro/${p.slug}${svc && offers(p) ? `?svc=${svc.id}` : ''}`} className="cmp-head"><span className="cmp-fig"><Figure name={p.name} accent={p.accent} photo={p.photoUrl} alt="" /></span><b>{p.name}</b></Link>
+            <Link href={profile(p)} className="cmp-head"><span className="cmp-fig"><Figure name={p.name} accent={p.accent} photo={p.photoUrl} alt="" /></span><b>{p.name}</b></Link>
             {p.isDemo && <span className="badge p">{tr('Demo profile')}</span>}
           </th>))}</tr></thead>
         <tbody>
           {rows.map(([label, cell]) => <tr key={label}><th scope="row" className="mu sm">{label}</th>{pros.map((p) => <td key={p.id}>{cell(p)}</td>)}</tr>)}
           {/* A pro who cannot take the chosen job gets their profile, not a request without the job. */}
-          <tr><th scope="row"><span className="sr-only">{tr('Request a time')}</span></th>{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting && offers(p) ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc ? `&svc=${svc.id}` : ''}`}>{tr('Request a time')}</Link> : <Link className="btn ghost sm" href={`/pro/${p.slug}`}>{tr('Open profile')}</Link>}</td>)}</tr>
+          <tr><th scope="row"><span className="sr-only">{tr('Request a time')}</span></th>{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting && offers(p) ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc ? `&svc=${svc.id}` : ''}${where}`}>{tr('Request a time')}</Link> : <Link className="btn ghost sm" href={profile(p)}>{tr('Open profile')}</Link>}</td>)}</tr>
         </tbody>
       </table></div>
       {several.length > 1 && <div className="card ask-many"><span className="sm">{several.length < pros.length ? <>{tr('Only these pros get it')}: <b>{several.map((p) => p.name).join(', ')}</b></> : tr('One request to all of them: each answers in a chat of their own.')}</span>
-        <Link className="btn sm wrapbtn" href={`/ask?${new URLSearchParams({ trade: oneTrade, ...(svc ? { svc: svc.id, q: svcName(svc, lang) } : {}), pros: several.map((p) => p.slug).join(',') })}`}>{tr('Ask up to 3 at once')}</Link></div>}</>}
+        <Link className="btn sm wrapbtn" href={`/ask?${new URLSearchParams({ trade: oneTrade, ...place, ...(svc ? { svc: svc.id, q: svcName(svc, lang) } : {}), pros: several.map((p) => p.slug).join(',') })}`}>{tr('Ask up to 3 at once')}</Link></div>}</>}
       <p className="mu xs" style={{ marginTop: 12 }}>{tr('Checks show what NovaFides looked at on the date shown; they are not a guarantee.')}</p>
     </div></section>
   );

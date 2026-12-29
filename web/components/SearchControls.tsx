@@ -135,7 +135,8 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
       {!place && <form className={`where1${nearAsked ? ' asked' : ''}`} action={path} method="get" onSubmit={goPlace}>
         {[...address(askPlace).entries()].filter(([k]) => k !== 'loc').map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         <label htmlFor="where1-loc">📍 {t(nearAsked ? 'Your city or ZIP, to put the nearest first' : 'Where do you need the pro?')}</label>
-        <span><input ref={whereRef} id="where1-loc" className="inp" name="loc" defaultValue={loc} list="nf-cities" placeholder={t('City or ZIP')} autoComplete="postal-code" maxLength={40} enterKeyHint="go" />
+        {/* Preserve a draft while sorting, but restore the address on Back or when the search location changes. */}
+        <span><input key={loc} ref={whereRef} id="where1-loc" className="inp" name="loc" defaultValue={loc} list="nf-cities" placeholder={t('City or ZIP')} autoComplete="postal-code" maxLength={40} enterKeyHint="go" />
           <button className="btn sm">{t('Show the nearest')}</button></span>
       </form>}
       {/* Whom to show: the same people, a company as one line for its whole team. */}

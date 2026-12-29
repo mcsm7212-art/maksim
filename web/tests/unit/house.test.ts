@@ -31,6 +31,11 @@ ok('the garage keeps appliance, hose, drain, valve and filter choices distinct i
   const pin = houseRoom('garage', lang)?.z.find((z) => z.id === id.split('.')[0])?.p.find((x) => x.id === id.split('.')[1]);
   return p && pin && p.s === svc && pin.s === svc && pin.n === p.n && serviceById(svc)?.trade === 'plumbing' ? [] : [`${lang} ${id}`];
 })));
+ok('dishwasher symptoms point to related plumbing work with a note for appliance issues', LANGS.flatMap((lang) =>
+  ['leak', 'drain'].filter((id) => {
+    const p = houseSpot(`kitchen.dishwasher.${id}`, lang)?.p;
+    return p?.e !== 2 || !p.h;
+  }).map((id) => `${lang} ${id}`)));
 const garageRow = (id: string) => rows.find((x) => x.id === `garage.${id}`)?.p;
 ok('related garage jobs explain the specific work on the search page', LANGS.flatMap((lang) =>
   ['washer.hoses', 'washer.drain', 'softener.cartridge'].filter((id) => garageRow(id)?.e !== 2 || !houseSpot(`garage.${id}`, lang)?.p?.h).map((id) => `${lang} ${id}`)));

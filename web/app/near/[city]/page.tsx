@@ -5,6 +5,7 @@ import { cache } from 'react';
 import LineCard, { linesFor } from '@/components/LineCard';
 import { CITIES, milesBetween } from '@/lib/areas';
 import { worksNear } from '@/lib/geo';
+import { getLoc } from '@/lib/loc';
 import { canAsk } from '@/lib/ask-who';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
@@ -42,7 +43,15 @@ const ALL: Record<Trade, string> = {
 
 /** Companies and pros who work in or near one Bay Area city, by trade. */
 export default async function CityPage({ params }: Props) {
-  const { city } = await params, c = cityBySlug(city.toLowerCase()); if (!c) notFound();
+  const { city } = await params, c = cityBySlug(city.toLowerCase());
+  if (!c) {
+    // Some Bay Area cities can be searched but do not have a dedicated directory yet.
+    const area = await getLoc(city.replace(/-/g, ' '));
+    if (area.city && !area.far && citySlug(area.city) === city.toLowerCase()) {
+      redirect(`/search?loc=${encodeURIComponent(area.city)}`);
+    }
+    notFound();
+  }
   if (citySlug(c.name) !== city) redirect(`/near/${citySlug(c.name)}`); // capital letters in the address
   const lang = await getLang(); const tr = makeT(lang);
   // Pros this client hid are in no list.

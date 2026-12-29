@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
 import Link from 'next/link';
+import { CITY_WORDS, fold } from '@/lib/areas';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { HouseApi, HouseText } from './engine';
@@ -25,14 +26,12 @@ const listHref = (room: string, thing: Thing, p: Problem) => `/search?svc=${p.s}
  * opens search. Before the engine loads a disclosure and a link offer a no-JS alternative. */
 export default function House({ lang, place = '', first, open, rooms, labels, guides, more, text }: Props) {
   const router = useRouter();
-  // Explicitly selected by the results page, normalized to a city or ZIP on the server.
-  // If the visitor edits the field, the location cookie written by SearchBox takes over.
-  const getLoc = () => {
-    const field = document.querySelector<HTMLInputElement>('.hero [name="loc"]');
-    if (field && /^\d{5}$/.test(field.value.trim())) return field.value.trim();
-    return field && field.value !== place ? '' : place;
-  };
-  const placeQuery = place ? '&loc=' + encodeURIComponent(place) : '';
+  // The main search, room cards, other jobs and typed searches share one place in this tab.
+  // Pass only a ZIP or a recognized city through the links, never the visitor's free text.
+  const currentPlace = useRef(place);
+  const [linkPlace, setLinkPlace] = useState(place);
+  const getLoc = () => currentPlace.current;
+  const placeQuery = linkPlace ? '&loc=' + encodeURIComponent(linkPlace) : '';
   const houseHref = (h: string) => `/?h=${h}${placeQuery}#house`;
   const view = lang === 'ru' ? 'Посмотреть мастеров' : lang === 'es' ? 'Ver profesionales' : 'View pros';
   const box = useRef<HTMLDivElement>(null); const api = useRef<HouseApi | null>(null);
@@ -47,21 +46,41 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
   const picked = open ? first.z.find((z) => z.id === open) : undefined;
 
   /** The address of the picture, on the page the visitor is on. */
-  const at = (h: string | null, g: string | null) => { const u = new URL(window.location.href); u.hash = ''; for (const [k, v] of [['h', h], ['g', g]] as const) { if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); } return u.pathname + u.search; };
+  const at = (h: string | null, g: string | null) => { const u = new URL(window.location.href); u.hash = ''; for (const [k, v] of [['h', h], ['g', g], ['loc', getLoc()]] as const) { if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); } return u.pathname + u.search; };
   useEffect(() => {
     let dead = false; const el = box.current; if (!el) return;
     const now = () => { const q = new URLSearchParams(window.location.search); return [q.get('h'), q.get('g')] as const; };
     const deep = () => Number((window.history.state as { nfHouse?: number } | null)?.nfHouse ?? 0);
+    const path = window.location.pathname;
+    const field = document.querySelector<HTMLInputElement>('.hero [name="loc"]');
+    const syncAddress = () => {
+      if (window.location.pathname !== path || (new URLSearchParams(window.location.search).get('loc') ?? '') === getLoc()) return;
+      try { window.history.replaceState({ nfHouse: deep() }, '', at(...now()) + window.location.hash); } catch { /* old browser */ }
+    };
+    const selectPlace = (value: string) => {
+      currentPlace.current = value === place || /^\d{5}$/.test(value) ? value : CITY_WORDS.find((c) => c.words === fold(value) || fold(c.name) === fold(value))?.name ?? '';
+      setLinkPlace(getLoc());
+    };
+    const edit = () => {
+      const previous = getLoc();
+      selectPlace(field?.value.trim() ?? '');
+      if (getLoc() !== previous) { syncAddress(); api.current?.clearMore(); }
+    };
+    const checked = (e: Event) => { selectPlace((e as CustomEvent<string>).detail); syncAddress(); };
+    selectPlace(field?.value.trim() ?? place);
+    window.addEventListener('nf-search-place', edit);
+    window.addEventListener('nf-house-zip', checked);
     // The phone's Back closes the thing (or the guide over it), like any page.
     let exiting: string | null = null;
     const onPop = () => {
+      if (window.location.pathname !== path) return;
       const [h, g] = now(), destination = exiting; exiting = null;
       // A visitor may have entered from a direct link to the object rather than a room.
       if (destination && (h !== destination || g)) {
         try { window.history.replaceState({ nfHouse: 0 }, '', at(destination, null)); } catch { /* picture only */ }
         api.current?.show(destination, null); return;
       }
-      api.current?.show(h, g);
+      syncAddress(); api.current?.show(h, g);
     };
     void import('./engine').then(({ mountHouse }) => {
       if (dead) return;
@@ -89,7 +108,13 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
       const [h, g] = now(); if (h) api.current.show(h, g); setLive(true);
       window.addEventListener('popstate', onPop);
     }).catch(() => { /* the links under the picture still work */ });
-    return () => { dead = true; window.removeEventListener('popstate', onPop); api.current?.destroy(); api.current = null; };
+    return () => {
+      dead = true;
+      window.removeEventListener('nf-search-place', edit);
+      window.removeEventListener('nf-house-zip', checked);
+      window.removeEventListener('popstate', onPop);
+      api.current?.destroy(); api.current = null;
+    };
     // The picture is mounted once per language; the first room and the words come with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang, place]);
