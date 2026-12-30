@@ -1,3 +1,5 @@
+import { navKind } from '@/lib/mode';
+import SectionIcon from '@/components/SectionIcon';
 import AutoRefresh from '@/components/AutoRefresh';
 import Press from '@/components/Press';
 import NextSteps from '@/components/NextSteps';
@@ -39,6 +41,8 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Messages')}</h1><p className="mu">{tr('Demo mode: chat turns on when the database is connected.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/messages');
+  const hiring = await navKind(me) === 'client';
+  const workingPro = !hiring && !!me.pro;
   const sb = await supabaseServer();
   const sp = await searchParams;
   const older = sp.before && AT.test(sp.before) && sp.bid && UUID.test(sp.bid) ? { at: sp.before, id: sp.bid } : null;
@@ -54,7 +58,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   // Messages tab (0082), for a company's chats the one of its office page. Read light: whether anybody of us answered, whether
   // there was a quote.
   const shelfOf = new Map<string, Shelf>(); let all: any[] = [];
-  if (me.pro) {
+  if (workingPro) {
     const ours = { referencedTable: 'ours' };
     const us = [...new Set([me.id, ...staff.map((x) => x.profile_id as string)])];
     const [chats, jobs, waits] = await Promise.all([
@@ -76,7 +80,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       shelfOf.set(c.id, myTurn ? (c.ours?.length || c.quotes?.length || theirs.length ? 'mine' : 'new') : theirs.some((b) => b.status !== 'done') ? 'booked' : theirs.length ? 'done' : 'wait');
     }
   }
-  const shelf = me.pro && SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;
+  const shelf = workingPro && SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;
   const count = (k: Shelf) => [...shelfOf.values()].filter((v) => v === k).length;
   let list = sb.from('conversations')
     .select('id, client_id, pro_id, company_id, peer_id, between_pros, quiet, last_message_at, client_name, pro_name, company_name, pro:pros(display_name, slug, photo_url, accent), company:companies(name, slug, logo_url, accent), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)').or(ownChats(me)).or(seen)
@@ -138,14 +142,18 @@ export default async function Messages({ searchParams }: { searchParams: Promise
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <AutoRefresh seconds={0} calm />
       <div className="eyebrow">{tr('Chat')}</div><h1 className="pt">{tr('Messages')}</h1>
-      {/* The social side, one tap from the Messages tab: pro friends and Pros I need, or neighbors for clients */}
-      <nav className="chips social-strip" aria-label={tr('People')}>
-        {me.pro
-          ? <><Link className="chip" href="/friends">🤝 {tr('My pro friends')}</Link><Link className="chip" href="/friends?tab=helpers">🧰 {tr('Pros I need')}</Link><Link className="chip" href="/lounge">🛠 {tr('Pro Lounge')}</Link>
-              {show.questions && <Link className="chip" href="/questions">❓ {tr('Questions')}</Link>}{show.feed && <Link className="chip" href="/feed">📰 {tr('Work & tips')}</Link>}</>
-          : <><Link className="chip" href="/neighbors">🏘 {tr('Neighbors')}</Link>{show.feed && <Link className="chip" href="/feed">📰 {tr('Work & tips')}</Link>}
-              {show.questions && <Link className="chip" href="/questions">❓ {tr('Questions')}</Link>}<Link className="chip" href="/my-pros">♥ {tr('My pros')}</Link></>}
-      </nav>
+      {(hiring || workingPro) && <nav className="chips social-strip" aria-label={tr('People')}>
+        {workingPro ? <>
+          <Link className="chip" href="/lounge"><SectionIcon name="lounge" />{tr('Pro Lounge')}</Link>
+          <Link className="chip" href="/friends?tab=friends"><SectionIcon name="team" />{tr('Friends')}</Link>
+          <Link className="chip" href="/friends?tab=helpers"><SectionIcon name="tools" />{tr('Pros I need')}</Link>
+        </> : <>
+          <Link className="chip" href="/neighbors"><SectionIcon name="team" />{tr('Neighbors')}</Link>
+          <Link className="chip" href="/my-pros"><SectionIcon name="heart" />{tr('My pros')}</Link>
+          {show.feed && <Link className="chip" href="/feed"><SectionIcon name="feed" />{tr('Work & tips')}</Link>}
+          {show.questions && <Link className="chip" href="/questions"><SectionIcon name="ask" />{tr('Questions')}</Link>}
+        </>}
+      </nav>}
       {sp.sent === 'ask' && <><div className="note">✓ {!whom(asked.to) ? tr('Sent only to the pros you chose. Each answers in their own chat below.')
         : tr(sp.same === '1' ? 'This request is with them already, so nothing was sent twice: {names}.' : asked.to.length === 1 ? 'Sent to {names}, and to nobody else. The answer comes in the chat below.' : 'Sent to {names}, and to nobody else. Each answers in their own chat below.', { names: whom(asked.to) })}
         {whom(asked.paused) && <><br />{tr('Not taking new jobs right now, so the answer may take longer: {names}.', { names: whom(asked.paused) })}</>}
@@ -179,12 +187,12 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           );
         })}
         {shelf && !data.length && all.length > 0 && <div className="card empty">{tr('Nothing on this shelf.')}</div>}
-        {!rows.length && !older && !all.length && (office ? <div className="card empty">{office.status === 'verified'
+        {!rows.length && !older && !all.length && (!hiring && office ? <div className="card empty">{office.status === 'verified'
             ? <>{tr('Clients who write to your office appear here. They write from the page of your company.')} <Link href={`/company/${office.slug}`}>{tr('Company page')}</Link></>
             : tr('Clients can write to your office once NovaFides has checked your company. Their chats appear here.')}</div>
-          : tech ? <div className="card empty"><p style={{ margin: '0 0 10px' }}>{tr('The office answers the clients of your company. Here you see your office, your colleagues and the clients who write to you yourself.')}</p>
-              <div className="chips"><Press action={openChat} nav><input type="hidden" name="company" value={tech.slug} /><button className="chip">💬 {tr('Write to the office')}</button></Press><Link className="chip" href="/friends?tab=friends">{tr('Find a colleague')}</Link></div></div>
-          : me.pro ? <div className="card empty">{tr('No conversations yet. Clients write to you from your page; a colleague you can write to yourself.')} <Link href="/friends?tab=friends">{tr('Find a colleague')}</Link></div>
+          : !hiring && tech ? <div className="card empty"><p style={{ margin: '0 0 10px' }}>{tr('The office answers the clients of your company. Here you see your office, your colleagues and the clients who write to you yourself.')}</p>
+              <div className="chips"><Press action={openChat} nav><input type="hidden" name="company" value={tech.slug} /><button className="chip"><SectionIcon name="chat" size={16} /> {tr('Write to the office')}</button></Press><Link className="chip" href="/friends?tab=friends">{tr('Find a colleague')}</Link></div></div>
+          : workingPro ? <div className="card empty">{tr('No conversations yet. Clients write to you from your page; a colleague you can write to yourself.')} <Link href="/friends?tab=friends">{tr('Find a colleague')}</Link></div>
           : <StartHere tr={tr} what="Your chats with pros will appear here: their questions, quotes and photos. Find a pro and press “Message” on their page." />)}
         {!data.length && older && !shelf && <div className="card empty">{tr('No older chats.')}</div>}
       </div>

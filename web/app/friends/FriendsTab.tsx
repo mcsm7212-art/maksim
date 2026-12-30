@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import ActionForm from '@/components/ActionForm';
+import SectionIcon from '@/components/SectionIcon';
 import ConfirmStep from '@/components/ConfirmStep';
 import FriendButtons from '@/components/FriendButtons';
 import NoMessages from '@/components/NoMessages';
@@ -11,7 +11,7 @@ import { findHref, type ProQuery, type ProSearch } from '@/lib/find-pros';
 import { friendSay } from '@/lib/friend-say';
 import type { Friend, Hint, Shut } from '@/lib/social';
 import type { InviteWith, MayInvite } from '@/lib/job-invites';
-import { friendStep, saveChatMode } from './actions';
+import { friendStep } from './actions';
 import BringPro from './BringPro';
 import FindPro, { InCommon } from './FindPro';
 import JobInvites from './JobInvites';
@@ -37,8 +37,8 @@ export function MateButtons({ f, shut, may, tr }: { f: Friend; shut: Shut; may: 
 
 /** Friends: on the left the people I have (requests to me, job invites, friends), on the right the ones to add (a search, my link,
  *  requests I sent) and who may write to me. A phone shows the two one after the other. */
-export default function FriendsTab({ all, waiting, invites, may, shut, q, search, hints, checked, chatMode, say, mute, who, saved, tr, lang }: {
-  all: Friend[]; /** I said yes to their link, and my profile is still being checked */ waiting: { id: string; slug: string; name: string }[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; /** notifications about friend requests are switched off */ mute?: boolean; /** the pro the last button was about */ who?: string; saved?: string; tr: T; lang: Lang;
+export default function FriendsTab({ all, waiting, invites, may, shut, q, search, hints, checked, say, mute, who, saved, tr, lang }: {
+  all: Friend[]; /** I said yes to their link, and my profile is still being checked */ waiting: { id: string; slug: string; name: string }[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; say?: string; /** notifications about friend requests are switched off */ mute?: boolean; /** the pro the last button was about */ who?: string; saved?: string; tr: T; lang: Lang;
 }) {
   const of = (k: Friend['kind']) => all.filter((f) => f.kind === k);
   const friends = of('friend'), incoming = of('incoming'), outgoing = of('outgoing'), declined = of('declined');
@@ -98,13 +98,9 @@ export default function FriendsTab({ all, waiting, invites, may, shut, q, search
         {declined.map((f) => <Person key={f.id} f={f} tr={tr}><FriendButtons id={f.id} name={f.name} checked={f.checked} mine={checked} kind="declined" back={back} tr={tr} /></Person>)}
       </details>}
 
-      <ActionForm action={saveChatMode} className="card fr-box" at="/friends?tab=friends#messages" okText keep>
-        <h2 className="fr-h" id="messages" style={{ scrollMarginTop: 90 }}>✉ {tr('Messages from other pros')}</h2>
-        {([['all', 'Any verified pro can message me'], ['contacts', 'Only my friends and pros I asked to be friends'], ['off', 'Nobody: messages from other pros are off']] as const).map(([v, l]) => (
-          <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" name="mode" value={v} defaultChecked={chatMode === v} /> {tr(l)}</label>))}
-        <span className="mu xs">{tr('Clients can always message you. Turning this off also stops replies in old chats with other pros.')}</span>
-        <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
-      </ActionForm>
+      <Link id="messages" className="btn ghost sm" href="/account/contact#messages">
+        <SectionIcon name="settings" size={18} />{tr('Messages from other pros')}
+      </Link>
       </div>
     </div>
   );

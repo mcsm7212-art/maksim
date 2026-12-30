@@ -1,3 +1,4 @@
+import SectionIcon from './SectionIcon';
 import { setMoneyView } from '@/app/account/actions';
 import type { T } from '@/lib/i18n-core';
 import Press from './Press';
@@ -7,7 +8,7 @@ export default function MoneyToggle({ hidden, tr }: { hidden: boolean; tr: T }) 
   return (
     <Press action={setMoneyView} className="money-tg">
       <input type="hidden" name="hide" value={hidden ? '0' : '1'} />
-      <button className="btn ghost sm">{hidden ? `👁 ${tr('Show amounts')}` : `🙈 ${tr('Hide amounts')}`}</button>
+      <button className="btn ghost sm"><SectionIcon name={hidden ? 'show' : 'hide'} size={18} />{tr(hidden ? 'Show amounts' : 'Hide amounts')}</button>
     </Press>
   );
 }

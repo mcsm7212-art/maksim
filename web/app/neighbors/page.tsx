@@ -52,7 +52,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
   const here = cut(asks, n), people = cut(list ?? [], p); const city = hood.city ?? '';
   // Neighbors see a first name with one letter; whoever has no name yet stands there under the site's own words.
   const named = Boolean(me.pro || me.name.trim());
-  const noName = named ? null : <>{tr('Your account has no name yet, so they see “{name}”.', { name: shownName(null, tr) })} <Link className="tap" href="/account#my-name">{tr('Add my name')} →</Link></>;
+  const noName = named ? null : <>{tr('Your account has no name yet, so they see “{name}”.', { name: shownName(null, tr) })} <Link className="tap" href="/account/settings#my-name">{tr('Add my name')} →</Link></>;
   const settings = (
     <ActionForm action={saveNeighbor} draft="neighbor_set" settings className="card formcard" okText keep at="/neighbors?set=1#save">
       <input type="hidden" name="was" value={s.open ? '1' : '0'} />

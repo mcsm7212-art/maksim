@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import SectionIcon from './SectionIcon';
 import Press from './Press';
 import AskCheck from './AskCheck';
 import { getMe } from '@/lib/auth';
@@ -110,7 +111,7 @@ export async function DeskStats({ tr }: { tr: T }) {
 
 /**
  * The rest of a pro's Today, under "Do now": `after` (the notifications and the cards of the page), then one row of links to
- * what the bottom bar does not have (reviews, clients, pro friends, how clients reach the pro, the page as clients see it,
+ * what the bottom bar does not have (reviews, clients, pro friends, the page as clients see it,
  * settings). Clients who wait, call-back requests too, are lines of "Waiting for you"; all chats are on the Messages tab.
  */
 export default async function ProDesk({ me, row, tr, after }: { me: { id: string; pro: { slug: string } }; row: any; tr: T; after?: React.ReactNode }) {
@@ -129,13 +130,14 @@ export default async function ProDesk({ me, row, tr, after }: { me: { id: string
 
       {/* everything else is one tap away */}
       <nav className="desk-links mu sm" aria-label={tr('More')}>
-        <Link className="di-link" href="/account/reviews"><Di n="reviews" size={40} />{tr('My reviews')}</Link>
-        <Link className="di-link" href="/account/invoices"><Di n="orders" size={40} />{tr('My invoices')}</Link>
-        <Link className="di-link" href="/account/clients"><Di n="friends" size={40} />{tr('My clients')}</Link>
-        <Link className="di-link" href="/friends"><Di n="friends" size={40} />{tr('My pro friends')}{friendNews > 0 && <span className="friend-news" title={tr('New from your pro friends')}><i className="dot-live" aria-hidden /> {friendNews}</span>}</Link>
-        <Link className="di-link" href="/account/contact"><Di n="profile" size={40} />{tr('How clients reach you')}</Link>
-        <Link className="di-link" href={`/pro/${me.pro.slug}`}><Di n="profile" size={40} />{tr('My page as clients see it')}</Link>
-        <Link className="di-link" href="/account/work"><Di n="settings" size={40} />{tr('Settings')}</Link>
+        <Link className="di-link" href="/account/reviews"><SectionIcon name="star" />{tr('My reviews')}</Link>
+        <Link className="di-link" href="/account/invoices"><SectionIcon name="invoice" />{tr('My invoices')}</Link>
+        <Link className="di-link" href="/account/clients"><SectionIcon name="team" />{tr('My clients')}</Link>
+        <Link className="di-link" href="/lounge"><SectionIcon name="lounge" />{tr('Pro Lounge')}</Link>
+        {friendNews > 0 && <Link className="di-link" href="/friends?tab=friends"><SectionIcon name="team" />{tr('New from your pro friends')}<span className="friend-news"><i className="dot-live" aria-hidden /> {friendNews}</span></Link>}
+        <Link className="di-link" href="/account/profile"><SectionIcon name="me" />{tr('Profile')}</Link>
+        <Link className="di-link" href={`/pro/${me.pro.slug}`}><SectionIcon name="show" />{tr('My page as clients see it')}</Link>
+        <Link className="di-link" href="/account/settings"><SectionIcon name="settings" />{tr('Settings')}</Link>
         {/* a checked number changes only with a new check: the link leads to what the profile page says about it */}
         {!row?.company_id && row?.trade !== 'handyman' && <span>{tr('CSLB license')}: <b>{tr(lic === 'verified' ? 'checked' : lic === 'pending' ? 'being checked' : lic === 'expired' ? 'expired' : 'none')}</b> · <Link href="/account/profile#license">{tr(lic === 'verified' ? 'Details' : lic === 'expired' ? 'Renew' : lic === 'pending' ? 'Correct the number' : 'Add')}</Link></span>}
       </nav>

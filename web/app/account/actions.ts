@@ -86,7 +86,7 @@ export async function setUrgent(_p: S, f: FormData): Promise<S> {
   if ((fee ?? 0) > 500) return { error: 'The extra fee for an urgent call can be up to $500.' };
   const { error } = await sb.rpc('set_urgent', { take, fee });
   if (error) return { error: failed(error, AGAIN) };
-  revalidatePath('/account'); revalidatePath('/'); revalidatePath('/online');
+  revalidatePath('/account/work'); revalidatePath('/account'); revalidatePath('/'); revalidatePath('/online');
   return { ok: 'ok' };
 }
 export async function markRead(): Promise<S> {
@@ -245,7 +245,7 @@ export async function saveMyName(_p: S, f: FormData): Promise<S> {
   if (phone !== undefined && s(f, 'phone').trim() && !(/^(\D*\d){10,15}\D*$/.test(phone))) return { error: 'Write the phone with its area code, or leave it empty.' };
   const { error } = await (await supabaseServer()).from('profiles').update({ full_name: name, ...(phone !== undefined ? { phone: phone || null } : {}) }).eq('id', me.id);
   if (error) return { error: /site name/.test(error.message) ? SITE_PERSON_ERROR : failed(error, AGAIN) };
-  revalidatePath('/account');
+  revalidatePath('/account'); revalidatePath('/account/settings');
   return { ok: 'Saved.' };
 }
 
@@ -263,5 +263,5 @@ export async function setMoneyView(_p: S, f: FormData): Promise<S> {
   const c = await cookies();
   if (s(f, 'hide') === '1') c.set('nf_hide_money', '1', { path: '/', maxAge: 31536000, sameSite: 'lax' });
   else c.delete('nf_hide_money');
-  revalidatePath('/account'); revalidatePath('/account/invoices'); return undefined;
+  revalidatePath('/account'); revalidatePath('/account/invoices'); revalidatePath('/account/settings'); return undefined;
 }

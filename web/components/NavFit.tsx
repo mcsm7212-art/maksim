@@ -29,6 +29,11 @@ export default function NavFit() {
           if (links[i].hasAttribute('aria-current')) cur = true;
         }
       }
+      // Mirror exactly the links that fit, regardless of the role or language.
+      const desktop = getComputedStyle(nav).display !== 'none';
+      bar.querySelectorAll<HTMLAnchorElement>('.more-menu a[data-primary]').forEach((a) => {
+        a.hidden = desktop && !hid.includes(a.getAttribute('href') ?? '');
+      });
       const v = hid.join(' ');
       if (bar.dataset.navhid !== v) bar.dataset.navhid = v;
       if (cur) bar.dataset.navcur = ''; else delete bar.dataset.navcur;

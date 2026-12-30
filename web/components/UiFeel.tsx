@@ -23,7 +23,7 @@ function tick(volume: number) {
 }
 const INTERACTIVE = 'a, button, summary, label.chip, [role="button"], input[type="checkbox"], input[type="radio"], select';
 
-export default function UiFeel({ engine = true }: { engine?: boolean }) {
+export default function UiFeel({ engine = true, silentUI = false }: { engine?: boolean; silentUI?: boolean }) {
   const t = useT();
   const [on, setOn] = useState(false);
   useEffect(() => {
@@ -60,13 +60,14 @@ export default function UiFeel({ engine = true }: { engine?: boolean }) {
     return () => { document.removeEventListener('pointerover', over); document.removeEventListener('pointerdown', down); };
   }, [on, engine]);
 
+  if (silentUI) return null;
   const flip = () => { const next = !on; setOn(next); try { localStorage.setItem('nf_sound', next ? '1' : '0'); } catch { /* ignore */ } window.dispatchEvent(new CustomEvent('nf-sound', { detail: next })); if (next) tick(0.09); };
   return (
     <button type="button" className="ico soundbtn" onClick={flip} aria-pressed={on} title={t(on ? 'Sounds: on' : 'Sounds: off')} aria-label={t(on ? 'Sounds: on' : 'Sounds: off')}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M11 5L6 9H3v6h3l5 4z" />{on ? <><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M18.5 5.5a9 9 0 0 1 0 13" /></> : <path d="M22 9l-6 6M16 9l6 6" />}
       </svg>
-      <span className="tg-label">{t('Sound')}</span>
+      <span className="tg-label">{engine ? t('Sound') : t(on ? 'Sounds: on' : 'Sounds: off')}</span>
     </button>
   );
 }

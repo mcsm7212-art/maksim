@@ -1,3 +1,4 @@
+import SectionIcon from '@/components/SectionIcon';
 import Link from 'next/link';
 import ShortSlot from '@/components/ShortSlot';
 import { redirect } from 'next/navigation';
@@ -152,9 +153,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       {/* a working pro reaches this page from the "Requests" tab: the page says the same */}
       <h1 className="pt">{tr(client ? 'Orders' : 'Requests')}</h1>
       {dots && <div className="chips" style={{ marginBottom: 14 }}><MoneyToggle hidden tr={tr} /></div>}
-      {(homeJobs || hasBills) && <p className="sm orders-links">
-        {homeJobs && <span><Link href="/my-home">🏠 {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></span>}
-        {hasBills && <span><Link href="/account/bills">🧾 {tr('My bills')}</Link> <span className="mu xs">· {tr('what is due and what is paid')}</span></span>}</p>}
+      {kind === 'client' && (homeJobs || hasBills) && <p className="sm orders-links">
+        {homeJobs && <span><Link href="/my-home"><SectionIcon name="home" size={17} /> {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></span>}
+        {hasBills && <span><Link href="/account/bills"><SectionIcon name="invoice" size={17} /> {tr('My bills')}</Link> <span className="mu xs">· {tr('what is due and what is paid')}</span></span>}</p>}
       {failed && <p className="err sm" role="alert">{tr('Some orders could not be loaded. Reload the page.')}</p>}
       {!rows.length && page > 0 && !failed && <div className="card empty">{tr('No older orders.')} <Link href="/orders">{tr('Orders')}</Link></div>}
       {/* an empty list says what comes here for this person: a client's orders, a pro's requests, a company's jobs */}

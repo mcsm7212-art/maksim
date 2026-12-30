@@ -93,11 +93,13 @@ export async function newProLink(): Promise<S> {
   if (error) return notSaved(error);
   revalidatePath('/friends'); redirect('/friends?tab=friends&ok=link#bring');
 }
-/** Who of the other pros may write to me (the box on the Friends tab). */
+/** Who of the other pros may write to me (Settings → Who can contact me). */
 export async function saveChatMode(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return; const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  if (!me.pro) return { error: NOT_SAVED };
   const mode = String(f.get('mode')); if (!['all', 'contacts', 'off'].includes(mode)) return { error: NOT_SAVED };
   const { error } = await (await supabaseServer()).from('pros').update({ colleague_chat: mode }).eq('id', me.id);
+  if (!error || refused(error.code)) revalidatePath('/account/contact');
   redraw(error); return error ? notSaved(error, LOST) : { ok: 'Saved.' };
 }
 export async function removeHelper(_p: S, f: FormData): Promise<S> {

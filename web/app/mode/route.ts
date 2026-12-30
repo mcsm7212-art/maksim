@@ -8,7 +8,9 @@ export async function POST(req: Request) {
   const hire = f.get('to') === 'hire';
   const me = await getMe();
   const work = me ? workKind(me) : null;
-  const dest = hire || !work ? '/' : work === 'company' ? '/business' : '/account';
+  const section = String(f.get('section') ?? '');
+  const task = me?.pro && ['first-steps', 'check', 'work-photos'].includes(section);
+  const dest = hire || !work ? '/' : task ? `/account#${section}` : work === 'company' ? '/business' : '/account';
   const res = NextResponse.redirect(new URL(dest, req.url), 303);
   res.cookies.set('nf_mode', hire ? 'hire' : 'work', { path: '/', maxAge: 31536000, sameSite: 'lax' });
   return res;
