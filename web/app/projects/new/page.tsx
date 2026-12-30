@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -12,6 +14,7 @@ import { createProject } from '../actions';
 
 export const generateMetadata = titled('Share a project');
 export default async function NewProject({ searchParams }: { searchParams: Promise<{ pro?: string }> }) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/projects/new" />;
   const tr = await getT(); const sp = await searchParams;
   const me = await getMe();
   if (isLive() && !me) redirect(`/login?next=${encodeURIComponent(sp.pro ? `/projects/new?pro=${encodeURIComponent(sp.pro)}` : '/projects/new')}`);

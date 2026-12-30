@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import SectionIcon from '@/components/SectionIcon';
 import { setUrgent } from '../actions';
@@ -25,6 +27,7 @@ export const dynamic = 'force-dynamic';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function Work() {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/work" />;
   const me = await getMe(); if (!me) redirect('/login?next=/account/work');
   if (!me.pro) redirect('/join/pro');
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();

@@ -29,7 +29,7 @@ const load = renderer({
   '@/lib/i18n': { getT: current, getLang: () => tr.lang, titled: none },
   './I18n': { useT: current, useLang: () => tr.lang }, '@/lib/theme': { getThemeChoice: () => 'light' },
   '@/lib/site-state': { siteState: () => ({ show: { questions: true, online: true, companies: true, feed: true } }) },
-  '@/lib/unread': { unread: () => ({ any: 9, msgs: 2 }) }, '@/app/admin/data': { adminWaitingCount: async () => 4 },
+  '@/lib/unread': { inboxBadge: () => 2, unread: () => ({ any: 9, msgs: 2 }) }, '@/app/admin/data': { adminWaitingCount: async () => 4 },
   './RouteMemory': none, './NavProgress': none, './SignOut': ({icon, label}) => h('button', {}, icon, label),
   '@/components/SignOut': none, './actions': {}, '../actions': {}, '@/app/friends/actions': {}, '@/app/account/actions': {},
   '@/components/ActionForm': children, '@/components/Press': children, './Press': children, '@/components/SubmitButton': 'button',
@@ -65,9 +65,13 @@ const noHome = html => assert.doesNotMatch(html, /href="\/(my-home|my-pros|neigh
       assert.doesNotMatch(header, /href="\/account\/(contact|work|privacy)"|class="ico soundbtn"|class="acct themesel"/);
       const menu = header.split('class="acct-menu">')[1].split('</details>')[0];
       for (const row of menu.matchAll(/<(a|button)\b[^>]*>(.*?)<\/\1>/g)) assert.match(row[2], /<svg/);
+      assert.doesNotMatch(header, /href="\/join"|action="\/mode"/);
+      if (kind !== 'company') assert.doesNotMatch(header, /href="\/business/);
+      if (kind !== 'pro') assert.doesNotMatch(header, /href="\/(lounge|account\/(clients|profile|invoices|calendar|projects))/);
+      if (kind === 'company') assert.match(header, /href="\/business\/team"/);
       tables.clear();
       const page = render(await Account(props));
-      assert.equal(tables.has('pro_photos'), kind !== 'client' && !!me.pro);
+      assert.equal(tables.has('pro_photos'), kind === 'pro');
       assert.equal(tables.has('invoices'), kind === 'client');
       const settings = render(await Settings(props)), contact = render(await Contact());
       for (const anchor of ['email','notes','blocked']) {
@@ -75,9 +79,9 @@ const noHome = html => assert.doesNotMatch(html, /href="\/(my-home|my-pros|neigh
         assert.ok(contact.includes('id="' + anchor + '"'));
       }
       assert.match(settings, /id="out-all"/); assert.match(settings, /class="ico soundbtn"/);
-      assert.equal(links(settings).includes('/account/work#terms'), kind !== 'client' && !!me.pro);
-      assert.equal(links(settings).includes('/account/work#urgent'), kind !== 'client' && !!me.pro && !me.companies.some(c => c.role === 'technician'));
-      assert.equal(contact.includes('name="mode"'), kind !== 'client' && !!me.pro);
+      assert.equal(links(settings).includes('/account/work#terms'), kind === 'pro');
+      assert.equal(links(settings).includes('/account/work#urgent'), kind === 'pro' && !me.companies.some(c => c.role === 'technician'));
+      assert.equal(contact.includes('name="mode"'), kind === 'pro');
       if (kind === 'client') {
         assert.match(page, /href="\/my-home"/); assert.match(header, /href="\/my-home"/);
         assert.doesNotMatch(header + page, /href="\/(friends|lounge|account\/clients)"/);
@@ -85,7 +89,7 @@ const noHome = html => assert.doesNotMatch(html, /href="\/(my-home|my-pros|neigh
       } else {
         noHome(header + page + settings + contact);
         assert.doesNotMatch(contact, /value="home"/);
-        if (user.pro) assert.match(contact, /checked="" value="contacts"/);
+        if (kind === 'pro') assert.match(contact, /checked="" value="contacts"/);
       }
       if (kind === 'pro') {
         path = '/account/settings';

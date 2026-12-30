@@ -6,6 +6,7 @@ let me;
 const translate = (s) => s;
 const load = require('./render.cjs')({
   'next/link': 'a',
+  '@/lib/mode': { otherRole: async () => false },
   'next/navigation': { redirect(href) { throw new Redirect(href); } },
   '@/lib/supabase/config': { isLive: () => true },
   '@/lib/auth': { getMe: async () => me },

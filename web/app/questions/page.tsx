@@ -4,6 +4,7 @@ import Fold from '@/components/Fold';
 import MoreLink from '@/components/MoreLink';
 import RulesLine from '@/components/RulesLine';
 import { getMe } from '@/lib/auth';
+import { navKind } from '@/lib/mode';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { listQuestions, waitingCount } from '@/lib/community';
@@ -14,6 +15,7 @@ import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import SectionIcon from '@/components/SectionIcon';
 import QuestionForm from './QuestionForm';
 import { textLang } from '@/lib/text-lang';
 
@@ -24,7 +26,8 @@ type Show = 'all' | 'open' | 'mine' | 'trade';
 /** Questions to checked pros: read, search among the answered ones while typing, ask. The only place to ask one. */
 export default async function Questions({ searchParams }: { searchParams: Promise<{ trade?: string; show?: string; q?: string; n?: string; /** "Ask a question" was pressed elsewhere: the form is open */ ask?: string }> }) {
   const sp = await searchParams; const tr = await getT(); const lang = await getLang(); const me = await getMe();
-  const answers = me?.pro?.status === 'verified'; // may answer: the ones of their trade that wait are one tap away
+  const kind = await navKind(me);
+  const answers = kind === 'pro' && me?.pro?.status === 'verified'; // may answer: the ones of their trade that wait are one tap away
   const show: Show = sp.show === 'mine' && me ? 'mine' : sp.show === 'open' ? 'open' : sp.show === 'trade' && answers ? 'trade' : 'all';
   const trade = show !== 'trade' && sp.trade && Object.hasOwn(TRADES, sp.trade) ? (sp.trade as Trade) : null; const n = howMany(sp.n);
   // The daily note leads to the questions of my trade: with them on the page, it is read.
@@ -48,11 +51,11 @@ export default async function Questions({ searchParams }: { searchParams: Promis
       </Fold>
         : <p className="soc-in"><Link className="btn" href={`/login?next=${encodeURIComponent(`/questions?${new URLSearchParams({ ask: '1', ...(trade ? { trade } : {}), ...(sp.q ? { q: sp.q.slice(0, 140) } : {}) })}`)}`}>{tr('Ask a question')}</Link> <span className="mu xs">{tr('Sign in to ask a question. It is free.')}</span></p>}
 
-      <nav className="chips" style={{ margin: show === 'trade' ? '14px 0' : '14px 0 8px' }} aria-label={tr('Which questions')}>
-        <Link className="chip" aria-current={show === 'all' ? 'true' : undefined} href={href({ show: 'all' })}>{tr('All')}</Link>
-        {answers && <Link className="chip" aria-current={show === 'trade' ? 'true' : undefined} href="/questions?show=trade">{tr('Waiting in my trade')} ({waiting})</Link>}
-        <Link className="chip" aria-current={show === 'open' ? 'true' : undefined} href={href({ show: 'open' })}>{tr('Waiting for an answer')}</Link>
-        {me && <Link className="chip" aria-current={show === 'mine' ? 'true' : undefined} href={href({ show: 'mine' })}>{tr('My questions')}</Link>}
+      <nav className="chips social-strip" style={{ margin: show === 'trade' ? '14px 0' : '14px 0 8px' }} aria-label={tr('Which questions')}>
+        <Link className="chip" aria-current={show === 'all' ? 'true' : undefined} href={href({ show: 'all' })}><SectionIcon name="ask" />{tr('All')}</Link>
+        {answers && <Link className="chip" aria-current={show === 'trade' ? 'true' : undefined} href="/questions?show=trade"><SectionIcon name="tools" />{tr('Waiting in my trade')} ({waiting})</Link>}
+        <Link className="chip" aria-current={show === 'open' ? 'true' : undefined} href={href({ show: 'open' })}><SectionIcon name="chat" />{tr('Waiting for an answer')}</Link>
+        {me && <Link className="chip" aria-current={show === 'mine' ? 'true' : undefined} href={href({ show: 'mine' })}><SectionIcon name="me" />{tr('My questions')}</Link>}
       </nav>
       {show !== 'trade' && <nav className="chips" style={{ marginBottom: 14 }} aria-label={tr('Trade')}>
         <Link className="chip" aria-current={!trade ? 'true' : undefined} href={href({ trade: null })}>{tr('All trades')}</Link>
@@ -77,7 +80,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
       </div>
       <MoreLink href={moreHref('/questions', params({}), n)} more={more} n={list.length} />
       {/* a name instead of an answer: that one is asked of neighbors (pros answer here) */}
-      {!me?.pro && !me?.companies.length && <p className="mu sm">{tr('Need a name, not an answer?')} <Link className="tap" href="/neighbors?ask=1">🏘 {tr('Ask your neighbors whom they recommend')} →</Link></p>}
+      {!me?.pro && !me?.companies.length && <p className="mu sm">{tr('Need a name, not an answer?')} <Link className="tap" href="/neighbors?ask=1"><SectionIcon name="team" size={16} /> {tr('Ask your neighbors whom they recommend')} →</Link></p>}
       <RulesLine tr={tr} />
     </div></section>
   );

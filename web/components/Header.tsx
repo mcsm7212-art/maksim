@@ -3,9 +3,9 @@ import { siteState } from '@/lib/site-state';
 import Link from 'next/link';
 import { adminWaitingCount } from '@/app/admin/data';
 import { getMe } from '@/lib/auth';
-import { navKind, workKind } from '@/lib/mode';
+import { navKind, roleName } from '@/lib/mode';
 import { isLive } from '@/lib/supabase/config';
-import { unread } from '@/lib/unread';
+import { inboxBadge, unread } from '@/lib/unread';
 import { getT } from '@/lib/i18n';
 import { Suspense } from 'react';
 import LangSwitch from './LangSwitch';
@@ -26,14 +26,13 @@ import RouteMemory from './RouteMemory';
 
 export default async function Header() {
   const me = await getMe(); const t = await getT(); const theme = await getThemeChoice();
-  const work = me ? workKind(me) : null; const hiring = work ? (await navKind(me)) === 'client' : false;
-  const mode = work ? (hiring ? { now: t('Hiring'), to: 'work' as const, text: t(work === 'company' ? 'Switch to company office' : 'Switch to pro work') } : { now: t(work === 'company' ? 'Company office' : 'Working as a pro'), to: 'hire' as const, text: t('Switch to hiring a pro') }) : undefined;
+  const kind = await navKind(me);
+  const working = kind === 'pro' || kind === 'company' ? kind : null;
   // Unread things: messages get their own signal (the chat icon here, the Messages tab on a phone); "My account" pulses
   // only for the other news, so one new message is one signal (navigation check 33).
   // `waits`: how many things wait for the owner of the site on /admin; when that number does not come, the word stands without one.
-  const [u, waits] = await Promise.all([me ? unread(me.id) : { any: 0, msgs: 0 }, me?.role === 'admin' ? adminWaitingCount().catch(() => 0) : 0]); const newMsgs = u.msgs; const newOther = u.any - u.msgs;
+  const [newMsgs, u, waits] = await Promise.all([me ? inboxBadge(me, kind) : 0, me ? unread(me.id) : { any: 0, msgs: 0 }, me?.role === 'admin' ? adminWaitingCount().catch(() => 0) : 0]); const newOther = Math.max(0, u.any - u.msgs);
   const site = await siteState();
-  const working = work && !hiring ? work : null;
   const primary: Tab[] = working ? workTabs(working).filter(([href]) => href !== '/messages')
     : [['/search', 'search', 'Find a pro', undefined, ['/pro', '/company', '/companies', '/services', '/near', '/compare']]];
   if (!working) {
@@ -43,13 +42,11 @@ export default async function Header() {
   }
   const more: Tab[] = [];
   if (working) {
-    if (me?.pro && working === 'company') more.push(['/lounge', 'lounge', 'Pro Lounge', undefined, ['/friends']]);
     if (site.show.questions) more.push(['/questions', 'ask', 'Questions']);
     more.push(['/services', 'tools', 'Services & prices']);
   } else {
     if (site.show.companies) more.push(['/companies', 'co', 'Companies']);
     more.push(visionEnabled() ? ['/photo', 'photo', 'Search by photo'] : ['/ask?photo=1', 'photo', 'Add a photo to your request']);
-    if (me && !work) more.push(['/join', 'tools', 'For pros & companies']);
   }
   if (site.show.feed) more.push(['/feed', 'feed', 'Work & tips']);
   const descriptions: Record<string, string> = {
@@ -81,7 +78,7 @@ export default async function Header() {
               {newMsgs > 0 && <b className="ico-n">{newMsgs > 9 ? '9+' : newMsgs}</b>}
               <SectionIcon name="chat" />
             </Link>}
-            {me ? <AccountMenu mode={mode} alert={newOther > 0} label={t('My account')} signOut={t('Sign out')}
+            {me ? <AccountMenu roleLabel={t(roleName[working ?? 'client'])} alert={newOther > 0} label={t('My account')} signOut={t('Sign out')}
               links={accountItems(me, working ?? 'client', newOther, waits).map((item) => ({ ...item, text: t(item.text) }))} />
               : <SignInLink className="btn sm"><SectionIcon name="me" size={17} />{t('Sign in')}</SignInLink>}
             {/* Keep the sound and system theme listeners active across routes, even without the controls here. */}

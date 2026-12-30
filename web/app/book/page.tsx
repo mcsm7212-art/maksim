@@ -1,4 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
 import { notFound, redirect } from 'next/navigation';
@@ -118,6 +120,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const svcOptions = svc && (photoJob || !proSvcs.some((s) => s.id === svc.id)) ? [svc, ...proSvcs.filter((s) => s.id !== svc.id)] : proSvcs;
   const days = pro ? dayViews(pro, tr) : [];
   const slots = days.flatMap((d) => d.slots.map((x) => x.iso));
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/book" />;
   const meNow = isLive() ? await getMe() : null;
   const guest = isLive() && !meNow;
   // "Book again": the address of that job comes back, read only from the client's own job (an admin's session reads

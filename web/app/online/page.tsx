@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import AreaMap from '@/components/AreaMap';
 import GasLine from '@/components/GasLine';
@@ -19,6 +21,7 @@ export async function generateMetadata({ searchParams }: Props) { return { title
 export const dynamic = 'force-dynamic';
 
 export default async function Online({ searchParams }: Props) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/online" />;
   const sp = await searchParams; const lang = await getLang(); const tr = makeT(lang);
   const trade = (sp.trade && Object.hasOwn(TRADES, sp.trade) ? sp.trade : null) as Trade | null;
   const urgent = sp.urgent === '1'; const city = CITIES.find((c) => c.name === sp.city)?.name ?? null;

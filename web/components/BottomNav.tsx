@@ -14,7 +14,7 @@ function items(kind: Kind, act: number, msgs: number): Tab[] {
   if (kind === 'pro' || kind === 'company') return workTabs(kind, act, msgs);
   const find: Tab = ['/', 'search', 'Search', undefined, ['/search', '/pro', '/company', '/companies', '/services', '/near', '/compare']];
   if (kind === 'guest') return [find, ['/urgent', 'bolt', 'Urgent', undefined, ['/online']], ['/questions', 'ask', 'Questions'], ['/login', 'me', 'Sign in']];
-  return [find, ['/my-pros', 'heart', 'Saved'], ['/messages', 'chat', 'Messages', msgs], ['/orders', 'orders', 'Orders', act], ['/account', 'me', 'Profile', undefined, ['/my-home', '/neighbors']]];
+  return [find, ['/my-pros', 'heart', 'My pros'], ['/messages', 'chat', 'Messages', msgs], ['/orders', 'orders', 'Orders', act], ['/account', 'me', 'My account', undefined, ['/my-home', '/neighbors']]];
 }
 export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: number; msgs?: number }) {
   const t = useT(); const lang = useLang(); const path = usePathname(); const router = useRouter();

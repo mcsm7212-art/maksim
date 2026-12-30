@@ -1,3 +1,4 @@
+import { getMe } from '@/lib/auth';
 import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
 import LicenseTag from '@/components/LicenseTag';
@@ -21,7 +22,7 @@ function standing(c: Company, pt: { lat: number; lng: number } | null) {
 
 export const generateMetadata = titled('Companies');
 export default async function Companies() {
-  const [all, lang, loc] = await Promise.all([listCompanies(), getLang(), getLoc()]); const tr = makeT(lang);
+  const [all, lang, loc, me] = await Promise.all([listCompanies(), getLang(), getLoc(), getMe()]); const tr = makeT(lang);
   // The order of every list of the site: a good reputation first, then the nearest to the client, never a paid place.
   const order = inOrder('best', pacificToday());
   const list = all.map((c) => ({ c, r: standing(c, loc.pt) })).sort((a, b) => order(a.r, b.r)).map((x) => x.c);
@@ -44,7 +45,7 @@ export default async function Companies() {
               : c.reviewCount > 0 ? <span className="mu xs">{nForm(c.reviewCount, lang, FORMS.reviewsN)}</span> : null}
           </Link>
         ))}
-        {!list.length && <div className="card empty">{tr('No companies yet.')} <Link href="/join/company">{tr('Run a company? Add it free')} →</Link></div>}
+        {!list.length && <div className="card empty">{tr('No companies yet.')} {!me && <Link href="/join/company">{tr('Run a company? Add it free')} →</Link>}</div>}
       </div>
     </div></section>
   );

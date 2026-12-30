@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import ShortSlot from '@/components/ShortSlot';
 import { headers } from 'next/headers';
@@ -28,6 +30,7 @@ export const generateMetadata = titled('Calendar');
 const LATER = 5;
 
 export default async function CalendarPage() {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/calendar" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Calendar')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe();

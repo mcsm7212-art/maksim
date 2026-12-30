@@ -1,6 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import type { Me } from './auth';
+import type { NavKind } from './mode';
 import { JOB_NAME_COLS, type jobName } from './job-name';
 import { lateness } from './office-day';
 import { extra, read } from './read';
@@ -12,17 +13,29 @@ export { clientActs, dayStart, officeWaits } from './order-filters';
 
 /** The companies this person runs (owner or manager): their jobs are this person's work too. */
 const offices = (me: Me) => me.companies.filter((c) => c.role !== 'technician').map((c) => c.id);
-/** The orders somebody asked for; the ones they do; the ones of a company; and all that they do or run for others. */
 const clientOrders = (uid: string): string => `client_id.eq.${uid}`;
 export const proOrders = (uid: string): string => `pro_id.eq.${uid}`;
 export const companyOrders = (id: string): string => `company_id.eq.${id}`;
-const workOrders = (me: Me): string => [proOrders(me.id), ...(offices(me).length ? [`company_id.in.(${offices(me).join(',')})`] : [])].join(',');
-/** Whose orders somebody's own pages list and count: the ones they asked for, the ones they do, and the ones of the company
- *  they run. The database lets the NovaFides team read every order; on their own Orders page those are not theirs. */
-export const ownOrders = (me: Me): string => `${clientOrders(me.id)},${workOrders(me)}`;
-/** Whose chats somebody's own Messages list and count: with a pro, with a neighbor, and the chats of the company they run. The
- *  team may open a chat that was reported; the other people's chats are not in its own list. */
-export const ownChats = (me: Me): string => [`client_id.eq.${me.id}`, `pro_id.eq.${me.id}`, `peer_id.eq.${me.id}`, ...(offices(me).length ? [`company_id.in.(${offices(me).join(',')})`] : [])].join(',');
+
+/** Apply the role before pagination, counting, or fetching reports. */
+export function ownOrders(me: Me, kind: NavKind): string {
+  if (kind === 'company') return `company_id.in.(${offices(me).join(',')})`;
+  return kind === 'pro' ? proOrders(me.id) : clientOrders(me.id);
+}
+
+/** A colleague starting a conversation occupies client_id too. The database distinguishes
+ *  a colleague chat from a request for work (between_pros). A technician writing to their
+ *  own office is working. Either side of a neighbor conversation is a client. */
+export function ownChats(me: Me, kind: NavKind): string {
+  const mine = clientOrders(me.id);
+  if (kind === 'company') return `company_id.in.(${offices(me).join(',')})`;
+  const team = me.companies.filter(c => c.role === 'technician').map(c => c.id).join(',');
+  if (kind === 'pro') return [proOrders(me.id), `and(${mine},between_pros.is.true)`,
+    ...(team ? [`and(${mine},company_id.in.(${team}))`] : [])].join(',');
+  const companies = me.companies.map(c => c.id).join(',');
+  const outside = companies ? `,or(company_id.is.null,company_id.not.in.(${companies}))` : '';
+  return `peer_id.eq.${me.id},and(${mine},between_pros.is.false${outside})`;
+}
 /** A report of a problem that waits for an answer: the other side of the order has 48 hours for it (/rules), and may answer later too, until
  *  the NovaFides team closes it. One about behavior is between its writer and the team. */
 export type Report = { id: string; booking_id: string; created_at: string; booking: Parameters<typeof jobName>[0] & { client_name: string | null; pro_name: string | null; company_name: string | null } };
@@ -34,9 +47,6 @@ const toAnswer = (uid: string, all: unknown) => (all as (Report & { reporter_id:
 export const reportsToAnswer = async (uid: string, whose: string): Promise<Report[]> => toAnswer(uid, read(await openReports(whose)) ?? []);
 /** The same for a number in the menu: null when the database did not say. */
 const reportsCount = async (uid: string, whose: string): Promise<number | null> => { const all = extra<unknown>(await openReports(whose)); return all ? toAnswer(uid, all).length : null; };
-/** All of them on somebody's own Orders page. */
-export const ownReports = async (me: Me): Promise<Report[]> => [...await reportsToAnswer(me.id, clientOrders(me.id)), ...(me.pro || offices(me).length ? await reportsToAnswer(me.id, workOrders(me)) : [])]
-  .sort((a, b) => a.created_at.localeCompare(b.created_at));
 /** How many of the client's own orders wait for them: the ones above, the ones with a quote they have not answered yet, and the reports to
  *  answer. Null: not known just now (half of a number would say that the rest is done). */
 export const clientActCount = cache(async (uid: string): Promise<number | null> => {
@@ -53,22 +63,17 @@ export const clientActCount = cache(async (uid: string): Promise<number | null> 
   return steps == null || quotes == null || reports == null ? null : steps + quotes + reports;
 });
 
-/** Number of orders waiting for this person's action (shown on the Orders tab). */
-export const actionCount = cache(async (me: Me): Promise<number> => {
+/** The work tab counts only the active pro's requests. Office jobs use officeCount. */
+export const actionCount = cache(async (me: Me, kind: NavKind): Promise<number> => {
   if (!isLive()) return 0;
-  // Counted in the database, as the Orders page sorts them (orderPhrase "act"): the client's own orders above; for the pro
-  // and the office the requests that can still be confirmed, the visits of past days nobody closed, and the company's jobs
-  // with no technician. No row limit: a long history of finished jobs never hides a new request (Codex Part 9 review). And the
-  // reports to answer, which stand above the orders there.
-  const sb = await supabaseServer(); const cos = offices(me);
-  const [mine, { count: theirs }, reports] = await Promise.all([
-    clientActCount(me.id),
-    sb.from('bookings').select('id', { count: 'exact', head: true }).neq('client_id', me.id).or(ownOrders(me))
-      .or([`and(status.eq.requested,or(starts_at.is.null,starts_at.gt.${new Date(Date.now() + 36e5).toISOString()}))`, `and(status.in.(confirmed,on_the_way),last_day.lt.${dayStart()})`,
-        ...(cos.length ? [`and(status.eq.assigning,company_id.in.(${cos.join(',')}))`] : [])].join(',')),
-    me.pro || cos.length ? reportsCount(me.id, workOrders(me)) : 0,
+  if (kind !== 'pro') return (await clientActCount(me.id)) ?? 0;
+  const sb = await supabaseServer();
+  const [{ count }, reports] = await Promise.all([
+    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id)
+      .or(`and(status.eq.requested,or(starts_at.is.null,starts_at.gt.${new Date(Date.now() + 36e5).toISOString()})),and(status.in.(confirmed,on_the_way),last_day.lt.${dayStart()})`),
+    reportsCount(me.id, proOrders(me.id)),
   ]);
-  return mine == null || theirs == null || reports == null ? 0 : mine + theirs + reports; // (no number beside the tab, rather than a smaller one)
+  return count == null || reports == null ? 0 : count + reports;
 });
 
 /** Company office (Jobs tab): how many jobs need the office, each once, as "Needs attention" on its page names them: the ones above, the

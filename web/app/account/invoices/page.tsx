@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import AutoRefresh from '@/components/AutoRefresh';
@@ -26,6 +28,7 @@ export async function generateMetadata() { return { title: makeT(await getLang()
  * Each line opens its invoice. "Hide amounts" hides the sums on this device.
  */
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<BillsShown> }) {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/invoices" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr('My invoices')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect(invoiceLogin('/account/invoices', await searchParams));
@@ -79,9 +82,9 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
       <div className="inv-head"><h1 style={{ margin: 0 }}>{tr('My invoices')}</h1><MoneyToggle hidden={hide} tr={tr} /></div>
       <p className="mu sm">{tr('Your own records: NovaFides takes no payments. Mark an invoice paid when the money arrives.')}</p>
       {/* the bills of a company's jobs belong to the company: a technician who wrote one looks for it here */}
-      {me.companies.map((c) => <p key={c.id} className="mu sm">{c.role === 'technician'
-        ? tr('Bills for the jobs of {company} are kept by its office. You can open each one from the page of its job.', { company: c.name })
-        : <>{tr('Bills for the jobs of {company} are in a list of their own:', { company: c.name })} <Link href="/business/invoices">{tr('Company invoices')}</Link></>}</p>)}
+      {me.companies.filter(c => c.role === 'technician').map(c => <p key={c.id} className="mu sm">
+        {tr('Bills for the jobs of {company} are kept by its office. You can open each one from the page of its job.', { company: c.name })}
+      </p>)}
 
       <div className="money-sum">
         <div className="money-fig"><span className="money-k">{tr('Owed to you')}</span><b className="num">{amt(owed)}</b><span className="mu sm">{owedN ? nForm(owedN, lang, FORMS.invoices) : tr('nothing unpaid')}</span></div>

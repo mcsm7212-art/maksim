@@ -1,4 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
@@ -27,6 +29,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // part search may run a few web searches
 
 export default async function Photo({ searchParams }: { searchParams: Promise<{ svc?: string; s?: string; u?: string; tip?: string; mode?: string }> }) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/photo" />;
   // Without automatic recognition, the photo goes straight into a request to the pros the client picks.
   if (!visionEnabled()) redirect('/ask?photo=1');
   const sp = await searchParams; const tr = await getT(); const lang = await getLang();

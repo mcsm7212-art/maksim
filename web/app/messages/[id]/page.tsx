@@ -8,6 +8,8 @@ import NextSteps from '@/components/NextSteps';
 import OpenText from '@/components/OpenText';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import RolePrompt from '@/components/RolePrompt';
+import { available, navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { invitesWith, mayInvite } from '@/lib/job-invites';
 import { isLive } from '@/lib/supabase/config';
@@ -112,6 +114,13 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const [loaded, unread] = await Promise.all([loadChat(id), notesTo(sb, me.id, `/messages/${id}`)]);
   if (!loaded) notFound();
   const { cc, peerName } = loaded;
+  const team = me.companies.find(c => c.id === cc.company_id);
+  const chatKind = team ? (team.role === 'technician' ? 'pro' : 'company')
+    : cc.between_pros || cc.pro_id === me.id ? 'pro' : 'client';
+  const participant = team || [cc.client_id, cc.pro_id, cc.peer_id].includes(me.id);
+  if (participant && available(me, chatKind) && await navKind(me) !== chatKind) {
+    return <RolePrompt kind={chatKind} back={`/messages/${id}`} />;
+  }
   const between = cc.pro_id ? `pro_id.eq.${cc.pro_id}` : `company_id.eq.${cc.company_id}`;
   const [said, agreed, offers, open] = await Promise.all([
     // The newest 300 messages (read newest first, shown oldest first): a long chat opens on its latest words.

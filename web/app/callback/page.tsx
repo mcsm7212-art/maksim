@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import AskText from '@/components/AskText';
@@ -43,6 +45,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
   // Under the client's words: "it needs a contractor license, so {name} can't take it" (components/LicenseNote), read from
   // what the pro's page shows anyway. A pro with a license may take any job: nothing to say.
   const notePro = pro.license && pro.trade !== 'handyman' ? null : { name: first, trade: pro.trade, license: pro.license, minJob: pro.minJob, prices: Object.fromEntries(pro.services.flatMap((x) => (x.price != null ? [[x.id, x.price]] : []))) };
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/callback" />;
   const meNow = isLive() ? await getMe() : null; const guest = isLive() && !meNow;
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim()); // sign-in asks no name: ask it with the first request
   const city = placeForLink(sp.loc), svc = serviceById(sp.svc ?? '');

@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Fold from '@/components/Fold';
@@ -45,6 +47,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
     return q.size ? `/lounge?${q}` : '/lounge';
   };
   if (isLive() && !me) redirect(`/login?next=${encodeURIComponent(href(kind, sp.view === 'mine', sp.new === '1'))}`);
+  if (me?.role !== 'admin' && await otherRole('pro')) return <RolePrompt kind="pro" back="/lounge" />;
   const pro = me?.pro?.status === 'verified', ok = !isLive() || pro || me?.role === 'admin';
   const mine = pro && sp.view === 'mine';
   // (`mates`: the other checked pros here; an addition, so a number that did not come says nothing)

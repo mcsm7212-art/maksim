@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -30,6 +32,7 @@ export const dynamic = 'force-dynamic';
 
 /** One neighbor's "Whom do you recommend?" with the pros named in answer. */
 export default async function Ask({ params }: { params: Promise<{ id: string }> }) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back={`/neighbors/${encodeURIComponent((await params).id)}`} />;
   const { id } = await params; if (!isLive()) notFound();
   const [tr, lang, me] = await Promise.all([getT(), getLang(), getMe()]);
   if (!me) redirect(`/login?next=${encodeURIComponent(`/neighbors/${id}`)}`);

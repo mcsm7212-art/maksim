@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import RolePrompt from '@/components/RolePrompt';
 import GasLine from '@/components/GasLine';
 import House from '@/components/house/House';
 import Icon from '@/components/Icon';
@@ -16,7 +18,7 @@ import { clientOpenCount } from '@/lib/order-count';
 import { bookAgainHref } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { unread } from '@/lib/unread';
+import { inboxBadge } from '@/lib/unread';
 import { visionEnabled } from '@/lib/vision';
 
 /** Whom to look for, in one short word (en, es, ru): it has to fit a quarter of a phone screen whole, never broken inside. */
@@ -53,7 +55,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   const loc = await getLoc(place || null);
   // A returning client (a pro who switched to hiring too) sees their open requests first, and whom they hired before.
   const me = isLive() ? await getMe() : null;
-  const mine = me && (await navKind(me)) === 'client' ? await Promise.all([clientOpenCount(me.id), unread(me.id), hiredBefore(me.id)]).then(([open, u, hired]) => ({ open, msgs: u.msgs, hired })) : null;
+  const kind = await navKind(me);
+  if (kind === 'pro' || kind === 'company') {
+    if (sp.h || sp.loc) return <RolePrompt kind="client" back="/" />;
+    redirect(kind === 'company' ? '/business' : '/account');
+  }
+  const mine = me ? await Promise.all([clientOpenCount(me.id), inboxBadge(me, kind), hiredBefore(me.id)]).then(([open, msgs, hired]) => ({ open, msgs, hired })) : null;
   // The room on the first photo: the one in the address (/?h=bathroom, a link that also works without the script), else the kitchen.
   const h = typeof sp.h === 'string' ? sp.h.split('.') : [];
   const room = houseRoom(h[0] ?? '', lang) ?? houseRoom(HOUSE_FIRST, lang)!;

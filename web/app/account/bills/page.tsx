@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import AutoRefresh from '@/components/AutoRefresh';
@@ -25,6 +27,7 @@ export const dynamic = 'force-dynamic';
  * NovaFides takes no payments: the client pays the pro as the bill says.
  */
 export default async function MyBills() {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/account/bills" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr('My bills')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/bills');

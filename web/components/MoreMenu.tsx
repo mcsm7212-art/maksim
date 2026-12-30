@@ -22,7 +22,7 @@ export default function MoreMenu({ children }: { children: React.ReactNode }) {
     document.addEventListener('click', close); return () => document.removeEventListener('click', close);
   }, []);
   return (
-    <details className="more" ref={ref}>
+    <details name="nf-header" className="more" ref={ref}>
       <summary aria-label={t('More')}><SectionIcon name="more" /></summary>
       <div className="acct-menu more-menu">{children}</div>
     </details>

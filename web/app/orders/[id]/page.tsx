@@ -49,7 +49,8 @@ import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { ANSWER_HOURS, bookAgainHref, cancelStep, clientGone, clientResultDue, inviteDayOpen, lately, orderEnd, orderPhrase, orderSteps, PROBLEM_KINDS, problemKinds, requestClosing, tooEarly, doneUntil, swapWaiting, visitPassed, visitUnclosed, worksAtCompany } from '@/lib/orders';
 import { jobWords } from '@/lib/job-name';
 import { getLoc } from '@/lib/loc';
-import { navKind } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
+import { available, navKind } from '@/lib/mode';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineDay, inlineSlot, momentDayWords, pacificDayPlus, pacificToday, prefLabel, slotLabel } from '@/lib/time';
@@ -97,6 +98,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // Nobody else may open an order but the NovaFides team (the database decides): it reads it, and does nothing here in the
   // pro's or the client's name (the buttons ended in "Something went wrong").
   const watch = !asClient && !onJob && !staff;
+  const current = await navKind(me);
+  const target = asClient ? 'client' : staff && (!onJob || current === 'company') ? 'company' : 'pro';
+  if (!watch && current !== target && available(me, target)) return <RolePrompt kind={target} back={page} />;
   const role: 'client' | 'pro' | 'watch' = asClient ? 'client' : watch ? 'watch' : 'pro';
   // The company's technician on its visit: the office cancels it; they tell the office "I can't make it" (0088).
   const coTech = role === 'pro' && Boolean(o.company_id) && o.pro_id === me.id && !staff;
@@ -330,7 +334,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const itself = teamLast ? 'Confirmed by itself: 5 days passed after the NovaFides team answered the problem report.'
     : asClient ? (told.length ? 'Confirmed by itself: 5 days passed without your answer.' : 'Confirmed by itself: 5 days passed without your answer, and no problem was reported.')
     : told.length ? 'Confirmed by itself: the client did not answer for 5 days.' : 'Confirmed by itself: the client did not answer for 5 days and no problem was reported.';
-  const listName = (await navKind(me)) === 'pro' ? 'Requests' : 'Orders'; // the list behind the first link is called so in the menu too
+  const listName = current === 'company' ? 'Jobs' : current === 'pro' ? 'Requests' : 'Orders'; // the list behind the first link is called so in the menu too
   // The client's own phone, given with the request: the pro reads it once the visit is confirmed (then it is in the request).
   // None given: the one of their account, which the pro reads in its place.
   const inNotes = phoneOfNotes(o.notes), phoneShown = asClient && Boolean(inNotes.tel), theirWords = phoneShown ? inNotes.text : String(o.notes ?? ''); // (the client's own phone is a line of its own, which says whose it is)
@@ -345,7 +349,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   await notesSeen(sb, page, unread);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow"><Link href="/orders">{tr(listName)}</Link></div>
+      <div className="eyebrow"><Link href={current === 'company' ? '/business' : '/orders'}>{tr(listName)}</Link></div>
       {o.status === 'cancelled' && role === 'pro' && <DropKept id={id} />}
       {sent && o.status === 'assigning' && <NextSteps tr={tr} now={1} steps={['Request sent', 'The office picks a technician', 'The technician comes; you agree on the price in a quote before work']} />}
       {sent && o.status === 'requested' && <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro confirms the time', 'The pro comes; you agree on the price in a quote before work']} />}

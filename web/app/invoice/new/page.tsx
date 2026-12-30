@@ -2,6 +2,8 @@
 import { randomUUID } from 'crypto';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import RolePrompt from '@/components/RolePrompt';
+import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
 import { getLang, getT, titled } from '@/lib/i18n';
@@ -40,6 +42,8 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   // goes to the order, where the bills stand.
   // A technician who has left the company reads the job while it goes on, and does not bill it (0109).
   if (!mayBill(me, b)) redirect(`/orders/${b.id}`);
+  const target = b.company_id && me.companies.some(c => c.id === b.company_id && c.role !== 'technician') ? 'company' : 'pro';
+  if (await navKind(me) !== target) return <RolePrompt kind={target} back="/invoice/new" />;
   const [jobInvs, acc, last, unanswered] = await Promise.all([
     sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at, submit_key, rev, items, tax_rate, due_days, issued_at, client_paid_at, notes, payment_instructions').eq('booking_id', b.id).order('created_at', { ascending: false }).then(read),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).

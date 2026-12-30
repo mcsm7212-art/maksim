@@ -10,7 +10,7 @@ import UiFeel from '@/components/UiFeel';
 import { getMe } from '@/lib/auth';
 import { getT, titled } from '@/lib/i18n';
 import { LANGS, LANG_NAME } from '@/lib/i18n-base';
-import { navKind } from '@/lib/mode';
+import { available, navKind, roleName, switchLabel, workKind } from '@/lib/mode';
 import { moneyHidden } from '@/lib/money-view';
 import { counted, read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -31,7 +31,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const me = await getMe();
   if (!me) redirect('/login?next=/account/settings');
   const [tr, kind, theme, sp] = await Promise.all([getT(), navKind(me), getThemeChoice(), searchParams]);
-  const hiring = kind === 'client', pro = !hiring && me.pro;
+  const hiring = kind === 'client', pro = kind === 'pro' ? me.pro : null;
   const sb = await supabaseServer();
   const [prof, taken, hidden] = await Promise.all([
     hiring && !me.pro ? sb.from('profiles').select('phone').eq('id', me.id).single().then(read) : null,
@@ -90,6 +90,21 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           </section>}
         </div>
         <div>
+          {workKind(me) && <section id="mode">
+            <h2>{tr('My account')}</h2>
+            <div className="card pref-group">
+              {(['client', 'pro', 'company'] as const).filter(k => available(me, k)).map(k => k === kind
+                ? <div className="pref-row" key={k} aria-current="true">
+                    <SectionIcon name={k === 'client' ? 'me' : k === 'pro' ? 'tools' : 'co'} />
+                    <span>{tr(roleName[k])}</span><b aria-hidden>✓</b>
+                  </div>
+                : <form key={k} action="/mode" method="post">
+                    <button className="pref-row" name="to" value={k === 'client' ? 'hire' : k}>
+                      <SectionIcon name="switch" /><span>{tr(switchLabel[k])}</span><SectionIcon name="next" size={16} />
+                    </button>
+                  </form>)}
+            </div>
+          </section>}
           <section>
             <h2>{tr('Interface settings')}</h2>
             <div className="card pref-group">

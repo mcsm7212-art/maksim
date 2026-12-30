@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
@@ -15,6 +17,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 
 export const generateMetadata = titled('Edit company');
 export default async function EditCompany() {
+  if (await otherRole('company')) return <RolePrompt kind="company" back="/business/profile" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Edit company")}</h1><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();

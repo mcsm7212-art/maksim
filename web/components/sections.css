@@ -7,13 +7,15 @@
 .account-switch .acct-menu :is(a,button) {display:flex;align-items:center;gap:12px;font-size:14px;line-height:1.3;min-height:44px}
 .account-switch .acct-menu a[aria-current] {background:var(--card2);font-weight:600}
 .account-switch .acct-menu a .badge {margin-left:auto}
-.account-switch .acct-mode>span {display:block;padding:4px 12px}
+.account-switch .menu-role {font-size:13px;font-weight:600;color:var(--mu);border-bottom:1px solid var(--line);padding:8px 12px 10px}
+.account-switch .acct-menu a[href="/messages"] {border-top:1px solid var(--line)}
+.bar .langs-menu a {display:flex;align-items:center;gap:10px;min-height:44px}
+.bar .langs-menu a::after {margin-left:auto}
+.bar .langs-menu .language-code {display:inline-grid;place-items:center;min-width:28px;min-height:24px;line-height:1;font-size:11px;font-weight:650;border:1px solid var(--line);border-radius:6px;color:var(--cu-l)}
 .bar .account-switch>summary {display:flex;align-items:center;gap:5px}
 .account-switch .acct-i {display:block}
 .bar .settings-shortcut {border:1px solid var(--line);color:var(--ink)}
 .account-prefs {margin-top:14px}
-.contact-settings h2[id],#urgent:has(.urgent-set),.pref-detail[id] {scroll-margin-top:90px}
-.contact-settings h2 svg,.work-settings h2 svg {color:var(--cu-l);vertical-align:-2px;margin-right:4px}
 .desk-links .di-link,.social-strip .chip,.di-h:has(svg),.di-row:has(svg) {display:inline-flex;gap:8px;align-items:center}
 .desk-links .di-link,.social-strip .chip {min-height:44px;padding:8px 12px;white-space:normal}
 .switch-target:not(:target) {display:none}
@@ -33,7 +35,13 @@
 @media(min-width:761px) and (max-width:960px) {
   .bar .account-switch .acct-role {display:none}
 }
-/* Keep all four pro destinations beside the role switch on a laptop. */
+.bar .themesel .theme-menu {left:auto;right:0;margin-left:0}
+.bar .more-menu .mm span {min-width:0;overflow-wrap:anywhere}
+.bar .more-menu .theme-cards .tcard {padding-inline:0;display:flex}
+@media(max-width:360px) {.bar .more-menu .theme-cards .tlabel {font-size:12px}}
+.contact-settings h2[id],#urgent:has(.urgent-set),.pref-detail[id] {scroll-margin-top:90px}
+.contact-settings h2 svg,.work-settings h2 svg {color:var(--cu-l);vertical-align:-2px;margin-right:4px}
+/* Keep all four pro destinations beside the account menu on a laptop. */
 @media(min-width:761px) {
   .bar .in:has(nav.nav>a[href="/lounge"]) {max-width:1160px;gap:10px}
   .bar nav.nav:has(a[href="/lounge"])>a {padding-inline:6px}

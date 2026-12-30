@@ -1,3 +1,4 @@
+import { otherRole } from '@/lib/mode';
 import Link from 'next/link';
 import { GROUPS, priceUnit, SERVICES, TRADES, usd, type Trade } from '@/lib/catalog';
 import { CITIES } from '@/lib/areas';
@@ -11,7 +12,8 @@ export const generateMetadata = titled('Home services and typical Bay Area price
 
 /** All services with typical Bay Area price ranges, grouped by trade. */
 export default async function Services() {
-  const real = (await listPros()).filter((p) => !p.isDemo); // cities with no real pro yet are marked "soon"
+  const hiring = !(await otherRole('client'));
+  const real = hiring ? (await listPros()).filter((p) => !p.isDemo) : []; // cities with no real pro yet are marked "soon"
   const lang = await getLang(); const tr = makeT(lang);
   const gname = (t: Trade, g: string) => { const s = SERVICES.find((x) => x.trade === t && x.group === g); return lang === 'ru' ? s?.groupRu ?? g : lang === 'es' ? s?.groupEs ?? g : g; };
   return (
@@ -30,9 +32,9 @@ export default async function Services() {
               </div>))}
           </div>
         </div>))}
-      <h2 className="h3" style={{ marginTop: 30 }}>{tr('Pros by city')}</h2>
+      {hiring && <><h2 className="h3" style={{ marginTop: 30 }}>{tr('Pros by city')}</h2>
       <div className="chips">{CITIES.map((c) => { const has = real.some((p) => worksNear(p, { lat: c.lat, lng: c.lon }));
-        return <Link key={c.name} className="chip" href={`/near/${citySlug(c.name)}`} style={has ? undefined : { opacity: 0.6 }}>{c.name}{!has && <span className="mu xs"> · {tr('soon')}</span>}</Link>; })}</div>
+        return <Link key={c.name} className="chip" href={`/near/${citySlug(c.name)}`} style={has ? undefined : { opacity: 0.6 }}>{c.name}{!has && <span className="mu xs"> · {tr('soon')}</span>}</Link>; })}</div></>}
     </div></section>
   );
 }

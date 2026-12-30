@@ -10,6 +10,8 @@
 .pref-group>*+* {border-top:1px solid var(--line)}
 .pref-row,.pref-choice,.pref-control,.pref-detail summary {min-height:52px;padding:12px 2px;color:var(--ink);font-weight:550;text-decoration:none}
 .pref-row svg,.pref-choice b svg,.pref-detail summary svg {flex:none;color:var(--cu-l)}
+.pref-group button.pref-row {width:100%;text-align:left;background:none;border:0;cursor:pointer}
+.pref-row[aria-current] b {color:var(--ok)}
 .pref-row>span {flex:1;min-width:0}
 .pref-row>svg:last-child {color:var(--mu)}
 .pref-row small {display:block;margin-top:3px;color:var(--mu);font-size:12.5px;font-weight:400;line-height:1.4}

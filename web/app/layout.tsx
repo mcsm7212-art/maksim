@@ -17,8 +17,7 @@ import Unseen from '@/components/Unseen';
 import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { actionCount, officeCount } from '@/lib/order-count';
-import { unread } from '@/lib/unread';
-import { proChatBadge } from '@/lib/pro-today';
+import { inboxBadge } from '@/lib/unread';
 import { SITE } from '@/lib/seo';
 import { pacificParts } from '@/lib/time';
 import { CONTACT_EMAIL } from '@/lib/legal-short';
@@ -57,9 +56,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const me = await getMe(); const kind = await navKind(me);
   // The office's Jobs tab counts the jobs waiting for the office; everyone else's counts the orders waiting for them.
   const office = kind === 'company' ? me?.companies.find((c) => c.role !== 'technician') : undefined;
-  const act = !me ? 0 : office ? await officeCount(office.id, me.id) : await actionCount(me);
+  const act = !me ? 0 : office ? await officeCount(office.id, me.id) : await actionCount(me, kind);
   // A pro's Messages tab counts the chats waiting for them, the same list as on Today (0082); others count unread chat notices.
-  const msgs = !me ? 0 : kind === 'pro' && me.pro ? await proChatBadge() : (await unread(me.id)).msgs;
+  const msgs = me ? await inboxBadge(me, kind) : 0;
   return (
     <html lang={lang} data-theme={theme} className={FONTS} suppressHydrationWarning>
       <head>
@@ -86,7 +85,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <span>© {pacificParts(new Date()).y} NovaFides Marketplace · Bay Area</span>
           {/* A real contact on every page: where to write if a pro did not come or something went wrong. */}
           <span className="ft-help">{t('Help:')} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></span>
-          <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}><Link href="/join">{t('For pros & companies')}</Link><Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><a className="ft-cslb" href="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" target="_blank" rel="noreferrer">{t('Check a license on CSLB')} ↗</a><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>
+          <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}>{!me && <Link href="/join">{t('For pros & companies')}</Link>}<Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><a className="ft-cslb" href="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" target="_blank" rel="noreferrer">{t('Check a license on CSLB')} ↗</a><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>
         </div></footer>
         <BottomNav kind={kind} act={act} msgs={msgs} />
         </I18nProvider>

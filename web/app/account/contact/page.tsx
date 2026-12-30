@@ -42,8 +42,7 @@ export default async function Contact() {
   const H = (h: number) => clockText(h, 0, lang); // 24-hour in Russian
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Who can contact me')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/contact');
-  const hiring = await navKind(me) === 'client';
-  const workingPro = !!me.pro && !hiring;
+  const kind = await navKind(me), hiring = kind === 'client', workingPro = kind === 'pro';
   const sb = await supabaseServer();
   const [p, blocks, pro, given, hood, days] = await Promise.all([
     sb.from('profiles').select('email_notify, quiet_from, quiet_to, notes_off').eq('id', me.id).maybeSingle().then((r) => read<any>(r)),
@@ -57,11 +56,11 @@ export default async function Contact() {
     workingPro ? sb.from('availability_rules').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).then(counted) : 0,
   ]);
   const emailOn = p?.email_notify ?? true; const quiet = p?.quiet_from != null && p?.quiet_to != null;
-  const office = hiring ? [] : me.companies.filter((c) => c.role !== 'technician');
+  const office = kind !== 'company' ? [] : me.companies.filter((c) => c.role !== 'technician');
   // open for new jobs, and still nobody can ask for a visit (as on Today)
   const barred = Boolean(pro) && minBars({ trade: pro!.trade ?? '', minJob: pro!.min_job, license: licenseOf(pro).license });
-  const Row = ({ title, value, href, go = tr('Change') }: { title: string; value: string; href: string; go?: string }) => (
-    <Link className="card bk" href={href} style={{ textDecoration: 'none', color: 'var(--ink)' }}><span><b>{title}</b><br /><span className="mu sm">{value}</span></span><span className="btn ghost sm">{go}</span></Link>);
+  const Row = ({ icon, title, value, href, go = tr('Change') }: { icon: 'phone' | 'orders' | 'tools' | 'team'; title: string; value: string; href: string; go?: string }) => (
+    <Link className="card bk" href={href} style={{ textDecoration: 'none', color: 'var(--ink)' }}><span><b><SectionIcon name={icon} size={16} /> {title}</b><br /><span className="mu sm">{value}</span></span><span className="btn ghost sm">{go}</span></Link>);
   return (
     <section className="sec pad"><div className="in contact-settings" style={{ maxWidth: 720 }}>
       <div className="eyebrow"><Link href="/account/settings">{tr('Settings')}</Link></div>
@@ -75,14 +74,14 @@ export default async function Contact() {
       <div className="list" style={{ marginBottom: 18 }}>
         {workingPro && me.pro && <>
         {/* a page that was not approved is closed; a pause with an end date is over on that day (the database counts it so too) */}
-        {me.pro.status === 'suspended' ? <Row title={tr('New jobs')} value={tr('Clients do not see your page now')} href="/account#check" go={tr('Why, and what to do')} />
-        : <Row title={tr('New jobs')} value={pro?.accepting === false && !(pro?.paused_until && pro.paused_until <= pacificToday())
+        {me.pro.status === 'suspended' ? <Row icon="orders" title={tr('New jobs')} value={tr('Clients do not see your page now')} href="/account#check" go={tr('Why, and what to do')} />
+        : <Row icon="orders" title={tr('New jobs')} value={pro?.accepting === false && !(pro?.paused_until && pro.paused_until <= pacificToday())
           ? `${tr('Paused: clients can write, but cannot book')}${pro?.paused_until ? ` · ${tr('back on {date}', { date: shortDay(pro.paused_until, lang) })}` : ''}`
           : barred ? tr(licenseOf(pro).license ? 'Clients cannot book you now: your smallest job is {sum}, and a handyman takes only jobs under $1,000' : 'Clients cannot book you now: your smallest job is {sum} and needs a license', { sum: usd(Number(pro.min_job)) }) : tr(days ? 'Open: clients can book and write' : 'Clients can write, but cannot pick a time until you set your working days')} href={barred ? '/account/work#terms' : days ? '/account/work#jobs' : '/account/work#hours'} />}
-        <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : given?.phone && pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" go={pro?.public_phone || given?.phone ? undefined : tr('Add a number')} />
-        <Row title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: usd(Number(pro.min_job)) }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
+        <Row icon="phone" title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : given?.phone && pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" go={pro?.public_phone || given?.phone ? undefined : tr('Add a number')} />
+        <Row icon="tools" title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: usd(Number(pro.min_job)) }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
         </>}
-        {hiring && <Row title={tr('Neighbors')} value={tr(hood?.open ? 'On: neighbors in your circle can write to you' : 'Off: neighbors cannot write to you')} href={hood?.open ? '/neighbors?set=1#set' : '/neighbors'} />}
+        {hiring && <Row icon="team" title={tr('Neighbors')} value={tr(hood?.open ? 'On: neighbors in your circle can write to you' : 'Off: neighbors cannot write to you')} href={hood?.open ? '/neighbors?set=1#set' : '/neighbors'} />}
       </div>
 
       {workingPro && pro && (

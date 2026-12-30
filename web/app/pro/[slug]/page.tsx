@@ -57,6 +57,7 @@ import { PRICE_FACTORS } from '@/lib/service-info';
 import { alsoChosen } from '@/lib/discovery';
 import PostCard from '@/components/PostCard';
 import { getMe } from '@/lib/auth';
+import { navKind } from '@/lib/mode';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
@@ -149,12 +150,17 @@ export default async function ProPage({ params, searchParams }: Props) {
   if (!pro) notFound();
   if (pro.slug !== slug) redirect(movedTo(`/pro/${pro.slug}`, sp)); // opened by an address the pro had before
   const lang = await getLang(); const tr = makeT(lang); const theme = await getTheme();
+  const me = await getMe(), kind = await navKind(me);
+  // Membership and ownership still govern access. The selected role decides which tools to offer.
+  const self = me?.id === pro.id, asPro = kind === 'pro';
+  const isOwner = self && asPro, hiring = !self && (kind === 'guest' || kind === 'client');
+  const contact = hiring || (asPro && !self && !pro.isDemo);
   // The jobs offered here: a job that needs a CSLB license the pro does not have now (it expired, or the pro left a licensed
   // company) is not offered, as in search and on the booking page.
   const offered = pro.services.filter((s) => mayTake(pro, s.id));
   const svcId = sp.svc && offered.some((s) => s.id === sp.svc) ? sp.svc : undefined;
   // A visit can be asked for: not paused, and there is a job this pro may take (a smallest job of $1,000 or more needs a license).
-  const barred = !pro.isDemo && minBars(pro), takes = Boolean(pro.isDemo) || takesVisits(pro);
+  const barred = !pro.isDemo && minBars(pro), takes = hiring && (Boolean(pro.isDemo) || takesVisits(pro));
   // A job named in the link that is not offered here (found for a toilet, the client now wants a water heater): the page
   // says so near the top instead of dropping the job without a word.
   const asked = !svcId && sp.svc ? serviceById(sp.svc) : undefined;
@@ -203,13 +209,19 @@ export default async function ProPage({ params, searchParams }: Props) {
   const line = pro.company || !pro.businessName ? tr(tl.key, tl.vars) : tl.key;
   const role = tl.role ? tr(tl.role) : '';
   // The owner's notes about this page ("A neighbor from … recommends you."), asked for before the page reads what they are about.
-  const page = `/pro/${pro.slug}`, notes = isLive() && (await getMe())?.id === pro.id ? await notesTo(await supabaseServer(), pro.id, page) : [];
+  const page = `/pro/${pro.slug}`, notes = isLive() && isOwner ? await notesTo(await supabaseServer(), pro.id, page) : [];
   // `saves`: this client's own mark on this pro (Save, Hide). `lists`: who stays out of the lists of other pros here: those this
   // client hid and those they blocked.
-  const [me, saves, lists, saved, posts, vouched, projects, nb] = await Promise.all([getMe(), mySaves(), listSaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 }), neighborsOf(pro.id)]);
+  const [saves, lists, saved, posts, vouched, projects, nb] = await Promise.all([mySaves(), listSaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 }), neighborsOf(pro.id)]);
   // Not taking jobs: a new client is asked before writing (clients the pro already knows are not asked).
-  const knownClient = me && isLive() && !pro.isDemo ? Boolean(read(await (await supabaseServer()).from('conversations').select('id').eq('client_id', me.id).eq('pro_id', pro.id).limit(1))?.length) : false;
-  const pausedAsk = !pro.accepting && !pro.isDemo && !knownClient && me?.id !== pro.id
+  const clientChat = me && isLive() && !pro.isDemo ? read(await (await supabaseServer()).from('conversations')
+    .select('id, between_pros').eq('client_id', me.id).eq('pro_id', pro.id).is('company_id', null).limit(1))?.[0] : null;
+  // open_pro_chat can reuse a colleague thread in either direction. A pro hiring another pro
+  // continues their own client thread, or starts one by asking for an estimate or a visit (0093).
+  const hiringPro = hiring && me?.pro && me.pro.status !== 'pending' && !pro.unchecked && !pro.isDemo;
+  const threadHref = hiringPro && clientChat && !clientChat.between_pros ? `/messages/${clientChat.id}` : null;
+  const needsRequest = hiringPro && !threadHref;
+  const pausedAsk = !pro.accepting && !pro.isDemo && !clientChat && me?.id !== pro.id
     ? tr('{name} is not taking new jobs right now and may not answer soon. Do you still want to write?', { name: first }) : null;
   // Phone: public, or (for "only my clients") read through the rule that lets clients with a confirmed job see it.
   // Who holds the checked license and for which work, as the state record shows it.
@@ -295,18 +307,18 @@ export default async function ProPage({ params, searchParams }: Props) {
   const pinRv = firstRv.length < fullRv.length && rsort === 'new' && !rstars && !firstRv.some((r) => r.stars <= 3) ? fullRv.slice(RV_FIRST).find((r) => r.stars <= 3) ?? null : null;
   const restRv = fullRv.filter((r) => !firstRv.includes(r) && r !== pinRv);
   const newest = pro.reviews.reduce<string | null>((m, r) => (!m || r.date > m ? r.date : m), null);
-  const isOwner = me?.id === pro.id;
   // "… recommends": without a colleague this reader hid or blocked, and without one who takes no jobs and asked not to be shown
   // to new clients. The pro reads the own list whole.
   const colleagues = isOwner ? vouched : vouched.filter((c) => !c.away && lists.get(c.id) !== 'hidden');
-  const say = friendSay(sp.friend, sp.friend === 'sent' && await notesOff(me?.id, 'friends'));
-  const friendKind = me?.pro && !isOwner ? (await friendKinds()).get(pro.id) : undefined;
+  const say = asPro && friendSay(sp.friend, sp.friend === 'sent' && await notesOff(me?.id, 'friends'));
+  const friendKind = asPro && !self ? (await friendKinds()).get(pro.id) : undefined;
   // a pro who takes no messages from other pros takes no job invites either (their own setting); as their client I still write
-  const [shut, may] = me?.pro && !isOwner && !pro.isDemo ? await Promise.all([closedToMe([pro.id]), me.pro.status === 'verified' ? mayInvite(me.id) : null]) : [null, null]; const noMates = Boolean(shut?.chat.has(pro.id));
-  const inHelpers = me?.pro && !isOwner ? Boolean(read(await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle())) : false;
-  const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
-  const myRec = me?.pro && !isOwner ? read(await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()) : null;
-  const iBlocked = !isOwner && !pro.isDemo && (await myBlocked()).has(pro.id);
+  const [shut, may] = asPro && !self && me?.pro && !pro.isDemo ? await Promise.all([closedToMe([pro.id]), me.pro.status === 'verified' ? mayInvite(me.id) : null]) : [null, null]; const noMates = Boolean(shut?.chat.has(pro.id));
+  const inHelpers = asPro && me?.pro && !self ? Boolean(read(await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle())) : false;
+  const targets = contact && me && !pro.isDemo
+    ? (await sendTargets(pro.id)).filter((x) => asPro ? x.group !== 'neighbors' : x.group === 'neighbors') : [];
+  const myRec = asPro && me?.pro && !self ? read(await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()) : null;
+  const iBlocked = !self && !pro.isDemo && (await myBlocked()).has(pro.id);
   // Why "Message" did not open a chat (app/messages/actions sends the reason): said near the top, where the reader lands. That this pro
   // blocked the reader is never told: only that they take no messages now.
   const chatNote = sp.chat === 'closed' ? tr('{name} does not take messages from other pros right now.', { name: first })
@@ -319,7 +331,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   // A closed page is seen only by the pro, their office and the admins: they read that clients do not see it, the pro also why.
   const refusal = pro.closed && isOwner ? await refusalOf('pro', pro.id) : null;
   // A client who turned neighbors on may recommend a checked pro to them: on this page only the number grows.
-  const mayRec = Boolean(me && !isOwner && !pro.isDemo && !pro.unchecked && !iBlocked && (await myNeighborhood(me.id, Boolean(me.pro || me.companies.length))).on);
+  const mayRec = Boolean(hiring && me && !me.pro && !me.companies.length && !pro.isDemo && !pro.unchecked && !iBlocked && (await myNeighborhood(me.id, false)).on);
   const iRec = mayRec ? await iRecommend(me!.id, pro.id) : null; // how many of my answers to neighbors name this pro
   const nv = howMany(sp.nb), { list: votes, more: moreVotes } = cut(me?.role === 'admin' ? await votesOf(pro.id, nv + 1) : [], nv); // the owner of the site: who recommends, to remove a false one
   const postAsks = isOwner ? await askedAfter(posts.map((p) => p.id)) : new Map<string, number>();
@@ -327,6 +339,8 @@ export default async function ProPage({ params, searchParams }: Props) {
   const context = (svcId ? `&svc=${svcId}` : '') + where;
   const bookHref = (t?: string) => `/book?pro=${pro.slug}${context}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
   const estHref = `/book?pro=${pro.slug}&estimate=1${context}`;
+  const clientAction = needsRequest ? <Link className={takes ? 'btn ghost' : 'btn'} href={estHref}>{tr('Ask for estimate')}</Link>
+    : threadHref ? <Link className="btn ghost" href={threadHref}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link> : null;
   // A job of the list or one of the pro's own: the form opens with that job chosen.
   const jobHref = (j: { book: string }) => `/book?pro=${pro.slug}&${j.book}${where}`;
   const q = (patch: Record<string, string>) => `/pro/${pro.slug}?${new URLSearchParams({ ...place, ...(svcId ? { svc: svcId } : {}), ...patch })}`;
@@ -339,7 +353,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   // Switch pros and keep the task (audit p6): the lines of the results page in the same order, a good reputation first,
   // then the nearest to the client, a company as one line for its team. Only those who offer this job, may take it and
   // take jobs now, without the ones this client hid or blocked; this pro keeps their own place among them.
-  const rest = selSvc && !isOwner ? (await listPros({ trade: selSvc.trade, serviceId: selSvc.id }))
+  const rest = selSvc && hiring ? (await listPros({ trade: selSvc.trade, serviceId: selSvc.id }))
     .filter((p) => p.id !== pro.id && p.isDemo === pro.isDemo && p.accepting && mayTake(p, selSvc.id) && lists.get(p.id) !== 'hidden') : [];
   const lines = rest.length ? (await linesFor([pro, ...rest], loc.pt))({ svc: svcId }) : [];
   const at = lines.findIndex((l) => l.key === lineKey(pro)), n = lines.length;
@@ -356,6 +370,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         {!back && <i aria-hidden>›</i>}
       </Link>);
   };
+  const sticky = takes || (contact && !pro.isDemo && !noMates);
   const sk = pro.skills;
   // A skill no review rated (all five are optional) is left out.
   const rows: SkillRow[] = (stats && sk ? [
@@ -376,18 +391,18 @@ export default async function ProPage({ params, searchParams }: Props) {
     hasCredential: pro.license && pro.licenseFrom !== 'company' ? { '@type': 'EducationalOccupationalCredential', credentialCategory: 'license', name: `CSLB license ${pro.license}` } : undefined,
   };
   return (
-    <div className={`themed ${theme === 'light' ? 'light' : pro.base} has-sticky`} style={{ ['--acc' as string]: pro.accent }}>
+    <div className={`themed ${theme === 'light' ? 'light' : pro.base}${sticky ? ' has-sticky' : ''}`} style={{ ['--acc' as string]: pro.accent }}>
       {!pro.isDemo && <ViewPing pro={pro.id} />}
       {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />}
       <div className="pad"><div className="in" style={{ maxWidth: 1040, paddingBottom: 40 }}>
 
-        {pro.isDemo && <div className="note demo-note" style={{ marginTop: 12 }}>🧪 <b>{tr('Demo profile')}</b> · {tr('This is an example profile. It shows how NovaFides works; requests cannot be sent to it.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
-        {!isOwner && <div className="backrow"><BackToResults fallback={selSvc ?? asked ? `/search?svc=${(selSvc ?? asked)!.id}${where}` : `/search?trade=${pro.trade}${where}`} /></div>}
+        {pro.isDemo && <div className="note demo-note" style={{ marginTop: 12 }}>🧪 <b>{tr('Demo profile')}</b> · {tr('This is an example profile. It shows how NovaFides works; requests cannot be sent to it.')} {hiring && <Link href="/search">{tr('Find a pro')}</Link>}</div>}
+        {hiring && <div className="backrow"><BackToResults fallback={selSvc ?? asked ? `/search?svc=${(selSvc ?? asked)!.id}${where}` : `/search?trade=${pro.trade}${where}`} /></div>}
         {pro.closed && (refusal ? <div style={{ marginTop: 14 }}><AskCheck kind="pro" id={pro.id} tr={tr} lang={lang} /></div> : <p className="note sm" role="note" style={{ margin: `${isOwner ? 14 : 4}px 0 0` }}>{tr(isOwner ? 'Clients do not see your page now' : 'Clients do not see this page now')}.</p>)}
         {chatNote && <p className="note sm chat-note" id="chat-note" role="status">{chatNote}{sp.chat === 'signin' && <> <Link href={signInAgain(`/pro/${pro.slug}`, 'message')}>{tr('Sign in')} →</Link></>}{sp.chat === 'own' && <> <Link href="/messages">{tr('Messages')} →</Link></>}</p>}
         {/* The job in the link is not one this pro does: why, and who does it. Asking is offered only where it can help (as
             under the results: the same trade, or a handyman for a small job), and not for a job the pro turned off. */}
-        {asked && !isOwner && <p className="note sm not-here" role="note">{!mayTake(pro, asked.id)
+        {asked && hiring && <p className="note sm not-here" role="note">{!mayTake(pro, asked.id)
           ? <>{licenseNeeded(asked) ? tr('In California “{job}” needs a contractor license, so {name} can’t take it.', { job: svcName(asked, lang), name: first }) : tr(LICENSE_WHY.price)}
               <span className="nh-go"><Link href={`/search?svc=${asked.id}${where}`}>{tr('Who can take it')} →</Link></span></>
           : <>{tr('{name} does not list “{job}”.', { name: first, job: svcName(asked, lang) })}
@@ -416,11 +431,11 @@ export default async function ProPage({ params, searchParams }: Props) {
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · {tr('San Francisco Bay Area')}</div>}
             {iBlocked && <p className="note sm blocked-top">🚫 {tr('You blocked this person.')} <a href="#block">{tr('Unblock')}</a></p>}
             {/* Laptop and tablet: the two main buttons on the first screen (a phone has them in the bar at the bottom). */}
-            <div className="hero-cta">
+            {contact && <div className="hero-cta">
               {takes && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
-              {noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
-                : <Press action={openChat} nav className="hero-chat"><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></Press>}
-            </div>
+              {clientAction ?? (noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
+                : <Press action={openChat} nav className="hero-chat"><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></Press>)}
+            </div>}
           </div>
           <div className="pf-details">
             {showJobs && <FlipCounter jobs={pro.jobs} />}
@@ -497,8 +512,8 @@ export default async function ProPage({ params, searchParams }: Props) {
           <span className="mu xs">{tr('A check confirms the item at that date. It is not a guarantee of future work; if something goes wrong, use “Report a problem” in the order.')}</span>
         </details>}
         {me?.role === 'admin' && <TeamBox kind="pro" id={pro.id} tr={tr} lang={lang} />}
-        {barred && !isOwner && <div className="note" style={{ marginTop: 16 }}>{tr(minWhy(pro), { name: first, sum: usd(pro.minJob!) })} <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}${where}`}>{tr('Find another pro')} →</Link></div>}
-        {!barred && !pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{pro.pausedUntil ? tr('{name} is not taking new jobs right now: back on {date}. You can still send a message.', { name: first, date: shortDay(pro.pausedUntil, lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
+        {barred && hiring && <div className="note" style={{ marginTop: 16 }}>{tr(minWhy(pro), { name: first, sum: usd(pro.minJob!) })} <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}${where}`}>{tr('Find another pro')} →</Link></div>}
+        {contact && !barred && !pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{needsRequest ? tr('Ask for an estimate: they answer when they are back') : pro.pausedUntil ? tr('{name} is not taking new jobs right now: back on {date}. You can still send a message.', { name: first, date: shortDay(pro.pausedUntil, lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
         {selSvc && <details className="card taskinfo">
           <summary>{tr(selPrice != null ? 'What the price for “{job}” means' : 'How you get the price for “{job}”', { job: svcName(selSvc, lang) })}</summary>
           <ul id="task">
@@ -521,38 +536,39 @@ export default async function ProPage({ params, searchParams }: Props) {
             {selMin && <div className="mu xs">{minLine}</div>}
             <div className="mu xs">{selPrice != null ? feeText('Visit fee {fee}: if you hire the pro, it goes toward this total.') : feeLine}{selSvc && pro.urgent && pro.urgentFee ? ` · ${tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}` : ''}{selPrice != null && <> · <a href="#task">{tr('What is included')}</a></>}</div>
             {pro.tripFee == null && !pro.isDemo && (isOwner ? <Link className="xs tap" href="/account/work">{tr('Set your visit fee')} →</Link>
-              : !noMates && <Press action={openChat} nav className="xs"><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className="linkbtn">{tr('Ask {name} in a message', { name: first })} →</ConfirmButton></Press>)}
+              : threadHref ? <Link className="xs tap" href={threadHref}>{tr('Ask {name} in a message', { name: first })} →</Link>
+              : hiring && !needsRequest && !noMates && <Press action={openChat} nav className="xs"><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className="linkbtn">{tr('Ask {name} in a message', { name: first })} →</ConfirmButton></Press>)}
           </div>
-          <div className="contact">
+          {contact && <div className="contact">
             <h2 className="contact-h">{tr('Contact {name}', { name: first })}</h2>
             {minLine && <span className="mu sm">💵 {minLine}</span>}
             <div className="cta2">
               {takes && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
               {takes && <span className="mu xs cta-hint">{tr('The pro confirms the visit. Nothing is booked until then.')}</span>}
-              {takes && <Link className="btn ghost" href={estHref}>{tr('Ask for estimate')}</Link>}
-              {noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
-                : <Press action={openChat} nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></Press>}
-              <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}`}>📞 {tr('Request a call back')}</Link>
+              {takes && !needsRequest && <Link className="btn ghost" href={estHref}>{tr('Ask for estimate')}</Link>}
+              {clientAction ?? (noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
+                : <Press action={openChat} nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></Press>)}
+              {hiring && <Link className="btn ghost" href={`/callback?pro=${pro.slug}${context}`}>📞 {tr('Request a call back')}</Link>}
               {phone && !callsPaused && <div className="callrow">
                 {pro.isDemo ? <span className="btn ghost off">📞 {phone}</span> : <a className="btn ghost" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>📞 {tr('Call')} {phone}</a>}
                 {callText && <span className="mu xs">{callOpen ? <><i className="dot-live" aria-hidden /> {tr('Takes calls now')} · </> : <>{tr('Not taking calls right now')} · </>}{tr('Calls')}: {callText}</span>}
                 {pro.callFrom === 'clients' && <span className="mu xs">🔒 {tr('You see this number because you are a client of this pro.')}</span>}
               </div>}
-              {callsPaused && (phone || pro.callFrom === 'clients') && <div className="callrow"><span className="mu sm">📵 {tr('{name} is not taking calls right now. Write a message: the answer comes when {name} is back.', { name: first })}</span></div>}
+              {callsPaused && (phone || pro.callFrom === 'clients') && <div className="callrow"><span className="mu sm">📵 {needsRequest ? tr('Not taking calls right now') : tr('{name} is not taking calls right now. Write a message: the answer comes when {name} is back.', { name: first })}</span></div>}
             </div>
-            <p className="mu xs" style={{ margin: '8px 0 0' }}>{tr(takes ? 'Estimate: describe the problem and add photos, the pro answers in the chat. Call back: leave your number and when it is convenient.' : 'Call back: leave your number and when it is convenient.')}</p>
+            {hiring && <><p className="mu xs" style={{ margin: '8px 0 0' }}>{tr(takes || needsRequest ? 'Estimate: describe the problem and add photos, the pro answers in the chat. Call back: leave your number and when it is convenient.' : 'Call back: leave your number and when it is convenient.')}</p>
             {/* California's rules for hiring a contractor, from CSLB's guide for clients (B&P 7159); older clients need them most. */}
             {/* Folded, so the contact block stays short on a phone (Part 8, DT-4); one tap opens it. */}
-            <details className="rights xs"><summary><b>{tr('Your rights when hiring')}</b></summary><p className="rights-t">{tr('get a written contract; the down payment is at most 10% of the price or $1,000, whichever is less; most home improvement contracts can be canceled within 3 business days (5 if you are 65 or older).')} <a href={lang === 'es' ? CSLB_GUIDE.es : CSLB_GUIDE.en} target="_blank" rel="noreferrer">{tr('CSLB guide for clients')} ↗</a></p></details>
-          </div>
+            <details className="rights xs"><summary><b>{tr('Your rights when hiring')}</b></summary><p className="rights-t">{tr('get a written contract; the down payment is at most 10% of the price or $1,000, whichever is less; most home improvement contracts can be canceled within 3 business days (5 if you are 65 or older).')} <a href={lang === 'es' ? CSLB_GUIDE.es : CSLB_GUIDE.en} target="_blank" rel="noreferrer">{tr('CSLB guide for clients')} ↗</a></p></details></>}
+          </div>}
         </div>
-        {me?.pro?.status === 'verified' && friendKind === 'incoming' && <div className="note fr-ask"><span>🤝 {tr('{a} wants to add you as a friend.', { a: first })}</span><FriendButtons id={pro.id} name={first} kind="incoming" checked={!pro.unchecked} back={`/pro/${pro.slug}`} tr={tr} /></div>}
+        {asPro && me?.pro?.status === 'verified' && friendKind === 'incoming' && <div className="note fr-ask"><span>🤝 {tr('{a} wants to add you as a friend.', { a: first })}</span><FriendButtons id={pro.id} name={first} kind="incoming" checked={!pro.unchecked} back={`/pro/${pro.slug}`} tr={tr} /></div>}
         <div className="chips" style={{ marginTop: 12 }}>
-          {!isOwner && <SaveButton proId={pro.id} initial={saves.get(pro.id) ?? null} count={saved} />}
-          {me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && friendKind !== 'incoming' && <FriendButtons id={pro.id} name={first} kind={friendKind} checked={!pro.unchecked} back={`/pro/${pro.slug}`} tr={tr} />}
-          {me?.pro && me.pro.status !== 'verified' && !isOwner && !pro.isDemo && <span className="mu xs">{tr('Friend requests open once your profile is checked.')}</span>}
+          {hiring && <SaveButton proId={pro.id} initial={saves.get(pro.id) ?? null} count={saved} />}
+          {asPro && me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && friendKind !== 'incoming' && <FriendButtons id={pro.id} name={first} kind={friendKind} checked={!pro.unchecked} back={`/pro/${pro.slug}`} tr={tr} />}
+          {asPro && me?.pro && me.pro.status !== 'verified' && !isOwner && !pro.isDemo && <span className="mu xs">{tr('Friend requests open once your profile is checked.')}</span>}
           {isOwner && saved > 0 && <span className="badge cu">♥ {nForm(saved, lang, FORMS.savedYou)}</span>}
-          {me?.pro?.status === 'verified' && !isOwner && (inHelpers
+          {asPro && me?.pro?.status === 'verified' && !isOwner && (inHelpers
             ? <Link className="btn sm" href="/friends?tab=helpers">✓ {tr('In my Pros I need')}</Link>
             : !pro.isDemo && <Press action={friendStep}><input type="hidden" name="do" value="need" /><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></Press>)}
           {may === 'yes' && !pro.unchecked && !shut?.mate.has(pro.id) && !iBlocked && <Link className="btn ghost sm" href={`/friends/invite?to=${pro.slug}`}>🗓 {tr('Invite to a job')}</Link>}
@@ -561,8 +577,8 @@ export default async function ProPage({ params, searchParams }: Props) {
         </div>
         {/* (brought into view: the buttons of a refusal stand far down the page, and it opens at its top) */}
         {say && <p className="sm" id="me-tools"><Said ok={say.ok} text={tr(say.text)} drop="friend" />{['friends', 'sent', 'already', 'accepted'].includes(sp.friend ?? '') ? <> <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></> : null}</p>}
-        {sp.helper === '1' && <p className="sm" id="me-tools"><Said ok text={tr('Saved in your Pros I need. Find them any time in My pro friends → Pros I need.')} drop="helper" /></p>}
-        {me && !isOwner && !pro.isDemo && <details className="send-pro" id="send">
+        {asPro && sp.helper === '1' && <p className="sm" id="me-tools"><Said ok text={tr('Saved in your Pros I need. Find them any time in My pro friends → Pros I need.')} drop="helper" /></p>}
+        {me && contact && !pro.isDemo && <details className="send-pro" id="send">
           <summary className="btn ghost sm">📨 {tr('Send to a friend')}</summary>
           {targets.length
             ? <ActionForm action={sendProTo} className="list" style={{ gap: 8, marginTop: 8 }}>
@@ -575,9 +591,9 @@ export default async function ProPage({ params, searchParams }: Props) {
                 <input className="inp" name="note" maxLength={300} placeholder={tr('A few words, e.g. “Did my panel, fair price.”')} aria-label={tr('Your note')} />
                 <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Send in a chat')}</button>
               </ActionForm>
-            : <p className="mu sm" style={{ marginTop: 8 }}>{tr(me.pro ? 'Add pro friends or Pros I need first, then you can send them pages like this in a chat.' : 'Join your neighbors first: then you can send them pros you trust in a chat.')} <Link href={me.pro ? '/friends?tab=friends' : '/neighbors'}>{tr(me.pro ? 'My pro friends' : 'Neighbors')} →</Link></p>}
+            : <p className="mu sm" style={{ marginTop: 8 }}>{tr(asPro ? 'Add pro friends or Pros I need first, then you can send them pages like this in a chat.' : 'Join your neighbors first: then you can send them pros you trust in a chat.')} <Link href={asPro ? '/friends?tab=friends' : '/neighbors'}>{tr(asPro ? 'My pro friends' : 'Neighbors')} →</Link></p>}
         </details>}
-        {me && !isOwner && !pro.isDemo && <div className="pf-block" id="block"><BlockPerson id={pro.id} name={first} blocked={iBlocked} back={`/pro/${pro.slug}`} pros={Boolean(me.pro)} office={me.companies.some((c) => c.role !== 'technician')} tr={tr} className="linkbtn xs mu2" /></div>}
+        {me && !self && !pro.isDemo && <div className="pf-block" id="block"><BlockPerson id={pro.id} name={first} blocked={iBlocked} back={`/pro/${pro.slug}`} pros={Boolean(me.pro)} office={me.companies.some((c) => c.role !== 'technician')} tr={tr} className="linkbtn xs mu2" /></div>}
 
         <section className="blk card pf-about">
           <div className="pf-intro">
@@ -613,13 +629,13 @@ export default async function ProPage({ params, searchParams }: Props) {
         <div className="blk pf-photos" id="photos">
           <h2>{tr('Work photos')}{pro.photos.length > 0 && <> <small>{tr(pro.photos.length === 1 ? '{n} photo' : '{n} photos', { n: pro.photos.length })}</small></>}</h2>
           {pro.photos.length ? <WorkPhotos photos={pro.photos} proName={pro.name} askSlug={!pro.isDemo && takes && me?.id !== pro.id ? pro.slug : null} licensed={pro.trade !== 'handyman' && Boolean(pro.license)}
-            ownPrices={Object.fromEntries(pro.services.flatMap((s) => (s.price != null ? [[s.id, s.price]] : [])))} paused={!pro.isDemo && !pro.accepting && me?.id !== pro.id} /> : <p className="mu">{tr('No work photos yet.')}{isOwner && <> <Link href="/account#work-photos">{tr('Add photos')} →</Link></>}</p>}
+            ownPrices={Object.fromEntries(pro.services.flatMap((s) => (s.price != null ? [[s.id, s.price]] : [])))} paused={hiring && !pro.isDemo && !pro.accepting} /> : <p className="mu">{tr('No work photos yet.')}{isOwner && <> <Link href="/account#work-photos">{tr('Add photos')} →</Link></>}</p>}
         </div>
 
         {(posts.length > 0 || isOwner) && <div className="blk">
           <h2>{tr('Posts')} <small><a href="/feed">{tr('Work & tips')} →</a></small></h2>
           {isOwner && <p className="sm" style={{ marginTop: 0 }}><Link href="/feed?new=1">{tr('Share new work in “Work & tips”')} →</Link></p>}
-          <div className="list">{posts.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={isOwner} meId={me?.id ?? null} admin={me?.role === 'admin'} path={`/pro/${pro.slug}`} tools asked={postAsks.get(p.id)} />)}</div>
+          <div className="list">{posts.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={self} hiring={hiring} meId={me?.id ?? null} admin={me?.role === 'admin'} path={`/pro/${pro.slug}`} tools={isOwner} asked={postAsks.get(p.id)} />)}</div>
         </div>}
 
         {projects.length > 0 && <div className="blk">
@@ -638,7 +654,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             </div>))}</div>
         </div>}
 
-        {me?.pro && me.pro.status === 'verified' && !isOwner && !myRec && !pro.unchecked && <div className="blk">
+        {asPro && me?.pro && me.pro.status === 'verified' && !isOwner && !myRec && !pro.unchecked && <div className="blk">
           <ActionForm action={recommendPro} className="card formcard" keep>
             <b>{tr('Do you trust {name}? Recommend them on your page.', { name: first })}</b>
             <input type="hidden" name="colleague" value={pro.id} /><input type="hidden" name="path" value={`/${pro.slug}`} />
@@ -647,7 +663,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Recommend')}</button>
           </ActionForm>
         </div>}
-        {me?.pro && myRec && <div className="blk"><p className="okmsg sm" role="status" style={{ margin: 0 }}>✓ {tr('You recommend {name} on your page.', { name: first })} <Link href={`/pro/${me.pro.slug}#recommends`}>{tr('See it or take it back')} →</Link></p></div>}
+        {asPro && me?.pro && myRec && <div className="blk"><p className="okmsg sm" role="status" style={{ margin: 0 }}>✓ {tr('You recommend {name} on your page.', { name: first })} <Link href={`/pro/${me.pro.slug}#recommends`}>{tr('See it or take it back')} →</Link></p></div>}
 
         {/* (not while there is no job this pro may take: their prices are set, only not offered, and the note above says why) */}
         {!barred && <div className="blk" id="prices">
@@ -673,7 +689,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           })}
         </div>}
 
-        <div className="blk">
+        {hiring && <div className="blk">
           {/* None this week: the next one is shown. Two a day at most, the others are in the booking form. */}
           <h2>{tr('Available times')} {(slots.length > 0 || (takesVisits(pro) && !pro.busyUnknown)) && <small>{tr(week.length ? 'next 7 days' : 'next 14 days')}</small>}</h2>
           {slots.length > 0 ? <><div className="slots">
@@ -684,7 +700,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               : !pro.accepting ? <>{tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}{!isOwner && <> <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}${where}`}>{tr('Find another pro')} →</Link></>}</>
               : pro.busyUnknown ? tr('Open times could not be checked: ask the pro')
               : <>{tr('No open times in the next 14 days. Ask for an estimate: {name} can offer a time in the chat.', { name: first })} <Link href={estHref}>{tr('Ask for estimate')} →</Link></>}</p>}
-        </div>
+        </div>}
 
         {/* Scores by skill from the reviews. The rating, the jobs and the level are said once, in the figures at the top
             (Part 8: one precision, 4.4, and a shorter page); each row opens with a tap. */}
@@ -792,14 +808,15 @@ export default async function ProPage({ params, searchParams }: Props) {
         </div>}
         {alsoPros.length > 0 && <div className="blk"><PeerPicks pros={alsoPros} counts={alsoMap} title={tr('Clients who chose {name} also choose', { name: first })} note={tr('Counted from finished jobs, saves and high ratings. Shown only when at least 3 clients agree.')} /></div>}
       </div></div>
-      <StickyBar>
+      {sticky && <StickyBar>
         {/* The license state stays whole at the end of the line (California asks the ad to say it): on a phone held sideways the label under the name is below this bar. */}
         <span className="mu xs s3-line"><span className="s3-who">{pro.name}{selSvc ? ` · ${svcName(selSvc, lang)}` : ''}{selSvc && selPrice == null ? ` · ${tr('Price on request')}` : ''}</span>{selSvc ? selPrice != null && <span className="s3-keep">{'\u00a0· '}<b className="num">{usd(selPrice)}</b>{selPer}</span> : <span className="s3-more">{'\u00a0· '}{showStars(pro) ? `★ ${pro.rating!.toFixed(1)}` : pro.reviewCount > 0 ? tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount }) : tr('New to NovaFides')}</span>}{!pro.isDemo && pro.license && <span className="s3-lic s3-desk">{'\u00a0· '}CSLB #{pro.license}{pro.licenseFrom === 'company' ? ` · ${tr('company license')}` : ''}</span>}{!pro.isDemo && !pro.license && <span className={`s3-lic ${pro.licenseState === 'pending' ? 'wait' : 'none'}`}>{'\u00a0· '}{tr(pro.licenseState === 'pending' ? 'License not checked yet' : pro.licenseState === 'expired' ? 'License expired' : 'No contractor license')}</span>}</span>
         <div className="s3-btns">
-          {!pro.isDemo && !noMates && <Press action={openChat} nav className="s3-chat"><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}>{tr('Message')}</ConfirmButton></Press>}
+          {threadHref ? <Link className="btn ghost" href={threadHref}>{tr('Message')}</Link> : needsRequest ? clientAction
+            : !pro.isDemo && !noMates && <Press action={openChat} nav className="s3-chat"><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}>{tr('Message')}</ConfirmButton></Press>}
           {takes && <Link className="btn" href={bookHref()}>{tr('Request a time')}</Link>}
         </div>
-      </StickyBar>
+      </StickyBar>}
     </div>
   );
 }

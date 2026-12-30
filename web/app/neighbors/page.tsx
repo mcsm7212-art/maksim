@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -35,6 +37,7 @@ const SCOPES = [['street', 'My street', 'Only people on the same street in my ci
 /** Clients who chose to know their neighbors: they ask each other whom they recommend and write to each other. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function Neighbors({ searchParams }: { searchParams: Promise<{ ok?: string; n?: string; p?: string; ask?: string; set?: string }> }) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/neighbors" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Neighbors')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const sp = await searchParams; const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(sp.ask === '1' ? '/neighbors?ask=1' : '/neighbors')}`);

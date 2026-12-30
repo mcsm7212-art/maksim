@@ -1,5 +1,6 @@
 import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -33,6 +34,9 @@ async function accept(_p: { error?: string } | undefined, form: FormData): Promi
   if (why === 'another_team') { revalidatePath(`/invite/${code}`); return { error: ANOTHER_TEAM }; }
   // "On this team already" and "waiting for the owner": the first of two taps did it, so the second ends the same way.
   if (why && why !== 'member' && why !== 'waiting') redirect(`/invite/${code}?error=${encodeURIComponent(why)}`);
+  if (st?.role === 'technician' || st?.state === 'member') {
+    (await cookies()).set('nf_mode', st.role === 'manager' ? 'company' : 'pro', { path: '/', maxAge: 31536000, sameSite: 'lax' });
+  }
   if (st?.role !== 'manager') redirect('/account?joined=team');
   redirect(st.state === 'member' ? '/business' : '/account?joined=wait');
 }

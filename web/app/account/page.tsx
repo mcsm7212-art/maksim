@@ -21,7 +21,6 @@ import ProToday from '@/components/ProToday';
 import ProChecks from '@/components/ProChecks';
 import NotesBox, { type Note } from '@/components/NotesBox';
 import StartHere from '@/components/StartHere';
-import Begun from '@/components/Begun';
 import { unread as unreadCounts } from '@/lib/unread';
 import { CITIES } from '@/lib/areas';
 import { requestClosing } from '@/lib/orders';
@@ -30,7 +29,8 @@ import { syncBusyLater } from '@/lib/calendar-sync';
 import { getLang, titled } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { FORMS, nForm } from '@/lib/i18n-base';
-import { navKind, workKind } from '@/lib/mode';
+import { navKind, roleName } from '@/lib/mode';
+import { workTabs } from '@/lib/sections';
 import { addPhotos, answerSwap, deletePhotoNow } from './actions';
 import DeleteLater, { DeleteLaterButton } from '@/components/DeleteLater';
 import { moneyHidden } from '@/lib/money-view';
@@ -47,9 +47,9 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   if (!me) redirect('/login?next=/account');
   const sp = await searchParams;
   if (sp.out === 'failed') redirect('/account/settings?out=failed#out-all');
-  const work = workKind(me), nav = await navKind(me), hiring = nav === 'client';
+  const nav = await navKind(me), hiring = nav === 'client';
   // A client with a pro account should not load a second dashboard or sync their work calendar.
-  const workingPro = !hiring && !!me.pro;
+  const workingPro = nav === 'pro';
   const sb = await supabaseServer();
   // (a database that does not answer never looks like an empty account or a pro without a trade, a license and photos: read())
   const [notes, mine, openCount, doneCount, clientJobs, proRow, repRow] = await Promise.all([
@@ -86,20 +86,11 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // The older photos of my own page (saved before the small and screen-size copies existed): the page makes the copies once. A photo of a job keeps its file (0109).
   const oldPhotos = (olderRows ?? []).filter((p: any) => ownPhotoUrl(p.url, me.id) && !dimsOf(p.url) && /\/[a-z]+(?:-hd)?-\d{12,14}-[a-z0-9]+\.jpg$/.test(p.url)).map((p: any) => ({ id: p.id as string, url: p.url as string }));
 
-  const modeSwitch = (() => {
-    if (!work) return null;
-    return (
-      <form action="/mode" method="post" className="mode-switch" aria-label={tr('Mode')}>
-        <button name="to" value="work" aria-pressed={!hiring}>{tr(work === 'company' ? 'Company office' : 'Working as a pro')}</button>
-        <button name="to" value="hire" aria-pressed={hiring}>{tr('Hiring')}</button>
-      </form>
-    );
-  })();
   const nameLook = `acct-name${!me.name ? ' mail' : me.name.length > 20 ? ' long' : ''}`;
   const whoAmI = (h: 'h1' | 'h2') => (
     <div className="acct-who">
       {/* (a manager of an office signs in with a client's account: the bar and the pages are the office's) */}
-      <div><div className="eyebrow">{tr(me.role === 'admin' ? 'Admin' : hiring ? 'Client' : me.role === 'pro' ? 'Pro' : me.role === 'company' || me.companies.some((c) => c.role !== 'technician') ? 'Company' : 'Client')}</div>
+      <div><div className="eyebrow">{tr(nav === 'guest' ? 'Client' : roleName[nav])}</div>
         {h === 'h1' ? <h1 className={nameLook}>{me.name || me.email}</h1> : <h2 className={nameLook}>{me.name || me.email}</h2>}</div>
       <SignOut icon={<SectionIcon name="exit" size={17} />} label={tr('Sign out')} className="btn ghost sm" />
     </div>
@@ -137,20 +128,23 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: workingPro ? 980 : 820 }}>
       {oldPhotos.length > 0 && <PhotoCopies photos={oldPhotos} />}
-      {!workingPro ? <>{whoAmI('h1')}{modeSwitch}</> : <div className="today-head"><h1>{tr('Today')}</h1><span className="mu">{todayWords(lang)}</span></div>}
-      {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
-      {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr(proRow?.license_no ? 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.' : 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID.')}</div>}
-      {sp.mate && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>🤝 {tr('When your profile is checked, you and the colleague who invited you are friends.')}</div>}
-      {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
-      {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr(proRow?.trade === 'handyman' ? (team.status === 'verified' && me.pro?.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs.' : 'You joined {company} as a technician. Its office can now see your schedule.') // (what a handyman may take stands below: ProChecks)
+      {!workingPro ? whoAmI('h1') : <div className="today-head"><h1>{tr('Today')}</h1><span className="mu">{todayWords(lang)}</span></div>}
+      {hiring && sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
+      {workingPro && sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr(proRow?.license_no ? 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.' : 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID.')}</div>}
+      {workingPro && sp.mate && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>🤝 {tr('When your profile is checked, you and the colleague who invited you are friends.')}</div>}
+      {workingPro && sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
+      {workingPro && sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr(proRow?.trade === 'handyman' ? (team.status === 'verified' && me.pro?.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs.' : 'You joined {company} as a technician. Its office can now see your schedule.') // (what a handyman may take stands below: ProChecks)
         : team.status !== 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.'
         : me.pro?.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.' : 'You joined {company} as a technician. Its office can now see your schedule, and you work under the company’s license.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('The office can give you visits after NovaFides has checked your ID.')} ${tr('Clients already see your page, marked “New · not checked yet” until we check your ID.')}` : ''}</div>; })()}
       {(sp.left === 'office' || sp.left === 'both') && <div className="okmsg" role="status" style={{ marginBottom: 14 }}>{tr('You left the company office. Your account stays; the office is closed to you.')}{sp.left === 'both' && ` ${tr('Your company visits that were not under way went back to the office, and the clients know. You now work on your own: add your own license and hours if needed.')}`}</div>}
       {sp.joined === 'wait' && <div className="note" style={{ marginBottom: 14 }}>⏳ {tr('Invite accepted. The owner approves it, then the office opens to you. You get a notification.')}</div>}
 
-      {!me.pro && <Begun id="pro-new" href="/join/pro" say={tr('Your pro profile is not created yet. What you typed is kept in this browser.')} go={tr('Go on with the profile')} />}
-      {!me.companies.length && <Begun id="company-new" href="/join/company" say={tr('Your company is not registered yet. What you typed is kept in this browser.')} go={tr('Go on with the registration')} />}
-
+      {nav === 'company' && <nav className="hub" aria-label={tr('Company office')}>
+        {workTabs('company').map(([href, icon, label]) => <Link key={href} className="card hub-i" href={href}>
+          <span className="hub-ic"><SectionIcon name={icon} size={23} /></span><b>{tr(label)}</b>
+        </Link>)}
+        <Link className="card hub-i" href="/business/invoices"><span className="hub-ic"><SectionIcon name="invoice" size={23} /></span><b>{tr('Company invoices')}</b></Link>
+      </nav>}
       {!workingPro && notesBox}
       {clientSide}
 
@@ -195,20 +189,18 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         </>} />
       </>}
 
-      {nav === 'company' && <div className="note" style={{ marginBottom: 18 }}>{tr('Manage your company jobs and team on the')} <Link href="/business">{tr('Business page')}</Link>.</div>}
+
       {!workingPro && <Link className="btn ghost account-prefs" id="my-name" href="/account/settings"><SectionIcon name="settings" />{tr('Settings')}</Link>}
-      {workingPro && <div className="card acct-end">{whoAmI('h2')}{modeSwitch}</div>}
+      {workingPro && <div className="card acct-end">{whoAmI('h2')}</div>}
       {/* A bookmarked pro task in hiring mode still has a way back to the right dashboard. */}
-      {hiring && me.pro && ['first-steps', 'check', 'work-photos'].map((id) => (
+      {!workingPro && me.pro && ['first-steps', 'check', 'work-photos'].map((id) => (
         <form key={id} id={id} className="switch-target" action="/mode" method="post">
           <input type="hidden" name="section" value={id} />
-          <button className="btn" name="to" value="work"><SectionIcon name="switch" />{tr('Switch to pro work')}</button>
+          <button className="btn" name="to" value="pro"><SectionIcon name="switch" />{tr('Switch to pro work')}</button>
         </form>))}
     </div></section>
   );
 }
-
-
 
 /** One place of the client's hub: an icon, its name and what waits there. */
 function HubLink({ href, icon, title, note, hot }: { href: string; icon: SectionName; title: string; note: string; hot?: boolean }) {

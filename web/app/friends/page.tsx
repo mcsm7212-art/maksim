@@ -1,4 +1,6 @@
 /* eslint-disable @next/next/no-img-element, @typescript-eslint/no-explicit-any */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -49,6 +51,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
     if (sp.new === '1') q.set('new', '1');
     redirect(`/login?next=${encodeURIComponent(q.size ? `/friends?${q}` : '/friends')}`);
   }
+  if (me.pro && await otherRole('pro')) return <RolePrompt kind="pro" back="/friends" />;
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer(); const notes = sp.tab === 'friends' ? await notesTo(sb, me.id, '/friends?tab=friends') : [];
   const [row, all] = await Promise.all([

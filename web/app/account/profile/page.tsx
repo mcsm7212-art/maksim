@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
 import AskCheck from '@/components/AskCheck';
@@ -24,6 +26,7 @@ import Wrote from './Wrote';
 
 export const generateMetadata = titled('Edit profile');
 export default async function EditProfile({ searchParams }: { searchParams: Promise<{ left?: string; error?: string; biz?: string }> }) {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/profile" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Edit profile")}</h1><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();

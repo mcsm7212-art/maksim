@@ -18,6 +18,7 @@ import ReportLink from '@/components/ReportLink';
 import { answerQuestion, deleteAnswer, deleteQuestion, markBest, voteAnswer } from '@/app/community/actions';
 import { openChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
+import { navKind } from '@/lib/mode';
 import { TRADES, type Trade } from '@/lib/catalog';
 import { getQuestion } from '@/lib/community';
 import { worstDanger } from '@/lib/danger';
@@ -52,13 +53,14 @@ export default async function Question({ params }: Props) {
   if (sb) await notesSeen(sb, `/questions/${id}`, notes); // the notes that lead here are read, also when it is gone
   if (!data) notFound();
   const { q, answers } = data;
+  const kind = await navKind(me), hiring = kind === 'client' || kind === 'guest';
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
   // my question without an answer: does any checked pro here do this trade, except me? (an addition: a list that did not come says nothing)
   const checked = mineQ && !answers.length && q.trade && sb ? (await sb.from('pros').select('id').eq('status', 'verified').eq('is_demo', false).eq('trade', q.trade).limit(2)).data : null;
   const nobody = checked?.every((p) => p.id === me!.id) ?? false, alone = nobody && checked!.length > 0;
   const mute = mineQ && !answers.length && await notesOff(me!.id, 'answers');
-  const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
+  const canAnswer = kind === 'pro' && me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
   const { chat: closed } = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write
   return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>
@@ -89,11 +91,11 @@ export default async function Question({ params }: Props) {
                   : <span className="mu xs">▲ {a.votes}</span>}
                 {mineQ && <ActionForm action={markBest} className="vote-form"><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id === q.bestId ? '' : a.id} />
                   <button className="btn ghost sm">{a.id === q.bestId ? tr('Unmark best') : `★ ${tr('Best answer')}`}</button></ActionForm>}
-                {a.pro && me?.id !== a.proId && <>
-                  {a.pro.open && <Link className="btn ghost sm" href={`/book?pro=${a.pro.slug}`}>{tr('Book {name}', { name: callName(a.name) })}</Link>}
+                {kind !== 'company' && a.pro && me?.id !== a.proId && <>
+                  {hiring && a.pro.open && <Link className="btn ghost sm" href={`/book?pro=${a.pro.slug}`}>{tr('Book {name}', { name: callName(a.name) })}</Link>}
                   {closed.has(a.proId) ? <NoMessages tr={tr} /> : <Press action={openChat} nav><input type="hidden" name="pro" value={a.pro.slug} /><button className="btn ghost sm">{tr('Message')}</button></Press>}
                 </>}
-                {me?.id === a.proId && <ConfirmStep act={deleteAnswer} fields={{ question: q.id, id: String(a.id) }} label={tr('Delete')} ask={tr('Delete this answer?')} note={tr('Its votes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
+                {kind === 'pro' && me?.id === a.proId && <ConfirmStep act={deleteAnswer} fields={{ question: q.id, id: String(a.id) }} label={tr('Delete')} ask={tr('Delete this answer?')} note={tr('Its votes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
               </div>
             </div>
           </article>
@@ -107,8 +109,8 @@ export default async function Question({ params }: Props) {
         <OpenText />
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Post answer')}</button>
       </ActionForm>}
-      {me?.pro && me.pro.status !== 'verified' && <p className="mu sm">{tr('You can answer once your profile is verified.')}</p>}
-      {me && !me.pro && !mineQ && <p className="mu sm qa-who">{tr('Only pros approved by NovaFides answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.')} <Link className="tap" href="/questions?ask=1">{tr('Ask a question')}</Link></p>}
+      {kind === 'pro' && me?.pro && me.pro.status !== 'verified' && <p className="mu sm">{tr('You can answer once your profile is verified.')}</p>}
+      {kind === 'client' && !mineQ && <p className="mu sm qa-who">{tr('Only pros approved by NovaFides answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.')} <Link className="tap" href="/questions?ask=1">{tr('Ask a question')}</Link></p>}
       {!me && <p className="mu sm"><Link href={`/login?next=/questions/${q.id}`}>{tr('Sign in')}</Link> {tr('to vote for helpful answers.')}</p>}
     </div></section>
   );

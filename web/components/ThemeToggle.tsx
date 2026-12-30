@@ -99,7 +99,7 @@ export default function ThemeToggle({ initial, inline, silentUI = false }: { ini
   );
   if (inline) return cards;
   return (
-    <details className="acct themesel" ref={ref}>
+    <details name="nf-header" className="acct themesel" ref={ref}>
       <summary className="ico themebtn" title={t('Appearance')} aria-label={t('Appearance')}>{icons[choice]}<span className="tg-label">{label[choice]}</span></summary>
       <div className="acct-menu theme-menu"><b className="xs mu" style={{ padding: '2px 4px 8px' }}>{t('Appearance')}</b>{cards}</div>
     </details>

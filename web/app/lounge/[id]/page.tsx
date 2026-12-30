@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -32,6 +34,7 @@ export default async function LoungeRecord({ params }: { params: Promise<{ id: s
   const { id } = await params; if (!isLive()) notFound();
   const [tr, lang, me] = await Promise.all([getT(), getLang(), getMe()]);
   if (!me) redirect(`/login?next=${encodeURIComponent(`/lounge/${id}`)}`);
+  if (me?.role !== 'admin' && await otherRole('pro')) return <RolePrompt kind="pro" back={`/lounge/${encodeURIComponent((await params).id)}`} />;
   const pro = me.pro?.status === 'verified', admin = me.role === 'admin';
   if (!pro && !admin) redirect('/lounge'); // it says there what the Lounge is and when it opens
   const sb = await supabaseServer(), link = `/lounge?id=${id}`, notes = await notesTo(sb, me.id, link); // the address the notes carry (0100)

@@ -30,6 +30,8 @@ const hide = () => null;
 const passthrough = ({ children }) => children;
 const tr = Object.assign(s => s, { lang: 'en' });
 const load = renderer({
+  'next/headers': { cookies: async () => ({ get: () => undefined }) },
+  '@/components/RolePrompt': ({ kind }) => h('p', null, kind),
   'next/link': 'a', 'next/navigation': { redirect: href => { throw Error(href); } },
   '@/app/messages/actions': {}, '@/app/community/actions': {}, '@/lib/auth': { getMe: async () => user },
   '@/lib/areas': { CITIES: [] }, '@/lib/catalog': { TRADES: {}, TRADE_KEYS: [], tradeLabel: () => 'Plumbing' },
@@ -88,7 +90,7 @@ const page = async searchParams => render(await Lounge({ searchParams: Promise.r
   await assert.rejects(page({ view: 'mine', kind: 'help' }), /login\?next=%2Flounge%3Fkind%3Dhelp%26view%3Dmine/);
   await assert.rejects(Friends({ searchParams: Promise.resolve({ v: 'photos' }) }), /login\?next=%2Ffriends%3Fv%3Dphotos/);
   await assert.rejects(page({ id: 'demo-1' }), /\/lounge\/demo-1/);
-  user = { id: 'demo-user', role: 'client', pro: null };
+  user = { id: 'demo-user', role: 'client', pro: null, companies: [] };
   assert.doesNotMatch(await page({ view: 'mine' }), /Demo post|tab=friends|New post/);
   await assert.rejects(Friends({ searchParams: Promise.resolve({}) }), /join\/pro/);
   user.pro = { status: 'pending' };

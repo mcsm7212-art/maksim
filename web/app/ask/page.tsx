@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { licenseNeeded, priceUnit, serviceById, tradeLabel, TRADES, type Trade, TRADE_KEYS, usd } from '@/lib/catalog';
 import { companyScores, getPro, listPros, withBusy } from '@/lib/data';
@@ -40,6 +42,7 @@ export const generateMetadata = titled('Describe your job');
  *  place of the page that leads here. */
 type SP = Promise<Partial<Record<'trade' | 'q' | 'photo' | 'alert' | 'svc' | 'pros' | 'loc', string | string[]>>>;
 export default async function Ask({ searchParams }: { searchParams: SP }) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/ask" />;
   const all = await searchParams, sp = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])) as Record<string, string | undefined>;
   const lang = await getLang(); const tr = makeT(lang); const q = sp.q ?? '', svc = serviceById(sp.svc ?? '') ?? null;
   // The trade: from the link, else from what was typed ("ceiling fan" is electrical). With neither: words, a photo or ticked pros

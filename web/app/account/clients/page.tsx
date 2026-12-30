@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import ActionForm from '@/components/ActionForm';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -24,6 +26,7 @@ type Row = { client_id: string; name: string; jobs: number; done: number; last_d
 
 /** The pro's own client book: everyone whose job the pro confirmed or about whom they keep a private note, with the job count, the day of the last job and of the next visit. */
 export default async function Clients() {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/clients" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My clients')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/clients');
