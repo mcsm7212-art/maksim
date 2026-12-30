@@ -19,7 +19,7 @@ export default async function MyData() {
   const block = await deleteBlock(me);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow"><Link href="/account">{tr('Profile')}</Link> · <Link href="/privacy">{tr('Privacy')}</Link></div>
+      <div className="eyebrow"><Link href="/account/settings">{tr('Settings')}</Link> · <Link href="/privacy">{tr('Privacy')}</Link></div>
       <h1 className="pt">🔒 {tr('My data')}</h1>
 
       <div className="card formcard">

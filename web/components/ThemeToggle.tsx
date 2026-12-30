@@ -55,7 +55,7 @@ function Scene({ kind }: { kind: 'day' | 'night' }) {
 }
 
 /** Light / Dark / System, like phone settings: three preview cards. Opens on hover (mouse) or tap. */
-export default function ThemeToggle({ initial, inline }: { initial: Choice; inline?: boolean }) {
+export default function ThemeToggle({ initial, inline, silentUI = false }: { initial: Choice; inline?: boolean; silentUI?: boolean }) {
   const t = useT(); const router = useRouter(); const ref = useRef<HTMLDetailsElement>(null); useHoverIntent(ref);
   const [choice, setChoice] = useState<Choice>(initial);
   const label: Record<Choice, string> = { light: t('Light'), dark: t('Dark'), system: t('System') };
@@ -86,6 +86,7 @@ export default function ThemeToggle({ initial, inline }: { initial: Choice; inli
     };
     mq.addEventListener('change', on); return () => mq.removeEventListener('change', on);
   }, [choice, router]);
+  if (silentUI) return null;
   const cards = (
     <div className="theme-cards" role="radiogroup" aria-label={t('Appearance')}>
       {(['light', 'dark', 'system'] as Choice[]).map((c) => (
@@ -98,7 +99,7 @@ export default function ThemeToggle({ initial, inline }: { initial: Choice; inli
   );
   if (inline) return cards;
   return (
-    <details className="acct themesel" ref={ref}>
+    <details name="nf-header" className="acct themesel" ref={ref}>
       <summary className="ico themebtn" title={t('Appearance')} aria-label={t('Appearance')}>{icons[choice]}<span className="tg-label">{label[choice]}</span></summary>
       <div className="acct-menu theme-menu"><b className="xs mu" style={{ padding: '2px 4px 8px' }}>{t('Appearance')}</b>{cards}</div>
     </details>

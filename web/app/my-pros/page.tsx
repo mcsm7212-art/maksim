@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -36,6 +38,7 @@ type Row = { id: string; slug: string; name: string; trade: Trade; customTrade: 
 const COLS = 'id, slug, status, is_demo, accepting, paused_until, min_job, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS;
 
 export default async function MyPros() {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/my-pros" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My pros')}</h1><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();

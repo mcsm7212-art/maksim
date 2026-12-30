@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import { redirect } from 'next/navigation';
 import { CardBack, CardFront } from '@/components/BizCard';
 import PrintButton from '@/components/PrintButton';
@@ -12,6 +14,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 export const generateMetadata = titled('Print business cards');
 
 export default async function PrintCards({ searchParams }: { searchParams: Promise<{ card?: string }> }) {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/card/print" />;
   const tr = await getT(), card = cardLang((await searchParams).card);
   if (!isLive()) redirect('/');
   const me = await getMe();

@@ -6,6 +6,8 @@ import LicenseTag from '@/components/LicenseTag';
 import PrintButton from '@/components/PrintButton';
 import ShareLink from '@/components/ShareLink';
 import { serviceById, tradeLabel } from '@/lib/catalog';
+import { getMe } from '@/lib/auth';
+import { navKind } from '@/lib/mode';
 import { getPro, movedTo } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
@@ -36,6 +38,8 @@ export default async function PassportPage({ params, searchParams }: { params: P
   const { slug } = await params; const pro = await getPro(slug); if (!pro) notFound();
   if (pro.slug !== slug) redirect(movedTo(`/pro/${pro.slug}/passport`, await searchParams)); // opened by an address the pro had before
   const tr = await getT(); const lang = await getLang();
+  const me = await getMe(), kind = await navKind(me);
+  const hiring = me?.id !== pro.id && (kind === 'client' || kind === 'guest');
   const data = isLive() && !pro.isDemo ? read(await (await supabaseServer()).rpc('pro_passport', { p: pro.id })) : null;
   const pp = (data ?? null) as Passport | null;
   const showJobs = pro.jobs >= JOBS_COUNTER_MIN && pp != null && pp.jobs >= JOBS_COUNTER_MIN;
@@ -84,7 +88,7 @@ export default async function PassportPage({ params, searchParams }: { params: P
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={`⬇ ${tr('Print or save as PDF')}`} /><ShareLink url={`/pro/${pro.slug}/passport`} title={tr('{name}: pro passport', { name: pro.name })} />
         <Link className="btn ghost sm" href={`/pro/${pro.slug}/jobs`}>📒 {tr('Job history')}</Link>
-        {(pro.isDemo || takesVisits(pro)) && <Link className="btn sm" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link>}
+        {hiring && (pro.isDemo || takesVisits(pro)) && <Link className="btn sm" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link>}
       </div>
     </div></section>
   );

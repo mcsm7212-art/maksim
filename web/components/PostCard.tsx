@@ -17,7 +17,7 @@ import Comments from './Comments';
 /** In a list: the post, its photos and the number of comments; they are read and written on the post's own page (`full`).
  *  `tools`: pin and delete stand on one's own posts there too (My posts, my own page), not in the feed.
  *  `asked`: how many people asked for the same after seeing this work (askedAfter), told to its pro where the tools are. */
-export default function PostCard({ p, tr, lang, mine, meId = null, admin, path = '/feed', full, tools = full, asked = 0 }: { p: PostView; tr: T; lang: Lang; mine?: boolean; meId?: string | null; /** the owner of the site: "Remove" instead of "Report" */ admin?: boolean; path?: string; full?: boolean; tools?: boolean; asked?: number }) {
+export default function PostCard({ p, tr, lang, mine, meId = null, admin, path = '/feed', hiring = false, full, tools = full, asked = 0 }: { p: PostView; tr: T; lang: Lang; mine?: boolean; meId?: string | null; /** the owner of the site: "Remove" instead of "Report" */ admin?: boolean; path?: string; hiring?: boolean; full?: boolean; tools?: boolean; asked?: number }) {
   const marked = p.audience === 'friends' || p.pinned || p.tag !== 'work';
   return (
     <article className="card post" id={`post-${p.id}`} style={{ ['--acc' as string]: p.pro.accent }}>
@@ -36,13 +36,13 @@ export default function PostCard({ p, tr, lang, mine, meId = null, admin, path =
       <footer className="chips" style={{ alignItems: 'center' }}>
         <LikeButton postId={p.id} liked={p.liked} count={p.likes} />
         {!full && <Link className="btn ghost sm" href={`/feed/${p.id}#comments`} aria-label={p.commentCount ? nForm(p.commentCount, lang, FORMS.comments) : tr('Write a comment…')}>💬 {p.commentCount || tr('Comment')}</Link>}
-        {!mine && p.audience !== 'friends' && path !== '/friends' && <Link className="btn sm same" href={`/book?pro=${p.pro.slug}&estimate=1&ref=post:${p.id}`}>🙋 {tr('I have the same')}</Link>}
+        {hiring && !mine && p.audience !== 'friends' && path !== '/friends' && <Link className="btn sm same" href={`/book?pro=${p.pro.slug}&estimate=1&ref=post:${p.id}`}>🙋 {tr('I have the same')}</Link>}
         {mine && asked > 0 && <span className="badge cu">🙋 {nForm(asked, lang, FORMS.workAsks)}</span>}
         {/* (three posts can be pinned: the fourth one is refused in words beside the button) */}
         {mine && tools && p.audience !== 'friends' && <ActionForm action={togglePin} className="pin-form"><input type="hidden" name="id" value={p.id} /><input type="hidden" name="on" value={p.pinned ? '0' : '1'} /><button className="btn ghost sm">📌 {tr(p.pinned ? 'Unpin' : 'Pin to my page')}</button></ActionForm>}
         {mine && tools && <ConfirmStep act={deletePost} fields={{ id: p.id, path }} label={tr('Delete')} ask={tr('Delete this post?')} note={tr('Its photos, comments and likes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
       </footer>
-      {full && <Comments postId={p.id} items={p.comments} meId={meId} admin={admin} isPostOwner={Boolean(mine)} tr={tr} lang={lang} path={path} />}
+      {full && <Comments postId={p.id} items={p.comments} meId={meId} admin={admin} isPostOwner={Boolean(mine && tools)} tr={tr} lang={lang} path={path} />}
     </article>
   );
 }

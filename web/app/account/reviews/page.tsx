@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import Link from 'next/link';
@@ -21,6 +23,7 @@ import { textLang } from '@/lib/text-lang';
 export const generateMetadata = titled('My reviews');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function MyReviews({ searchParams }: { searchParams: Promise<{ n?: string }> }) {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/reviews" />;
   const tr = await getT(); const lang = await getLang(); const n = howMany((await searchParams).n);
   if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr("My reviews")}</h1><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();

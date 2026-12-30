@@ -1,0 +1,14 @@
+.choices { display: grid; gap: 8px; }
+.choices h2.heading, .choices ~ h2.heading { font: inherit; font-weight: 650; margin: 6px 0 8px; }
+.choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  text-decoration: none;
+}
+.choice:hover, .choice:focus-visible { border-color: var(--cu); background: var(--card2); }
+.choice svg { color: var(--cu-l); }
+.choice small { display: block; margin-top: 2px; }

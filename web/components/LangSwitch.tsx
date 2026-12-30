@@ -3,12 +3,14 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { LANG_NAME as NAME, LANGS } from '@/lib/i18n-base';
 import { useLang } from './I18n';
+import SectionIcon from './SectionIcon';
 import { useHoverIntent } from './useHoverIntent';
 
 /** Show the current language in the header. Hover with a mouse or tap to choose a language. */
 export default function LangSwitch() {
   const lang = useLang(); const path = usePathname(); const sp = useSearchParams(); const ref = useRef<HTMLDetailsElement>(null);
   useHoverIntent(ref);
+  useEffect(() => { if (ref.current) ref.current.open = false; }, [path]);
   const query = sp.toString();
   const back = encodeURIComponent(`${path}${query ? `?${query}` : ''}`);
   useEffect(() => {
@@ -17,16 +19,16 @@ export default function LangSwitch() {
     return () => document.removeEventListener('click', close);
   }, []);
   return (
-    <details className="langs" ref={ref}>
+    <details name="nf-header" className="langs" ref={ref}>
       <summary aria-label={`Language: ${NAME[lang]}. Idioma. Язык`}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></svg>
+        <SectionIcon name="globe" size={16} />
         <span>{lang.toUpperCase()}</span>
       </summary>
       <span className="acct-menu langs-menu">
         {LANGS.map((l) => <a key={l.code} rel="nofollow" href={`/lang?to=${l.code}&back=${back}`} aria-current={l.code === lang ? 'true' : undefined} onClick={(e) => {
           // An anchor (#rating, #house, an order step) is client-side only. Keep it on the redirect.
           e.currentTarget.hash = window.location.hash;
-        }} hrefLang={l.code} lang={l.code}>{NAME[l.code]}</a>)}
+        }} hrefLang={l.code} lang={l.code}><span className="language-code" aria-hidden>{l.code.toUpperCase()}</span>{NAME[l.code]}</a>)}
       </span>
     </details>
   );

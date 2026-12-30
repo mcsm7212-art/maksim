@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -17,6 +19,7 @@ import HandleForm from './HandleForm';
 export const generateMetadata = titled('My business card');
 
 export default async function CardPage({ searchParams }: { searchParams: Promise<{ card?: string }> }) {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/card" />;
   const tr = await getT(), card = cardLang((await searchParams).card);
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My business card')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe();

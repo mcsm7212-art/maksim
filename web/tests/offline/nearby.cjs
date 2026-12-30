@@ -21,7 +21,7 @@ const db = {
 };
 const stubs = {
   'server-only': {}, 'next/link': 'Link', 'next/navigation': { redirect(url) { throw Error(url); } },
-  'next/headers': { cookies: async () => ({ get: key => ({ value: key === 'nf_loc' ? cookie : 'f=mine' }) }) },
+  'next/headers': { cookies: async () => ({ get: key => ({ value: key === 'nf_loc' ? cookie : key === 'nf_mode' ? 'hire' : 'f=mine' }) }) },
   '@/lib/auth': { getMe: async () => me },
   '@/lib/i18n': { getLang: async () => 'en' }, '@/lib/supabase/config': { isLive: () => live },
   '@/lib/list-saves': { listSaves: async () => hide, myBlocked: async () => new Set() },

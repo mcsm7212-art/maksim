@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import TechOnly from '@/app/business/TechOnly';
 import ToTop from '@/app/report/ToTop';
 import { getLang, getT, titled } from '@/lib/i18n';
@@ -36,6 +38,7 @@ const prefillOf = (v: unknown) => {
 // here (online, visits today, role), managers waiting for the owner, an owner or manager who takes visits too, the office
 // phone for the technicians, invite links with their steps, adding a technician or a manager.
 export default async function Team({ searchParams }: { searchParams: Promise<{ removed?: string; manager?: string; own?: string; me?: string; saved?: string; phone?: string }> }) {
+  if (await otherRole('company')) return <RolePrompt kind="company" back="/business/team" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Team')}</h1><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();

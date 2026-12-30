@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import MoreLink from '@/components/MoreLink';
@@ -15,6 +17,7 @@ export const dynamic = 'force-dynamic';
 
 /** For pros: clients tag you in their projects; confirm the ones that were your job. */
 export default async function ProProjects({ searchParams }: { searchParams: Promise<{ /** how many wait on the page */ w?: string; n?: string; /** the project that a note or Today leads to */ p?: string }> }) {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/account/projects" />;
   const sp = await searchParams; const tr = await getT(); const lang = await getLang();
   const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(sp.p ? noteHref(`/account/projects#p-${sp.p}`) : '/account/projects')}`); if (!me.pro) redirect('/account');
   const sb = await supabaseServer(); const notes = await notesTo(sb, me.id, '/account/projects');

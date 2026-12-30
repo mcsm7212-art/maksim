@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import { JOBS_COUNTER_MIN, showStars } from '@/lib/levels';
 import Link from 'next/link';
 import Figure from '@/components/Figure';
@@ -28,6 +30,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 /** Two or three pros side by side: price, rating, checks, next free time, reply time, experience. */
 export default async function Compare({ searchParams }: { searchParams: SP }) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/compare" />;
   const sp = await searchParams; const lang = await getLang(); const tr = makeT(lang);
   // Old addresses of renamed pros still open (as their profile does); the same pro twice counts once.
   const asked = one(sp.p).split(',').map((s) => s.trim().toLowerCase()).filter((s) => /^[a-z0-9-]{2,80}$/.test(s)).slice(0, 6);

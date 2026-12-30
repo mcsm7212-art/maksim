@@ -1,3 +1,4 @@
+import SectionIcon from '@/components/SectionIcon';
 import Link from 'next/link';
 import ShortSlot from '@/components/ShortSlot';
 import { redirect } from 'next/navigation';
@@ -7,7 +8,7 @@ import { getMe } from '@/lib/auth';
 import { getLang, getT } from '@/lib/i18n';
 import { jobName } from '@/lib/job-name';
 import { stepsOf } from '@/lib/asked-at';
-import { ownOrders, ownReports } from '@/lib/order-count';
+import { ownOrders, reportsToAnswer } from '@/lib/order-count';
 import { clientBill } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usd, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
@@ -25,7 +26,10 @@ import { navKind } from '@/lib/mode';
 import { waitFor } from '@/lib/wait';
 
 /** A working pro reaches this page from the "Requests" tab: the page and the browser tab say the same. */
-export async function generateMetadata() { return { title: (await getT())((await navKind(await getMe())) === 'pro' ? 'Requests' : 'Orders') }; }
+export async function generateMetadata() {
+  const kind = await navKind(await getMe());
+  return { title: (await getT())(kind === 'pro' ? 'Requests' : kind === 'company' ? 'Jobs' : 'Orders') };
+}
 export const dynamic = 'force-dynamic';
 /** The history shows this many finished orders a page; "Show older orders" opens the next page (a busy pro's history
  *  can be thousands of jobs: each page is its own small read, below the database's 1,000-row answer limit). */
@@ -41,7 +45,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const sb = await supabaseServer();
   await sb.rpc('auto_confirm_done');
   const from = page * PAST_STEP;
-  const own = ownOrders(me);
+  const kind = await navKind(me), client = kind === 'client';
+  const own = ownOrders(me, kind);
   const COLS = 'id, client_id, client_name, pro_name, company_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, day_pref, hours, job_hours, price_estimate, price_usual, price_whole, price_by, quote_id, swap_proposed_pro, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
   // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
   // and older ones a tap away (one more row tells whether there are more).
@@ -60,7 +65,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     sb.from('bookings').select(COLS).or(own).or('status.eq.cancelled,and(status.eq.done,client_confirmed_at.not.is.null)').order('created_at', { ascending: false }).order('id').range(from, from + PAST_STEP),
     // the numbers beside "Finished" and "Cancelled" count the whole history, not the page of it below
     all().eq('status', 'done').not('client_confirmed_at', 'is', null), all().eq('status', 'cancelled'),
-    page === 0 ? ownReports(me) : [],
+    page === 0 ? reportsToAnswer(me.id, own) : [],
   ]);
   const morePast = (past ?? []).length > PAST_STEP;
   const rows = [...openRes.list, ...(past ?? []).slice(0, PAST_STEP)] as any[];
@@ -141,7 +146,6 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         </span>}
       </div>);
   };
-  const kind = await navKind(me); const client = kind !== 'pro';
   const firm = kind === 'pro' && me.pro?.company_id ? me.companies.find((c) => c.id === me.pro!.company_id) ?? null : null; // (a technician: the office gives the visits)
   const hasBills = (invs ?? []).length > 0;
   const none = !reports.length && groups.every((g) => !g.list.length); // nothing at all, or only what was cancelled
@@ -150,11 +154,11 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('What was agreed, when, and what is next')}</div>
       {/* a working pro reaches this page from the "Requests" tab: the page says the same */}
-      <h1 className="pt">{tr(client ? 'Orders' : 'Requests')}</h1>
+      <h1 className="pt">{tr(client ? 'Orders' : kind === 'company' ? 'Jobs' : 'Requests')}</h1>
       {dots && <div className="chips" style={{ marginBottom: 14 }}><MoneyToggle hidden tr={tr} /></div>}
-      {(homeJobs || hasBills) && <p className="sm orders-links">
-        {homeJobs && <span><Link href="/my-home">🏠 {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></span>}
-        {hasBills && <span><Link href="/account/bills">🧾 {tr('My bills')}</Link> <span className="mu xs">· {tr('what is due and what is paid')}</span></span>}</p>}
+      {kind === 'client' && (homeJobs || hasBills) && <p className="sm orders-links">
+        {homeJobs && <span><Link href="/my-home"><SectionIcon name="home" size={17} /> {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></span>}
+        {hasBills && <span><Link href="/account/bills"><SectionIcon name="invoice" size={17} /> {tr('My bills')}</Link> <span className="mu xs">· {tr('what is due and what is paid')}</span></span>}</p>}
       {failed && <p className="err sm" role="alert">{tr('Some orders could not be loaded. Reload the page.')}</p>}
       {!rows.length && page > 0 && !failed && <div className="card empty">{tr('No older orders.')} <Link href="/orders">{tr('Orders')}</Link></div>}
       {/* an empty list says what comes here for this person: a client's orders, a pro's requests, a company's jobs */}

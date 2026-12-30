@@ -5,6 +5,8 @@ import { notFound, redirect } from 'next/navigation';
 import Figure from '@/components/Figure';
 import MoreLink from '@/components/MoreLink';
 import { serviceById, tradeLabel } from '@/lib/catalog';
+import { getMe } from '@/lib/auth';
+import { navKind } from '@/lib/mode';
 import { getPro, movedTo } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
@@ -32,6 +34,8 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
   const { slug } = await params; const pro = await getPro(slug); if (!pro) notFound();
   const sp = await searchParams; if (pro.slug !== slug) redirect(movedTo(`/pro/${pro.slug}/jobs`, sp)); // opened by an address the pro had before
   const tr = await getT(); const lang = await getLang();
+  const me = await getMe(), kind = await navKind(me);
+  const hiring = me?.id !== pro.id && (kind === 'client' || kind === 'guest');
   // 60 jobs, then "Show more"; the database gives the newest 100 at most, and the foot of the list says so
   const n = Math.max(60, howMany(sp.n));
   const data = isLive() && !pro.isDemo ? read(await (await supabaseServer()).rpc('pro_jobs', { p: pro.id, lim: 100 })) : [];
@@ -61,7 +65,7 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
         {!jobs.length && <div className="card empty">{tr(pro.isDemo ? 'This is an example profile: it has no real jobs.' : 'No finished jobs yet. The first ones appear here right after they are done.')}</div>}
       </div>
       <MoreLink href={moreHref(`/pro/${pro.slug}/jobs`, {}, n)} more={all.length > n} n={jobs.length} end={pro.jobs > all.length && all.length > 0 ? tr('The newest {n} are shown.', { n: all.length }) : null} />
-      <div className="chips" style={{ marginTop: 16 }}>{(pro.isDemo || takesVisits(pro)) && <Link className="btn" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link>}<Link className="btn ghost" href={`/pro/${pro.slug}`}>{tr('Profile')}</Link></div>
+      <div className="chips" style={{ marginTop: 16 }}>{hiring && (pro.isDemo || takesVisits(pro)) && <Link className="btn" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link>}<Link className="btn ghost" href={`/pro/${pro.slug}`}>{tr('Profile')}</Link></div>
     </div></section>
   );
 }

@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import { isValidElement } from 'react';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
@@ -121,6 +123,7 @@ function NoTrade({ q, loc, area, jobs, lang, elec }: { q: string; loc: string; a
 }
 
 export default async function Search({ searchParams }: { searchParams: SP }) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/search" />;
   const sp = norm(await searchParams); const lang = await getLang(); const tr = makeT(lang);
   // What stood in the field of the place before this search, sent when the box could not tell the place in the words by itself
   // (components/SearchBox). Without it a place in the address is settled: the words left over are not read for another one

@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
@@ -56,6 +58,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
     const waits = await waitedCompany(); if (waits) return <WaitsOwner company={waits} />;
     redirect('/join/company');
   }
+  if (await otherRole('company')) return <RolePrompt kind="company" back="/business" />;
   const sb = await supabaseServer();
   const owner = co.role === 'owner';
   const now = Date.now(); const today = pacificToday();

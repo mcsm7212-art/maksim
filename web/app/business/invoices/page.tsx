@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import TechOnly from '@/app/business/TechOnly';
@@ -28,6 +30,7 @@ export const generateMetadata = titled('Company invoices');
  * unpaid invoice of the list. NovaFides takes no payments: these are the company's own records.
  */
 export default async function CompanyInvoices({ searchParams }: { searchParams: Promise<BillsShown> }) {
+  if (await otherRole('company')) return <RolePrompt kind="company" back="/business/invoices" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Company invoices')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect(invoiceLogin('/business/invoices', await searchParams));

@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
@@ -45,6 +47,7 @@ function dayRange(day: string | undefined, days = 1) {
 }
 
 export default async function Board({ searchParams }: { searchParams: Promise<{ day?: string; view?: string; saved?: string; did?: string }> }) {
+  if (await otherRole('company')) return <RolePrompt kind="company" back="/business/board" />;
   const tr = await getT(); const lang = await getLang();
   const name = (b: any) => jobName(b, lang, tr('Estimate visit'));
   // (the client's profile opens to the office with an agreed visit; until then the database gives "Ken T.")

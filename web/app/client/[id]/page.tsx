@@ -6,6 +6,8 @@ import BlockPerson from '@/components/BlockPerson';
 import { PressStep } from '@/components/Press';
 import MoreLink from '@/components/MoreLink';
 import ProjectCard from '@/components/ProjectCard';
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
@@ -30,6 +32,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const { id } = await params; const sp = await searchParams; const tr = await getT(); const lang = await getLang();
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) notFound();
   const sb = await supabaseServer(); const me = await getMe();
+  if (me?.id === id && await otherRole('client')) return <RolePrompt kind="client" back={`/client/${id}`} />;
   const card = read<any[] | null>(await sb.rpc('client_card', { uid: id }));
   const c = (card ?? [])[0] as { name: string; since: string; jobs: number; projects: number; is_pro: boolean } | undefined;
   if (!c) notFound();

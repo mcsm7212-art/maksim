@@ -1,0 +1,35 @@
+.preferences {max-width:900px}
+.pref-back,.pref-choice b,.pref-row,.pref-detail summary {display:flex;align-items:center;gap:12px}
+.pref-back {gap:6px;font-size:14px;text-decoration:none;color:var(--cu-l);width:fit-content;min-height:32px}
+.preferences h1.pt {margin:6px 0 24px}
+.pref-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.pref-columns>div {display:grid;align-content:start;gap:24px;min-width:0}
+.pref-columns section {min-width:0}
+.sec .preferences h2 {font-size:17px;line-height:1.3;margin:0 0 10px}
+.pref-group {padding:0 14px;font-size:14px}
+.pref-group>*+* {border-top:1px solid var(--line)}
+.pref-row,.pref-choice,.pref-control,.pref-detail summary {min-height:52px;padding:12px 2px;color:var(--ink);font-weight:550;text-decoration:none}
+.pref-row svg,.pref-choice b svg,.pref-detail summary svg {flex:none;color:var(--cu-l)}
+.pref-group button.pref-row {width:100%;text-align:left;background:none;border:0;cursor:pointer}
+.pref-row[aria-current] b {color:var(--ok)}
+.pref-row>span {flex:1;min-width:0}
+.pref-row>svg:last-child {color:var(--mu)}
+.pref-row small {display:block;margin-top:3px;color:var(--mu);font-size:12.5px;font-weight:400;line-height:1.4}
+.pref-choice b {font-weight:550;margin-bottom:12px}
+.pref-choice nav {display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--bg);flex-wrap:wrap}
+.pref-choice nav a {flex:1;padding:10px 4px;text-align:center;font-size:13px;color:var(--mu);text-decoration:none;border-radius:9px;border:1px solid transparent}
+.pref-choice nav a[aria-current] {color:var(--ink);border-color:var(--line);background:var(--card2)}
+.pref-row:hover,.pref-row:hover>svg:last-child,.pref-back:hover,.pref-choice nav a:hover,.pref-detail summary:hover {color:var(--cu-l)}
+.pref-control :is(.soundbtn,.btn) {display:inline-flex;align-items:center;gap:10px;min-height:44px;color:var(--ink);font-size:14px}
+.pref-control .soundbtn[aria-pressed="true"] {color:var(--cu-l);background:var(--card2)}
+.pref-control .tg-label {display:inline}
+.pref-detail summary {cursor:pointer;list-style:none}
+.pref-detail summary::-webkit-details-marker {display:none}
+.pref-detail summary::after {content:"";width:8px;height:8px;border-right:1.5px solid var(--mu);border-bottom:1.5px solid var(--mu);transform:rotate(45deg);margin:-3px 6px 0 auto;flex:none}
+.pref-detail[open] summary::after {transform:rotate(225deg);margin-top:6px}
+.pref-detail[open] {padding-bottom:14px}
+@media(max-width:740px) {
+  .pref-columns {display:flex;flex-direction:column}
+  .preferences h1.pt {margin-bottom:18px}
+  .pref-group {padding-inline:12px}
+}

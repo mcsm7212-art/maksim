@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     else stale = true;
   } else if (auth) await auth.signOut({ scope: 'local' });
   const says = (req.headers.get('accept') ?? '').includes('application/json'), go = (to: string, out: boolean) => (says ? NextResponse.json({ to, out }) : NextResponse.redirect(new URL(to, req.url), { status: 303 }));
-  if (failed) return go('/account?out=failed#out-all', false);
+  if (failed) return go('/account/settings?out=failed#out-all', false);
   const res = go(stale ? '/login?out=ended&next=/account' : all ? '/login?out=all' : next ? `/login?next=${encodeURIComponent(next)}` : '/', true);
   // This device forgets the sign-in also when the sign-in service did not answer. The mode goes too: the next person here
   // starts in their own. So does the place of the last search, which may be somebody's street.

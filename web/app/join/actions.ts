@@ -1,5 +1,6 @@
 'use server';
 import { redirect } from 'next/navigation';
+import { rememberEntry } from '../auth/remember-entry';
 import { isTeamInvite, type InviteStatus } from '@/lib/invites';
 import { getMe } from '@/lib/auth';
 import { namesMatch } from '@/lib/names';
@@ -185,7 +186,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   const me = await getMe();
   if (!me) redirect('/login?next=/join/pro');
   if (otherNow(f, me.id)) return { error: OTHER_NOW };
-  if (me.pro) redirect('/account');
+  if (me.pro) { await rememberEntry('pro'); redirect('/account'); }
   const sb = await supabaseServer();
   const photo = str(f, 'photo_override', 500) || str(f, 'photo_url', 500);
   if (photo && !ownPhotoUrl(photo, me.id)) return { error: 'Add a real photo of yourself. Clients choose pros by face.' };
@@ -221,6 +222,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   const by = str(f, 'by', 20), yes = by ? await sb.rpc('accept_pro_link', { c: by }) : null, mate = yes && !yes.error ? '&mate=1' : '';
   if (yes?.data === 'waits') await keepYes(by, me.id);
   const done = `joined=${joined ? 'team' : 'pro'}${joinErr ? `&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}` : ''}${mate}`;
+  await rememberEntry('pro');
   redirect(lost ? `/join/pro?lost=${lost}&${done}` : `/account?${done}`);
 }
 
@@ -373,6 +375,7 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
     const { error } = Object.keys(patch).length ? await sb.from('companies').update(patch).eq('id', mine.id) : { error: null };
     if (error) return { error: failed(error, companyError(error.message)) };
     if (me.role === 'client') await sb.rpc('become', { new_role: 'company' });
+    await rememberEntry('company');
     redirect(`/business?joined=${cur.trade !== trade ? cur.trade : '1'}`); // (the trade stays as at the first press, only NovaFides changes it: that page says so)
   }
   const logoUrl = str(f, 'logo_url', 500);
@@ -384,6 +387,7 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
   if (error?.code === '23505' && /companies_one_owner|company_members_one_office/.test(error.message)) redirect('/business');
   if (error) return { error: failed(error, companyError(error.message)) };
   if (me.role === 'client') await sb.rpc('become', { new_role: 'company' });
+  await rememberEntry('company');
   redirect('/business?joined=1');
 }
 

@@ -1,4 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -31,6 +33,7 @@ const REM_MAX = 30;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function MyHome() {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/my-home" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My home')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/my-home'); const mute = await notesOff(me.id, 'home');

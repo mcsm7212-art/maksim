@@ -9,6 +9,7 @@ import { CODE_WAIT as WAIT, linkUsed, noAnswer, sendError, verifyError } from '@
 import { keepFirstLang } from '@/lib/first-lang';
 import { pageUid } from '@/lib/drafts';
 import Phrase from '@/components/Phrase';
+import { entryMode, entryQuery, type Entry } from './entry';
 
 const LAST = 'nf_last_email'; // this device remembers who signed in last, for "Continue as …"
 /** Where to go after the sign-in, with the place on that page which the link named ("#review"): the server that sent the person here
@@ -18,7 +19,8 @@ const mask = (e: string) => { const [u, d] = e.split('@'); return d ? `${u.slice
 
 // Email sign-in with a 6-digit code (the link in the email works too). No passwords, no other fields:
 // a name is asked later, only where it is needed (a request to a pro, a pro profile).
-export default function LoginForm({ next, live }: { next: string; live: boolean }) {
+export default function LoginForm({ next, live, entry, existingOnly }: { next: string; live: boolean; entry?: Entry; existingOnly: boolean }) {
+  const sentKey = entry ? `login:${entry}` : existingOnly ? 'login' : 'login:invite';
   const [email, setEmail] = useState('');
   const [last, setLast] = useState<string | null>(null);
   const [hid, setHid] = useState(false); // the code went to `last`, which this page shows with its first letter only (somebody else may be here now)
@@ -32,13 +34,14 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   const [now, setNow] = useState(() => Date.now());
   const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const router = useRouter(); const t = useT(); const lang = useLang();
+  const existingHint = lang === 'ru' ? 'Введите почту своего аккаунта. Для регистрации выберите роль выше.' : lang === 'es' ? 'Use el correo de su cuenta. Para registrarse elija un rol arriba.' : 'Use your account email. To register, choose a role above.';
   const codeRef = useRef<HTMLInputElement>(null);
   const tried = useRef(''), cut = useRef(''); // the code sent last by itself; the one whose answer did not come
   const lock = useRef(false); // one send or check at a time, also between fast taps
 
   useEffect(() => { try { const e = localStorage.getItem(LAST); if (e && e.includes('@')) setLast(e); } catch { /* private mode */ } }, []);
   // A code is on its way already (the phone loaded the page again while the person was in the mail program): its field comes back.
-  useEffect(() => { const s = keptSent('login'); if (s) { setEmail(s.email); setHid(Boolean(s.hid)); setSentAt(s.at); setSends(s.n); setNow(Date.now()); setStep('code'); } }, []);
+  useEffect(() => { const s = keptSent(sentKey); if (s) { setEmail(s.email); setHid(Boolean(s.hid)); setSentAt(s.at); setSends(s.n); setNow(Date.now()); setStep('code'); } }, [sentKey]);
   // The "Send a new code" countdown.
   useEffect(() => {
     if (step !== 'code') return;
@@ -53,7 +56,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     if (lock.current) return;
     lock.current = true; setBusy(true);
     const { error } = await supabaseBrowser().auth.signInWithOtp({
-      email: addr, options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(place(next))}`, data: { terms_version: LEGAL_VERSION } },
+      email: addr, options: { shouldCreateUser: !existingOnly, emailRedirectTo: `${location.origin}/auth/callback?${entryQuery(place(next), entry)}`, data: { terms_version: LEGAL_VERSION } },
     });
     lock.current = false; setBusy(false);
     // The mail server allows one code a minute and a few an hour for each email address. Asked again within the minute, it sends
@@ -61,19 +64,19 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     const before = error && !again ? sentJustNow(error.message) : null;
     if (error && before === null) {
       setMany(tooManyCodes(error.message));
-      setMsg(sendError(error, t));
+      setMsg(existingOnly && (error.code === 'otp_disabled' || error.code === 'signup_disabled') ? existingHint : sendError(error, t));
       return;
     }
     // Count the codes sent to this address only (another address starts again).
     const n = Math.max(1, (addr === email ? sends : 0) + (error ? 0 : 1)), at = before ?? Date.now();
-    keepSent({ place: 'login', email: addr, at, n, ...(covered ? { hid: true } : {}) });
+    keepSent({ place: sentKey, email: addr, at, n, ...(covered ? { hid: true } : {}) });
     setSends(n); setEmail(addr); setHid(covered); setSentAt(at); setNow(Date.now()); setStep('code'); tried.current = '';
     if (again) { setCode(''); setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.')); }
   }
   async function verify(token: string) {
     if (lock.current || token.length !== 6) return;
     lock.current = true; tried.current = token; setBusy(true); setMsg(null);
-    const sb = supabaseBrowser(), out = keepCut('login', token), before = out.again || cut.current === token;
+    const sb = supabaseBrowser(), out = keepCut(sentKey, token), before = out.again || cut.current === token;
     const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' }), user = error ? await linkUsed(sb, email) : data.user;
     if (error && !user) {
       lock.current = false; setBusy(false);
@@ -85,6 +88,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     dropSent();
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, user, lang);
+    if (entry) document.cookie = `nf_mode=${entryMode(entry)}; path=/; max-age=31536000; SameSite=Lax`;
     // This tab was another account's until now (its sign-in had ended): a new load, and nothing of its pages is left here.
     if (pageUid() && pageUid() !== user?.id) { location.replace(place(next)); return; }
     router.replace(place(next)); router.refresh();
@@ -92,7 +96,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   const left = Math.max(0, WAIT - Math.floor((now - sentAt) / 1000));
   // No more codes this hour, but the last one may still be good (it came to another phone, or this page was closed): its field.
   const haveCode = () => {
-    const x = { place: 'login', email: email.trim() || (last ?? ''), at: Date.now() - WAIT * 1000, n: 2, ...(email.trim() ? {} : { hid: true }) };
+    const x = { place: sentKey, email: email.trim() || (last ?? ''), at: Date.now() - WAIT * 1000, n: 2, ...(email.trim() ? {} : { hid: true }) };
     keepSent(x); setEmail(x.email); setHid(Boolean(x.hid)); setSentAt(x.at); setSends(x.n); setNow(Date.now()); setMsg(null); setMany(false); setStep('code');
   };
 
@@ -105,13 +109,15 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
         <button type="button" className="btn ghost sm" onClick={() => { setLast(null); try { localStorage.removeItem(LAST); } catch { /* */ } }}>{t('Use another email')}</button>
       </div>}
       {!(last && !email) && <>
-        <label className="f">{t('Email')}<input className="inp login-inp" name="email" type="email" inputMode="email" required value={email} onChange={(e) => { setEmail(e.target.value); setMany(false); }} autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="you@example.com" /></label>
+        <label className="f">{t('Email')}<input className="inp login-inp" name="email" type="email" inputMode="email" required value={email} onChange={(e) => { setEmail(e.target.value); setMany(false); }} autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus={!existingOnly} placeholder="you@example.com" /></label>
         {msg && <div className="err" role="alert">{msg}</div>}
         <button className="btn" disabled={busy}>{busy ? t('Sending…') : t('Send code')}</button>
       </>}
       {last && !email && msg && <div className="err" role="alert">{msg}</div>}
       {many && <button type="button" className="btn ghost" onClick={haveCode}>{t('I have a code')}</button>}
-      <span className="mu xs">{t('We email you a 6-digit code. No password. New here? This creates your account.')}</span>
+      <span className="mu xs">{existingOnly
+        ? existingHint
+        : t('We email you a 6-digit code. No password. New here? This creates your account.')}</span>
       <span className="mu xs"><Phrase text={t('By continuing you confirm you are 18 or older and agree to the {terms} and the {privacy}.')} parts={{ terms: <a href="/terms" target="_blank">{t('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{t('Privacy Policy')}</a> }} /> {t('NovaFides is an information platform: prices, payment and the work are agreed between the client and the pro.')}</span>
     </form>
   );

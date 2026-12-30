@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import RolePrompt from '@/components/RolePrompt';
+import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
@@ -43,6 +45,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const isClient = i.client_id === me.id;
   // Who changes it: the pro on the job and the office of its company (can_bill in the database). An administrator only reads it.
   const mine = !isClient && mayBill(me, b);
+  const target = isClient ? 'client' : i.company_id && me.companies.some(c => c.id === i.company_id && c.role !== 'technician') ? 'company' : 'pro';
+  if ((mine || isClient) && await navKind(me) !== target) return <RolePrompt kind={target} back={page} />;
   // The client closed the account: nobody reads the bill on the site, is told of anything, or is reminded (0109).
   const shut = !isClient && clientGone(i);
   const [quotes, jobInvs, chats, writer] = await Promise.all([

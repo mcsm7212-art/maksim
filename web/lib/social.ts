@@ -1,6 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { getMe } from './auth';
+import { navKind } from './mode';
 import { clientArea, takesJobs } from './data';
 import { getT } from './i18n';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
@@ -53,7 +54,11 @@ function mapPosts(rows: any[], meId: string | null): PostView[] {
 export async function postsOf(proId: string, limit = 6): Promise<PostView[]> {
   if (!isLive()) return [];
   const me = await getMe();
-  const data = read<any[] | null>(await (await supabaseServer()).from('posts').select(POST_SELECT).eq('pro_id', proId).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(limit));
+  // The same account can be a colleague and a client. Filter before the limit so
+  // friends-only posts don't displace public ones when viewing the profile as a client.
+  let q = (await supabaseServer()).from('posts').select(POST_SELECT).eq('pro_id', proId);
+  if (await navKind(me) !== 'pro') q = q.eq('audience', 'public');
+  const data = read<any[] | null>(await q.order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(limit));
   return mapPosts(data ?? [], me?.id ?? null);
 }
 
@@ -63,6 +68,7 @@ export async function feed(kind: 'following' | 'discover', limit = 11, tag?: str
   const me = await getMe();
   const sb = await supabaseServer();
   let q = sb.from('posts').select(POST_SELECT).order('created_at', { ascending: false }).limit(limit);
+  if (await navKind(me) !== 'pro') q = q.eq('audience', 'public');
   if (tag && tag in POST_TAGS) q = q.eq('tag', tag);
   if (kind === 'following') {
     const ids = [...(await mySaves()).entries()].filter(([, s]) => s === 'saved').map(([id]) => id);

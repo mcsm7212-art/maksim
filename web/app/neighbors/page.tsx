@@ -1,3 +1,5 @@
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -35,6 +37,7 @@ const SCOPES = [['street', 'My street', 'Only people on the same street in my ci
 /** Clients who chose to know their neighbors: they ask each other whom they recommend and write to each other. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function Neighbors({ searchParams }: { searchParams: Promise<{ ok?: string; n?: string; p?: string; ask?: string; set?: string }> }) {
+  if (await otherRole('client')) return <RolePrompt kind="client" back="/neighbors" />;
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Neighbors')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const sp = await searchParams; const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(sp.ask === '1' ? '/neighbors?ask=1' : '/neighbors')}`);
@@ -52,7 +55,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
   const here = cut(asks, n), people = cut(list ?? [], p); const city = hood.city ?? '';
   // Neighbors see a first name with one letter; whoever has no name yet stands there under the site's own words.
   const named = Boolean(me.pro || me.name.trim());
-  const noName = named ? null : <>{tr('Your account has no name yet, so they see “{name}”.', { name: shownName(null, tr) })} <Link className="tap" href="/account#my-name">{tr('Add my name')} →</Link></>;
+  const noName = named ? null : <>{tr('Your account has no name yet, so they see “{name}”.', { name: shownName(null, tr) })} <Link className="tap" href="/account/settings#my-name">{tr('Add my name')} →</Link></>;
   const settings = (
     <ActionForm action={saveNeighbor} draft="neighbor_set" settings className="card formcard" okText keep at="/neighbors?set=1#save">
       <input type="hidden" name="was" value={s.open ? '1' : '0'} />

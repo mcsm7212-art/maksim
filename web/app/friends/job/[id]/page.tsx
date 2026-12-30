@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import LawBox from '@/components/LawBox';
@@ -33,6 +35,7 @@ const AREA = /^(?:[^\d,]+(?:, CA(?: \d{5})?)?|CA(?: \d{5})?)$/;
 /** One invite, for the two of them: what the job is, the colleague's "Yes" or "Can't make it", and after a "Yes" the
  *  address and the phone for the day. */
 export default async function InviteView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string }> }) {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back={`/friends/job/${encodeURIComponent((await params).id)}`} />;
   const { id } = await params; const sp = await searchParams;
   if (!isLive()) redirect('/friends');
   const me = await getMe(); if (!me) redirect(`/login?next=/friends/job/${id}`);

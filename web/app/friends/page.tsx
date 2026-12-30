@@ -1,10 +1,14 @@
 /* eslint-disable @next/next/no-img-element, @typescript-eslint/no-explicit-any */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
 import Figure from '@/components/Figure';
 import Fold from '@/components/Fold';
+import Network from '@/app/lounge/Network';
+import SectionIcon from '@/components/SectionIcon';
 import MoreLink from '@/components/MoreLink';
 import PostCard from '@/components/PostCard';
 import PostForm from '@/components/PostForm';
@@ -39,11 +43,19 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My pro friends')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const sp = await searchParams; // (the letter about a friend request leads to its tab: also through the sign-in)
-  const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(sp.tab ? `/friends?tab=${encodeURIComponent(sp.tab)}` : '/friends')}`);
+  const me = await getMe();
+  if (!me) {
+    const q = new URLSearchParams();
+    if (sp.tab) q.set('tab', sp.tab);
+    if (sp.v === 'mine' || sp.v === 'photos') q.set('v', sp.v);
+    if (sp.new === '1') q.set('new', '1');
+    redirect(`/login?next=${encodeURIComponent(q.size ? `/friends?${q}` : '/friends')}`);
+  }
+  if (me.pro && await otherRole('pro')) return <RolePrompt kind="pro" back="/friends" />;
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer(); const notes = sp.tab === 'friends' ? await notesTo(sb, me.id, '/friends?tab=friends') : [];
   const [row, all] = await Promise.all([
-    sb.from('pros').select('display_name, trade, custom_trade, photo_url, accent, area, online_until, colleague_chat').eq('id', me.id).single().then((r) => read<any>(r)),
+    sb.from('pros').select('display_name, trade, custom_trade, photo_url, accent, area, online_until').eq('id', me.id).single().then((r) => read<any>(r)),
     myFriends(),
   ]);
   const friends = all.filter((f) => f.kind === 'friend'), incoming = all.filter((f) => f.kind === 'incoming');
@@ -98,37 +110,23 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
 
   return (
     <section className="sec pad soc"><div className="in fr" style={{ ['--acc' as string]: acc }}>
-      <h1 className="pt">{tr('My pro friends')}</h1>
-      <p className="mu soc-why">{tr('Colleagues you know: ask them for a hand, pass them a job, and share posts and photos that only they see.')}</p>
+      <Network tr={tr} view={tab === 'feed' ? (view === 'mine' ? 'posts' : view) : tab} verified={verified}
+        counts={{ news, friends: friends.length, helpers: helpers.length, posts: counts.posts, photos: counts.friendPhotos.length }} />
       {/* my card */}
       <header className="card fr-me">
         <span className="fr-me-ava"><Figure name={row?.display_name ?? me.name} accent={acc} photo={row?.photo_url} />{online && <i className="fr-on" title={tr('Online')} />}</span>
         <div className="fr-me-t">
           <b className="fr-me-n">{row?.display_name ?? me.name}</b>
           <span className="mu sm">{label({ trade: row?.trade ?? 'plumbing', customTrade: row?.custom_trade })}{row?.area ? ` · ${row.area}` : ''}</span>
-          <Link className="tap sm" href={`/pro/${me.pro.slug}`}>👁 {tr('My page as clients see it')}</Link>
+          <Link className="tap sm" href={`/pro/${me.pro.slug}`}><SectionIcon name="me" size={16} /> {tr('My page as clients see it')}</Link>
         </div>
         <div className="fr-stats">{([[friends.length, FORMS.friends], [counts.posts, FORMS.posts], [counts.friendPhotos.length, FORMS.friendPhotos]] as const).map(([k, f], i) => <span key={i}><b>{k}</b> {nWord(k, lang, f)}</span>)}</div>
       </header>
 
-      <nav className="fr-tabs" aria-label={tr('Pro network sections')}>
-        <Link aria-current={tab === 'feed' ? 'page' : undefined} href="/friends">📰 {tr('Feed')}</Link>
-        <Link aria-current={tab === 'friends' ? 'page' : undefined} href="/friends?tab=friends" className={news ? 'pulse-green' : undefined}>🤝 {tr('Friends')} <span className="mu">{friends.length}</span>{news > 0 && <span className="badge ok">+{news}</span>}</Link>
-        <Link aria-current={tab === 'helpers' ? 'page' : undefined} href="/friends?tab=helpers">🧰 {tr('Pros I need')} <span className="mu">{helpers.length}</span></Link>
-        <Link aria-current={tab === 'stores' ? 'page' : undefined} href="/friends?tab=stores">🏪 {tr('Stores')}</Link>
-        <Link aria-current={tab === 'tools' ? 'page' : undefined} href="/friends?tab=tools">🔧 {tr('Tools')}</Link>
-        <Link href="/lounge" title={tr('Talk, a hand on a job and jobs to pass, with all checked pros.')}>🛠 {tr('Pro Lounge')}</Link>
-      </nav>
-
       {tab === 'feed' && <div className="fr-grid">
         {/* the feed comes first in the page (on a phone it stands above the short list of friends); a wide screen shows it on the right */}
         <div className="fr-main">
-          <Fold label={tr('Share with your friends')} id="new" open={sp.new === '1' || (!shown.length && view !== 'photos')}><PostForm friends waits={!verified} /></Fold>
-          <nav className="chips" aria-label={tr('Which posts')}>
-            <Link className="chip" aria-current={(view === 'feed') ? 'true' : undefined} href="/friends">{tr('All posts')}</Link>
-            <Link className="chip" aria-current={(view === 'mine') ? 'true' : undefined} href="/friends?v=mine">{tr('My posts')} ({counts.posts})</Link>
-            {(counts.friendPhotos.length > 0 || view === 'photos') && <Link className="chip" aria-current={(view === 'photos') ? 'true' : undefined} href="/friends?v=photos">🔒 {tr('My photos for friends')} ({counts.friendPhotos.length})</Link>}
-          </nav>
+          <Fold label={<><SectionIcon name="plus" size={18} />{tr('Share with your friends')}</>} id="new" open={sp.new === '1'}><PostForm friends waits={!verified} /></Fold>
           {view === 'photos'
             ? (counts.friendPhotos.length
                 ? <div className="fr-photos">{counts.friendPhotos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" loading="lazy" /></a>)}</div>
@@ -152,11 +150,11 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         </section>
       </div>}
 
-      {tab === 'friends' && <FriendsTab all={all} waiting={waiting ?? []} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} mute={sp.say === 'sent' && await notesOff(me.id, 'friends')} who={sp.who} saved={sp.ok} tr={tr} lang={lang} />}
+      {tab === 'friends' && <FriendsTab all={all} waiting={waiting ?? []} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} say={sp.say} mute={sp.say === 'sent' && await notesOff(me.id, 'friends')} who={sp.who} saved={sp.ok} tr={tr} lang={lang} />}
 
       {tab === 'helpers' && <div className="fr-main">
         <div className="card fr-box">
-          <b>🧰 {tr('Pros I need')}</b>
+          <b><SectionIcon name="heart" size={17} /> {tr('Pros I need')}</b>
           <span className="mu sm">{tr('Your private list of pros from other trades: an electrician, a tile setter, a roofer you trust. Keep them here so you never lose them. Only you see this list, and the pro does not have to add you back.')}</span>
           <FindPro tab="helpers" q={q} s={search!} bring={me.pro.status === 'verified'} tr={tr} lang={lang} act={(f) => <>{helperSet.has(f.id) ? <span className="mu xs">✓ {tr('In your list')}</span>
             : <Press action={friendStep}><input type="hidden" name="do" value="need" /><input type="hidden" name="id" value={f.id} /><input type="hidden" name="back" value={findHref('helpers', q)} /><button className="btn ghost sm" aria-label={`${tr('Add to my list')}: ${f.name}`}>+ {tr('Add to my list')}</button></Press>}{line(f.id, true)}</>} />
@@ -179,7 +177,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
 
       {(tab === 'stores' || tab === 'tools') && <div className="fr-main">
         <div className="card fr-box">
-          <b>{tab === 'stores' ? '🏪' : '🔧'} {tr(tab === 'stores' ? 'Useful stores' : 'Useful tools')} · {myTrade}</b>
+          <b><SectionIcon name={tab === 'stores' ? 'store' : 'tools'} size={17} /> {tr(tab === 'stores' ? 'Useful stores' : 'Useful tools')} · {myTrade}</b>
           <span className="mu sm">{tr(tab === 'stores'
             ? 'Stores that pros of your trade recommend, with their advice. Only pros of your trade see this list and vote, so the rating is from people who do the same work.'
             : 'Tools that pros of your trade recommend, with their advice. Only pros of your trade see this list and vote, so the rating is from people who do the same work.')}</span>

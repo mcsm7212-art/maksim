@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { otherRole } from '@/lib/mode';
+import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -35,6 +37,7 @@ const licState = (f: Friend) => (f.license ? 'ok' : f.state === 'pending' ? 'pen
 /** Ask a colleague to help on a job: who, day and time, how long, what to do, the pay. Opened from a friend's row, a pro's
  *  page, a chat, one's own visit (?job=), one's request in the Lounge (?post=) or an earlier invite (?again=). */
 export default async function InvitePage({ searchParams }: { searchParams: Promise<{ to?: string; job?: string; post?: string; again?: string }> }) {
+  if (await otherRole('pro')) return <RolePrompt kind="pro" back="/friends/invite" />;
   const tr = await getT(); const lang = await getLang(); const sp = await searchParams;
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Invite a colleague to a job')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const query = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === 'string') as [string, string][]).toString();

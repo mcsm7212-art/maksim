@@ -67,10 +67,14 @@ export async function loungeOne(id: string, meId?: string | null): Promise<Loung
   const data = read<any>(await (await supabaseServer()).from('lounge_posts').select(LOUNGE_ONE).eq('id', id).maybeSingle());
   return data ? loungeRow(meId)(data) : null;
 }
-export async function loungeFeed(kind?: string | null, meId?: string | null, limit = 11): Promise<LoungePost[]> {
-  if (!isLive()) return [];
+export async function loungeFeed(kind?: string | null, meId?: string | null, limit = 11, mine = false): Promise<LoungePost[]> {
+  if (!isLive() || (mine && !meId)) return [];
   const sb = await supabaseServer();
-  const base = () => sb.from('lounge_posts').select(LOUNGE).order('created_at', { ascending: false }).limit(limit);
+  // Filter by the signed-in author before limiting any of the lists, including ranked ideas and open requests.
+  const base = (size = limit) => {
+    const q = sb.from('lounge_posts').select(LOUNGE);
+    return (mine ? q.eq('pro_id', meId!) : q).order('created_at', { ascending: false }).order('id').limit(size);
+  };
   // Requests for a hand and jobs to pass: the ones still open first (not settled, the day not passed). Asked for by
   // themselves: many newer ones that are settled must not push an open one out of the list.
   if (kind === 'help' || kind === 'handoff') {
@@ -81,7 +85,7 @@ export async function loungeFeed(kind?: string | null, meId?: string | null, lim
   }
   // ideas: the most wanted first, among the newest two hundred (the votes are counted when a post is read); one more tells
   // the page that there are older ones
-  if (kind === 'idea') return (read<any[] | null>(await sb.from('lounge_posts').select(LOUNGE).eq('kind', kind).order('created_at', { ascending: false }).limit(MOST + 1)) ?? []).map(loungeRow(meId))
+  if (kind === 'idea') return (read<any[] | null>(await base(MOST + 1).eq('kind', kind)) ?? []).map(loungeRow(meId))
     .sort((a, b) => b.votes - a.votes || b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
   return (read<any[] | null>(await (kind === 'talk' ? base().eq('kind', kind) : base())) ?? []).map(loungeRow(meId));
 }

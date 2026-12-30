@@ -64,7 +64,7 @@ export default async function Removed({ searchParams }: { searchParams: Promise<
     </article>);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 680 }}>
-      <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
+      <div className="eyebrow"><Link href="/account/settings">{tr('Settings')}</Link></div>
       <h1 className="pt">{tr('Removed posts and comments')}</h1>
       <p className="mu">{tr('A person decides what is removed, not a program. If you do not agree, ask once to look again: the answer comes within 3 business days.')} <Link href="/rules#community">{tr('Rules for posts and comments')}</Link></p>
       {shut && <div className="list" style={{ marginBottom: 18 }}><AskCheck kind="pro" id={me.id} tr={tr} lang={lang} />
