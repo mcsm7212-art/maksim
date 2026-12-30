@@ -1,0 +1,76 @@
+.nf-guide-strip,.nf-guide-review{border:1px solid var(--line);border-radius:16px;padding:12px 15px;margin-block:12px;color:var(--ink);background:linear-gradient(115deg,#c48e5c12,transparent),var(--card);font-size:15px;line-height:1.42}
+.nf-guide-strip,.nf-guide-line,.nf-guide-tools,.nf-guide-off,.nf-guide-choices{display:flex;align-items:center;gap:10px}
+.nf-guide-off{justify-content:flex-end}
+.nf-guide-tools{gap:2px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+.nf-guide-copy{flex:1;min-width:0;overflow-wrap:anywhere}
+img.nf-guide-face{object-fit:contain;display:block;width:56px;height:auto;aspect-ratio:8/7;flex:none;pointer-events:none;user-select:none}
+.nf-guide-line .nf-guide-face{width:38px}
+.nf-guide-quiet{color:var(--mu);font-size:13px;max-width:90px;line-height:1.25}
+button.nf-guide-btn,button.nf-guide-link,.nf-guide-choices button{display:inline-flex;align-items:center;justify-content:center;text-align:center;min-width:40px;min-height:40px;background:none;border:0;border-radius:12px;padding:5px;color:var(--cu-l);font:inherit;font-size:14px;cursor:pointer}
+.nf-guide-choices{flex-wrap:wrap;gap:7px;margin-top:6px}
+.nf-guide-choices button,.hs-stu .nf-guide-choices button{min-height:42px;padding:8px 12px;font-size:14px;font-weight:600;border:1px solid var(--line);border-radius:11px;color:var(--ink);line-height:1.28}
+.nf-guide-choices button:is(:hover,[aria-pressed=true]),.hs-stu .nf-guide-choices button:is(:hover,[aria-pressed=true]){background:#ffd2a9;border-color:#ffd2a9;color:#2c1707}
+.nf-guide-review small{display:block;margin-top:7px;color:var(--mu);font-size:14px;line-height:1.35}
+button.nf-guide-link{text-decoration:underline;text-underline-offset:3px}
+button.nf-guide-btn:hover,button.nf-guide-link:hover{background:#d2966024}
+.hs-stu .nf-guide-room{background:none;padding:9px 0 0;margin:8px 0;border:none;border-top:1px solid var(--line);border-radius:0;--cu-l:#fac89c}
+.hs-stu .nf-guide-btn,.hs-stu .nf-guide-link{display:flex;align-items:center;justify-content:center;color:var(--cu-l);padding:4px}
+.hs-stu .nf-guide-room .nf-guide-choices button{padding:8px 10px}
+.nf-guide-room .nf-guide-line{gap:7px}
+@media(max-width:620px){
+ .nf-guide-strip,.nf-guide-review{padding:10px;gap:6px}
+ .nf-guide-strip .nf-guide-face{width:46px}
+ .nf-guide-strip .nf-guide-tools{flex:0 0 40px;flex-direction:column}
+ .nf-guide-strip:has(.nf-guide-quiet){flex-wrap:wrap}
+ .nf-guide-choices button{font-size:14px;min-height:44px}
+}
+.nf-room-title,.nf-room-strip{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.house .nf-room-title{padding-bottom:9px;min-height:58px}
+.house .nf-room-title h2{margin:0}
+.nf-room-strip{font-size:14px;line-height:1.35;max-width:58%;color:var(--mu);text-wrap:pretty}
+.nf-room-strip .nf-guide-face{width:49px}
+.nf-glider{position:absolute;left:0;top:0;width:clamp(92px,8.6vw,126px);aspect-ratio:8/7;pointer-events:none;z-index:1;user-select:none;filter:drop-shadow(0 4px 6px #19100535)}
+.nf-glider img.nf-guide-face{width:100%}
+.hs-stu:is(.hs-full,.drag) .nf-glider,.hs-st.drag .nf-glider{display:none}
+@media(max-width:900px){
+  .nf-room-title{flex-direction:column;align-items:stretch;gap:4px}
+  .nf-room-strip{max-width:none;gap:6px}
+  .nf-room-strip .nf-guide-tools{flex:0 0 82px}
+  .nf-room-title .nf-guide-off{align-self:flex-start}
+  .nf-glider{display:none}
+}
+@media(prefers-reduced-motion:reduce){.nf-glider{display:none}}
+.nf-navigation{width:min(58%,650px);min-width:0}
+.nf-navigation .nf-room-strip{max-width:none;gap:8px}
+.nf-navigation .nf-guide-tools{flex:0 0 auto;flex-wrap:nowrap}
+.nf-navigation .nf-guide-open{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:none;cursor:pointer;border:0;text-align:left;padding:5px 8px;color:var(--ink);font:inherit;font-weight:600;border-radius:10px;flex:1}
+.nf-guide-open span:last-child{color:var(--cu-l);font-size:20px;line-height:1}
+.nf-guide-open:is(:hover,[aria-expanded=true]){background:#c48e5c14}
+#nf-nav-guide:not([hidden]){display:flex;flex-wrap:wrap;gap:7px;padding:8px 0}
+#nf-nav-guide :is(button,a){display:inline-flex;align-items:center;justify-content:center;color:var(--ink);background:var(--card);min-height:44px;padding:9px 13px;font-size:14px;font-weight:600;border:1px solid var(--line);border-radius:13px;cursor:pointer;text-decoration:none}
+#nf-nav-guide :is(button,a):is(:hover,:focus-visible){background:#ffd2a9;color:#2c1707}
+.nf-voice{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;max-width:116px;gap:1px}
+.nf-voice button.nf-voice-switch,.hs-stu .nf-voice button.nf-voice-switch{display:inline-flex;align-items:center;justify-content:center;min-height:38px;gap:4px;padding:6px 8px;background:#d2966014;border:1px solid #d2966055;border-radius:12px;color:var(--cu-l);font-weight:600;line-height:1.2;font-size:12px;white-space:nowrap}
+.nf-voice button.nf-voice-switch[aria-pressed=true],.hs-stu .nf-voice button.nf-voice-switch[aria-pressed=true]{background:#ffd2a9;color:#3a200e}
+.nf-guide-review .nf-guide-line{flex-wrap:wrap}
+.nf-guide-review .nf-guide-copy{min-width:min(126px,75%)}
+@media(max-width:900px){
+  .nf-navigation{width:100%}
+  .nf-navigation .nf-room-strip .nf-guide-face{width:48px}
+  .nf-voice .nf-guide-btn:not(.nf-voice-switch){display:none}
+  .nf-voice{max-width:72px}
+  button.nf-guide-btn,.nf-voice button.nf-voice-switch,.hs-stu .nf-voice button.nf-voice-switch{min-height:44px}
+  .nf-guide-strip .nf-guide-tools{flex-basis:64px}
+  .nf-navigation .nf-guide-open{padding:4px;gap:3px}
+}
+.nf-item-help{display:flex;align-items:center;color:var(--ink);gap:7px;margin:0 0 8px;font-size:14px;line-height:1.3;--cu-l:#f9c599}
+.nf-item-help .nf-guide-face{width:40px}
+.nf-item-help span{min-width:0;flex:1}
+.nf-item-help .nf-voice{flex:none}
+.nf-item-help .nf-voice button:not(.nf-voice-switch){display:none}
+/* Give the question and its action space without covering the selected fixture. */
+@media(max-width:900px){
+  .hs-pane .hs-match:has(.nf-guide-room){max-height:calc(100% - 105px)}
+  .hs-pane .hs-match:has(.nf-guide-room) .hs-results{position:sticky;bottom:0;z-index:1;box-shadow:0 7px 0 6px #211b19}
+  .hs-pane .hs-match:has(.nf-guide-room){scroll-padding-bottom:62px}
+}

@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import { acceptQuote, askNewQuote, declineQuote, withdrawQuote } from '@/app/orders/actions';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
-import { usd } from '@/lib/money';
+import { cents, usd } from '@/lib/money';
+import QuoteLines from './quote-map/QuoteLines';
 import { QUOTE_CLOSED } from '@/lib/stopped';
 import { agoWords, dayWords, momentDayWords, pacificToday } from '@/lib/time';
 import { lengthWords } from '@/lib/visit-length';
@@ -82,6 +83,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
   const fields: Record<string, string> = { id: q.id, conv: q.conv, ...(back ? { back } : {}) }, base = Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
   const d = q.prev && q.version > 1 ? changes(q.prev, q) : null;
   const total = usd(q.total);
+  const delta = d && q.prev ? cents(q.total - q.prev.total) : 0;
   const decided = q.decidedAt ? momentDayWords(q.decidedAt, lang) : '';
   const ver = q.version > 1 ? ` (${t('version {n}', { n: q.version })})` : '';
   // Why it is not open any more. A quote for a new job from before the reason was kept was closed by one thing only: its pro's page was stopped.
@@ -105,16 +107,14 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
         : <LicenseTag license={q.license} tr={t} className="lic-tag xs" />}
       {open && q.firm && <div className="sm">🏢 {t('This quote is from {company}: their office gets the order.', { company: q.firm })}</div>}
       {d && q.prev && (d.added.length + d.removed.length + d.changed.length > 0 || q.prev.total !== q.total) && <div className="qdiff sm">
-        <div><b>{t('Changes since version {n}', { n: q.prev.version })}:</b> {t('total')} {usd(q.prev.total)} → <b>{total}</b></div>
+        <div><b>{t('Changes since version {n}', { n: q.prev.version })}:</b> {t('total')} {usd(q.prev.total)} → <b>{total}</b>{delta !== 0 && <span> ({delta > 0 ? '+' : ''}{usd(delta)})</span>}</div>
         {d.added.length > 0 && <div>+ {t('Added')}: {d.added.map((l) => `${say(l.label)} ${usd(signed(l))}`).join('; ')}</div>}
         {d.removed.length > 0 && <div>− {t('Removed')}: {d.removed.map((l) => `${say(l.label)} ${usd(signed(l))}`).join('; ')}</div>}
         {d.changed.length > 0 && <div>± {t('Changed')}: {d.changed.map(([o, n]) => `${say(n.label)} ${usd(signed(o))} → ${usd(signed(n))}`).join('; ')}</div>}
       </div>}
-      <table className="qtable"><tbody>
-        {/* on a phone the kind moves under the line's name, so neither column breaks a word */}
-        {q.lines.map((l, i) => <tr key={i}><td className="mu xs qk">{t(LINE_KINDS[l.kind] ?? 'Other')}</td><td><span lang={own(l.label)}>{say(l.label)}</span><span className="qk2 mu xs">{t(LINE_KINDS[l.kind] ?? 'Other')}</span></td><td className="r">{usd(signed(l))}</td></tr>)}
-        <tr className="tot"><td className="qk" /><td>{t('Total')}</td><td className="r">{total}</td></tr>
-      </tbody></table>
+      <QuoteLines key={q.id} service={role === 'client' ? q.service : undefined} lang={lang}
+        total={total} totalName={t('Total')} lines={q.lines.map(l => ({ ...l, name: say(l.label), nameLang: own(l.label),
+          kindName: t(LINE_KINDS[l.kind] ?? 'Other'), amountText: usd(signed(l)) }))} />
       {(q.hours || q.duration) && <div className="sm">⏱ <span className="mu">{t('About how long')}:</span> {q.hours ? <b>{lengthWords(q.hours, lang)}</b> : <b lang="en">{q.duration}</b>}</div>}
       {/* the chosen service's own need for a permit comes first: an earlier "No" for the job without a service must not say
           "no permit needed" on a version for a service that always needs one (Codex Part 6 review 30) */}

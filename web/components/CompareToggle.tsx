@@ -95,7 +95,7 @@ const short = (x: Item, all: Item[]) => {
 };
 
 /** `svc`: the job being searched, so the comparison opens on that job's prices. */
-export function CompareBar({ label, svc, loc }: { label: string; svc?: string | null; loc?: string }) {
+export function CompareBar({ label, svc, loc, houseKey }: { label: string; svc?: string | null; loc?: string; houseKey?: string }) {
   const t = useT(); const items = useItems();
   // The space kept at the end of the page, under the footer of the site, follows the bar's real height (long names or the limit line wrap it),
   // so the fixed bar never covers the last lines; the CSS heights stay as the first guess.
@@ -111,7 +111,7 @@ export function CompareBar({ label, svc, loc }: { label: string; svc?: string | 
     <div className="cmp-bar" role="region" aria-label={label} ref={bar}>
       {/* First names; two pros with the same first name also get the first letter of the last name. */}
       <span className="sm cmp-names">{items.map((x) => short(x, items)).join(' · ')}</span>
-      {items.length >= 2 ? <a className="btn sm" href={`/compare?p=${items.map((x) => x.slug).join(',')}${svc ? `&svc=${encodeURIComponent(svc)}` : ''}${loc ? `&loc=${encodeURIComponent(loc)}` : ''}`}>{t('Compare')} ({items.length}) →</a> : <span className="mu xs">{t('Pick one more pro')}</span>}
+      {items.length >= 2 ? <a className="btn sm" href={`/compare?p=${items.map((x) => x.slug).join(',')}${svc ? `&svc=${encodeURIComponent(svc)}` : ''}${loc ? `&loc=${encodeURIComponent(loc)}` : ''}${houseKey ? `&h=${encodeURIComponent(houseKey)}` : ''}`}>{t('Compare')} ({items.length}) →</a> : <span className="mu xs">{t('Pick one more pro')}</span>}
       <button type="button" className="linkbtn xs" onClick={() => write([])} aria-label={t('Clear comparison')} title={t('Clear comparison')}>✕</button>
       {/* Said in words, not only in a tooltip: on a phone or with a keyboard the greyed-out boxes explain nothing. */}
       {items.length >= 3 && <span className="mu xs cmp-max" role="status">{t('You can compare up to 3 pros')}</span>}

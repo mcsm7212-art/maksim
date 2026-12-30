@@ -1,3 +1,7 @@
+import { JOB_DANGER } from '@/lib/job-danger';
+import StepHint from '@/components/guide/StepHint';
+import { guideKey } from '@/lib/guide-context';
+import { GuideReview } from '@/components/guide/GuideReview';
 import { otherRole } from '@/lib/mode';
 import RolePrompt from '@/components/RolePrompt';
 import { JOBS_COUNTER_MIN, showStars } from '@/lib/levels';
@@ -43,6 +47,9 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   // Picked, but not in the lists now (left, hidden, stopped): the page says so and takes them out of the picks of this browser.
   const gone = asked.filter((_, i) => !now[i] || !open.some((p) => p.slug === now[i]));
   const svc = one(sp.svc) ? serviceById(one(sp.svc)) : undefined;
+  const houseKey = guideKey(svc?.id, sp.h);
+  const context: Record<string, string> = houseKey ? { h: houseKey } : {};
+  const suffix = houseKey ? `&h=${encodeURIComponent(houseKey)}` : '';
   const city = sp.loc ? placeForLink(sp.loc) : '';
   const place: Record<string, string> = city ? { loc: city } : {};
   const where = city ? `&loc=${encodeURIComponent(city)}` : '';
@@ -51,7 +58,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const does = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
   // A smallest job of $1,000 or more without a license: every job needs one, so the pro takes none (as on the booking page).
   const profile = (p: Pro) => {
-    const params = new URLSearchParams({ ...(svc && offers(p) ? { svc: svc.id } : {}), ...place });
+    const params = new URLSearchParams({ ...(svc && offers(p) ? { svc: svc.id, ...context } : {}), ...place });
     return `/pro/${p.slug}${params.size ? `?${params}` : ''}`;
   };
   const big = (p: Pro) => p.trade !== 'handyman' && Boolean(p.license);
@@ -163,11 +170,13 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr('Side by side')}</div><h1 className="pt">{tr('Compare pros')}{svc ? `: ${svcName(svc, lang)}` : ''}</h1>
       {gone.length > 0 && <CompareGone slugs={gone} />}
-      {pros.length < 2 ? <div className="card empty">{pros[0] ? tr('Pick one more pro to compare with {name}.', { name: pros[0].name }) : tr('Pick 2 or 3 pros in the search with “Compare”.')} <Link href={`/search?${new URLSearchParams({ ...(svc ? { svc: svc.id } : pros[0] ? { trade: pros[0].trade } : {}), ...place, new: '1' })}`}>{tr('Find a pro')}</Link></div> :
+      {!JOB_DANGER[svc?.id ?? ''] && <StepHint lang={lang} step={pros.length < 2 ? 'shortlist' : svc && pros.every(offers) ? 'compare' : common.length ? 'sameJob' : 'compareJobs'} />}
+      {svc && houseKey && <GuideReview lang={lang} svc={svc.id} houseKey={houseKey}/>}
+      {pros.length < 2 ? <div className="card empty">{pros[0] ? tr('Pick one more pro to compare with {name}.', { name: pros[0].name }) : tr('Pick 2 or 3 pros in the search with “Compare”.')} <Link href={`/search?${new URLSearchParams({ ...(svc ? { svc: svc.id, ...context } : pros[0] ? { trade: pros[0].trade } : {}), ...place, new: '1' })}`}>{tr('Find a pro')}</Link></div> :
       <>
       {common.length > 0 && <div className="chips cmp-svc" role="group" aria-label={tr('Compare the price for one job')}>
         <span className="mu xs">{tr('Compare the price for one job')}:</span>
-        {common.map((id) => <Link key={id} className="chip" aria-current={svc?.id === id ? 'true' : undefined} href={`/compare?p=${pros.map((p) => p.slug).join(',')}&svc=${id}${where}`}>{svcName(serviceById(id), lang)}</Link>)}
+        {common.map((id) => <Link key={id} className="chip" aria-current={svc?.id === id ? 'true' : undefined} href={`/compare?p=${pros.map((p) => p.slug).join(',')}&svc=${id}${where}${id === svc?.id ? suffix : ''}`}>{svcName(serviceById(id), lang)}</Link>)}
       </div>}
       {(win.price || win.soon || win.rating) && <div className="card cmp-sum">
         {win.price && <span>💵 {tr('Lowest price for this job')}: <b>{nameOf(win.price)?.name}</b></span>}
@@ -185,11 +194,11 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
         <tbody>
           {rows.map(([label, cell]) => <tr key={label}><th scope="row" className="mu sm">{label}</th>{pros.map((p) => <td key={p.id}>{cell(p)}</td>)}</tr>)}
           {/* A pro who cannot take the chosen job gets their profile, not a request without the job. */}
-          <tr><th scope="row"><span className="sr-only">{tr('Request a time')}</span></th>{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting && offers(p) ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc ? `&svc=${svc.id}` : ''}${where}`}>{tr('Request a time')}</Link> : <Link className="btn ghost sm" href={profile(p)}>{tr('Open profile')}</Link>}</td>)}</tr>
+          <tr><th scope="row"><span className="sr-only">{tr('Request a time')}</span></th>{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting && offers(p) ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc ? `&svc=${svc.id}${suffix}` : ''}${where}`}>{tr('Request a time')}</Link> : <Link className="btn ghost sm" href={profile(p)}>{tr('Open profile')}</Link>}</td>)}</tr>
         </tbody>
       </table></div>
       {several.length > 1 && <div className="card ask-many"><span className="sm">{several.length < pros.length ? <>{tr('Only these pros get it')}: <b>{several.map((p) => p.name).join(', ')}</b></> : tr('One request to all of them: each answers in a chat of their own.')}</span>
-        <Link className="btn sm wrapbtn" href={`/ask?${new URLSearchParams({ trade: oneTrade, ...place, ...(svc ? { svc: svc.id, q: svcName(svc, lang) } : {}), pros: several.map((p) => p.slug).join(',') })}`}>{tr('Ask up to 3 at once')}</Link></div>}</>}
+        <Link className="btn sm wrapbtn" href={`/ask?${new URLSearchParams({ trade: oneTrade, ...place, ...(svc ? { svc: svc.id, ...context, q: svcName(svc, lang) } : {}), pros: several.map((p) => p.slug).join(',') })}`}>{tr('Ask up to 3 at once')}</Link></div>}</>}
       <p className="mu xs" style={{ marginTop: 12 }}>{tr('Checks show what NovaFides looked at on the date shown; they are not a guarantee.')}</p>
     </div></section>
   );

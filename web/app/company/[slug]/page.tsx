@@ -12,6 +12,7 @@ import { takesVisits } from '@/lib/pro-price';
 import Stars from '@/components/Stars';
 import { canTakeJob, priceUnit, serviceById, TRADES, usd } from '@/lib/catalog';
 import { getMe } from '@/lib/auth';
+import { guideKey } from '@/lib/guide-context';
 import { navKind } from '@/lib/mode';
 import { getCompany, listPros, movedTo, openSlots, withBusy } from '@/lib/data';
 import { jobWords } from '@/lib/job-name';
@@ -119,6 +120,9 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   // The job the client came with (?svc=…, from the results or a link). Only a one-person business works without a
   // license: a job that needs one is not theirs, one line says so and the page stays as it is without the job.
   const asked = serviceById([sp.svc].flat()[0] ?? '');
+  const houseKey = hiring && sp.h ? guideKey(asked?.id, sp.h) : undefined;
+  // A company lists many jobs. Keep the room only for the one the visitor picked.
+  const room = (id?: string) => houseKey && id === asked?.id ? `&h=${encodeURIComponent(houseKey)}` : '';
   const beyond = Boolean(asked && !c.license && (team.length ? !team.some((p) => mayTake(p, asked.id)) : !canTakeJob(c, asked)));
   const svc = beyond ? undefined : asked;
   // Who does it, and the lowest price they set. As in the results, those taking jobs now speak for the company, not a
@@ -150,7 +154,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const reviews = latest.map((r) => ({ ...r, service: (extra.find((x) => x.id === r.id)?.review_job as string | null) ?? r.service }));
   const solo = team.length === 1 ? seen[0] ?? null : null;
   /** The office's request form, with the job already chosen in it. */
-  const office = (id?: string) => `/book?company=${c.slug}${id ? `&svc=${id}` : ''}${where}`;
+  const office = (id?: string) => `/book?company=${c.slug}${id ? `&svc=${id}` : ''}${where}${room(id)}`;
   const paused = closed ? tr('New visits open after NovaFides has approved the company.')
     : !team.length ? tr('This company has no checked technician here yet, so a visit cannot be requested. Ask the office in the chat who can come.') : solo ? tr('{name} is not taking new jobs right now. You can still chat with the office.', { name: callName(solo.name) })
     : tr('No technician is taking new jobs right now. You can still chat with the office.');
@@ -176,7 +180,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
       <div className="co-ways">
         {bookable.length > 0 && !elsewhere && <Link className="btn" href={office(svc.id)}>{solo ? tr('Request a visit') : tr('Let the office choose')} <Icon name="arrow" /></Link>}
         {/* Nobody here for this job now: the others who do it. */}
-        {!ready.length ? <Link className="btn ghost" href={`/search?svc=${svc.id}${where}`}>{tr('Other pros for this job')}&nbsp;→</Link>
+        {!ready.length ? <Link className="btn ghost" href={`/search?svc=${svc.id}${where}${room(svc.id)}`}>{tr('Other pros for this job')}&nbsp;→</Link>
           : !solo && <a className="btn ghost" href="#team">{tr('Choose a technician yourself')}&nbsp;↓</a>}
       </div>
       {!(elsewhere && bookable.length > 0) && <span className="mu xs">{bookable.length > 0 ? officeSays : paused} {bookable.length > 0 && estimate}</span>}
@@ -225,7 +229,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     <div className={`themed ${theme === 'light' ? 'light' : c.base}`} style={{ ['--acc' as string]: c.accent, minHeight: '70vh' }}>
       {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />}
       <div className="pad"><div className="in" style={{ paddingBottom: 40 }}>
-        {hiring && <div className="backrow"><BackToResults fallback={asked ? `/search?svc=${asked.id}${where}` : `/search?trade=${c.trade}${where}`} /></div>}
+        {hiring && <div className="backrow"><BackToResults fallback={asked ? `/search?svc=${asked.id}${where}${room(asked.id)}` : `/search?trade=${c.trade}${where}`} /></div>}
         {chatNote && <p className="note sm" id="chat-note" role="status" style={{ marginTop: 12 }}>{chatNote}{chatWhy === 'signin' && <> <Link href={signInAgain(`/company/${c.slug}`, 'office')}>{tr('Sign in')}&nbsp;→</Link></>}</p>}
         {closed && (refusal ? <div style={{ marginTop: 14 }}><AskCheck kind="company" id={c.id} tr={tr} lang={lang} mayAsk={me?.companies.find((x) => x.id === c.id)?.role === 'owner'} number={row?.license_no} /></div>
           : <p className="note sm" role="note" style={{ marginTop: 14 }}>{closed === 'pending' ? tr('Clients do not see this page yet: NovaFides is checking the company.') : `${tr('Clients do not see this page now')}.`}</p>)}
@@ -243,7 +247,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                 {c.license && row?.license_checked_at && <span className="hchk">{tr('license checked {date}', { date: monthLabel(row.license_checked_at, lang) })}</span>}</div>
             </div>
           </div>
-          {hiring && beyond && <p className="note sm co-beyond">{tr('In California “{job}” needs a contractor license, so {name} can’t take it.', { job: svcName(asked, lang), name: c.name })} <Link href={`/search?svc=${asked!.id}${where}`}>{tr('Who can take it')}&nbsp;→</Link></p>}
+          {hiring && beyond && <p className="note sm co-beyond">{tr('In California “{job}” needs a contractor license, so {name} can’t take it.', { job: svcName(asked, lang), name: c.name })} <Link href={`/search?svc=${asked!.id}${where}${room(asked!.id)}`}>{tr('Who can take it')}&nbsp;→</Link></p>}
           {jobBox ? <>{jobBox}{chat}{about}</> : <>
             {about}
             {/* Nobody to book: one card says so, instead of two ways to ask for a visit that lead nowhere. One technician: that
@@ -290,7 +294,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           {/* With a job chosen: first those who do it, with their own price for it, then the rest of the team. */}
           {svc && able.length > 0 && !solo && <p className="mu sm" style={{ marginTop: -6 }}>{svcName(svc, lang)}: {nForm(able.length, lang, FORMS.techsDo)}</p>}
           <div className="list">
-            {able.map((p) => <ProCard key={p.id} pro={p} loc={city} serviceId={svc!.id} next={openSlots(p, 7)[0] ?? null} showNext={hiring && !closed} />)}
+            {able.map((p) => <ProCard key={p.id} pro={p} loc={city} serviceId={svc!.id} houseKey={houseKey} next={openSlots(p, 7)[0] ?? null} showNext={hiring && !closed} />)}
             {svc && !solo && !elsewhere && rest.length > 0 && <h3 className="res-part">{able.length ? tr('Others on the team: this job is not in their list') : tr('They do not list this job, but they may take it: ask.')}</h3>}
             {rest.map((p) => <ProCard key={p.id} pro={p} loc={city} next={openSlots(p, 7)[0] ?? null} showNext={hiring && !closed} />)}
           </div>
@@ -314,7 +318,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             {hiring && <p className="mu xs" style={{ marginTop: -6 }}>{tr('The lowest price a technician here set for the job: the request goes to that technician. The exact price is agreed in a quote before work starts; sales tax on materials may be added.')}</p>}
             <div className="card co-prices">
               {prices.map((p) => (
-                <Link key={p.id} href={hiring ? `/book?pro=${p.pro.slug}&svc=${p.id}${where}` : `/pro/${p.pro.slug}?svc=${p.id}${where}#prices`}>
+                <Link key={p.id} href={hiring ? `/book?pro=${p.pro.slug}&svc=${p.id}${where}${room(p.id)}` : `/pro/${p.pro.slug}?svc=${p.id}${where}#prices`}>
                   <span>{p.name}<br /><span className="mu xs">{tr('price set by {name}', { name: p.pro.name })}{p.min != null ? ` · ${tr('Takes jobs from {sum}', { sum: usd(p.min) })}` : ''}</span></span>
                   <b className="num">{tr('from')} {usd(p.price)}{per(p.id)}</b>
                 </Link>

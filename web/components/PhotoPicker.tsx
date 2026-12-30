@@ -16,8 +16,10 @@ const asText = (b: Blob) => new Promise<string>((ok, bad) => { const r = new Fil
 const asFile = (x: string) => new File([Uint8Array.from(atob(x.slice(x.indexOf(',') + 1)), (c) => c.charCodeAt(0))], 'photo.jpg', { type: 'image/jpeg' });
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
-export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, tabKey: ownKey, draft, restore, given, lazy, saved, disabled, closed }: {
+export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, tabKey: ownKey, draft, restore, given, lazy, saved, disabled, closed, renderExtra }: {
   name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[], urls: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
+  /** Optional local editor. Accepted copies go through the same validation, limits and upload queue. */
+  renderExtra?: (add: (file: File) => void) => React.ReactNode;
   /** The photos of a form that is not sent yet stay in this tab under this key (sessionStorage) and come back after a reload: the
    *  addresses of those that went up, and a small copy of each one that waits here: for the sign-in (`lazy`: a guest goes to the mail
    *  program for the code, and the phone loads the page again), or because it did not go up. Those that cannot come back are said here, and the picker is marked
@@ -122,7 +124,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   // "Uploading…" sent the form without the photo, and a second pick while the first was going was forgotten).
   const jobs = useRef(new Set<Promise<void>>());
   const fails = useRef(0); // rounds of uploads so far that lost a photo or left one waiting (a form that waited for one does not send after it)
-  async function pick(list: FileList | null) {
+  async function pick(list: FileList | File[] | null) {
     if (!list?.length) return;
     // A one-photo picker takes a new photo once the last one is up (its input waits meanwhile): a photo that went up
     // while a newer pick replaced it, and the newer one then failed, could leave the form without either.
@@ -234,6 +236,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
         <input type="file" accept="image/*" multiple={max > 1} disabled={(max === 1 && busy) || disabled} onChange={(e) => { pick(e.target.files); e.target.value = ''; }} required={required && !items.some((i) => i.url || i.file)} />
         <span><b>{busy ? t('Uploading…') : label}</b><br /><span className="mu xs">{max > 1 ? t('{n} of up to {max} photos', { n: items.length, max }) : items.length ? t('Tap to replace') : t('JPG or PNG from your phone')}</span></span>
       </label>
+      {!disabled && items.length < max && renderExtra?.((file) => { void pick([file]); })}
       {items.length > 0 && (
         <div className="works" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(84px,1fr))' }}>
           {items.map((it, n) => (

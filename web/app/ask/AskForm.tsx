@@ -6,7 +6,8 @@ import { askEstimate } from './actions';
 import { askPlace } from '@/lib/ask-site';
 import { useT } from '@/components/I18n';
 import FormError from '@/components/FormError';
-import PhotoPicker from '@/components/PhotoPicker';
+import GuidePhotos from '@/components/guide/GuidePhotos';
+import GuideDraft from '@/components/guide/GuideDraft';
 import GuestGate from '@/components/GuestGate';
 import PageOf from '@/components/PageOf';
 import DangerNote from '@/components/DangerNote';
@@ -39,7 +40,7 @@ const letters = (x: string) => (x.match(/\p{L}/gu) ?? []).length;
  *  `place`: what is odd about the place the page filled in (placeSay); `danger`: what the server read in the words the page opened with (the rules
  *  themselves, lib/danger.ts, are long: they come to the phone when there are words to read); `uid`: the account the page was made for; `trade`: "all"
  *  when the client does not know whom they need; `chosen`: ticked by the link (from the comparison). */
-export default function AskForm({ uid, trade, lines, cities, initial = '', chosen = [], guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, danger = null, jobDanger, why }: { uid?: string; trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; chosen?: string[]; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; danger?: Danger | null; /** what the chosen job tells of danger by itself, whatever is typed */ jobDanger?: Danger; why?: string[] }) {
+export default function AskForm({ uid, trade, houseKey, serviceId, lines, cities, initial = '', chosen = [], guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, danger = null, jobDanger, why }: { uid?: string; trade: string; houseKey?: string; serviceId?: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; chosen?: string[]; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; danger?: Danger | null; /** what the chosen job tells of danger by itself, whatever is typed */ jobDanger?: Danger; why?: string[] }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
   const [state, action, pending] = useActionState(careful(askEstimate, () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PICS); } catch { /* storage off */ } }), undefined);
   const base: Record<Field, string> = { text: initial, city: cities.includes(city) ? city : '', zip, my_name: '' };
@@ -166,13 +167,14 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', chose
       </label>
       {p.note && picked.includes(p.slug) && <LicenseNote words={words} pro={p.note} />}
     </div>);
-  const photos = (label: string) => <PhotoPicker key={other} name="photo_url" prefix="request" max={6} label={label} lazy={guest} tabKey={PICS} />;
+  const photos = (label: string) => <GuidePhotos key={other} name="photo_url" prefix="request" max={6} label={label} lazy={guest} tabKey={PICS} />;
   return (
     <form ref={ref} action={action} className="list" onSubmit={onSubmit} onInput={() => { mark(); save(); }} onChange={() => { mark(); save(); }} data-flush data-ask>
       <PageOf uid={uid} />
       {/* nothing is changed from the press on (inert: the photos go up first, and fields that are switched off would not be read) */}
       <fieldset className="bare" disabled={pending} inert={flushing}>
       {photoFirst && photos(t('Add a photo to your request'))}
+      {ready && houseKey && serviceId && <GuideDraft svc={serviceId} houseKey={houseKey} field="text" limit={ASK_LETTERS} />}
       <label className="f">{t(unsure ? 'What is wrong? In your own words' : 'What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} onInput={(e) => setWords(e.currentTarget.value)} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
       {risk === 'gas' ? <GasAlert t={t} more /> : risk && <DangerNote t={t} kind={risk} compact />}
       {!photoFirst && photos(t('Add photos of the problem'))}
