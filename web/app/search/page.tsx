@@ -13,6 +13,9 @@ import ProCard, { atLeast, jobPrice } from '@/components/ProCard';
 import { takesVisits } from '@/lib/pro-price';
 import SearchBox from '@/components/SearchBox';
 import SearchControls from '@/components/SearchControls';
+import { guideEnabled, guideKey } from '@/lib/guide-context';
+import { GuideReview } from '@/components/guide/GuideReview';
+import { START_LIMITS, deadlineLabel, offerDifference, slotPicker, startLimit } from '@/lib/guide-offers';
 import SearchFold from '@/components/SearchFold';
 import NotesOff from '@/components/NotesOff';
 import Press from '@/components/Press';
@@ -47,7 +50,7 @@ import { listSaves, myBlocked } from '@/lib/list-saves';
 import { replyTime } from '@/lib/reply-time';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { askDay, pacificParts, pacificToday, slotLabel } from '@/lib/time';
+import { askDay, pacificToday, slotLabel } from '@/lib/time';
 import { visionEnabled } from '@/lib/vision';
 
 type Params = Record<string, string | undefined>;
@@ -135,6 +138,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const readAs = fixed ?? (sp.q ? typoFix(sp.q, trade) : null);
   // What the client tapped in the house picture (?h=kitchen.sink.drip), while the page still shows the job behind it.
   const spot0 = houseSpot(sp.h, lang); const spot = spot0 && (svc ? spot0.p?.s === svc.id : Boolean(sp.q)) ? spot0 : null;
+  const houseKey = guideKey(svc?.id, sp.h);
   const danger = worst(JOB_DANGER[svc?.id ?? ''], worstDanger(sp.q, readAs)) ?? HOUSE_DANGER[spot?.p?.d ?? ''] ?? null;
   // Words that describe a danger stay with the chosen job, so its warning stays on the next page too.
   const keepQ = sp.q && dangerOf(sp.q) ? sp.q : readAs && dangerOf(readAs) ? readAs : null;
@@ -157,6 +161,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const place = Boolean(loc.pt);
   // Freeze this tab's resolved location on links to other pages, even if a second tab changes the location cookie.
   const area = loc.city ? loc.zip ?? loc.city : '';
+  const houseQuery = houseKey ? `&h=${encodeURIComponent(houseKey)}` : '';
   const where = area ? `&loc=${encodeURIComponent(area)}` : '';
   const areaQuery = area ? `?loc=${encodeURIComponent(area)}` : '';
   // Words that surely name a job read as that job. A name typed whole (or almost) stands above it; when the words are
@@ -198,9 +203,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   if (sp.today && !sp.f?.split(',').some((k) => DAY_FILTERS.includes(k))) sp.f = [sp.f, 'today'].filter(Boolean).join(',');
   // Sort and filters: from the address, or the visitor's last choice (remembered in a cookie). A search started from the
   // home page (new=1, or a tap in the house) always opens clean: the best first and nobody hidden.
+  const until = svc ? startLimit(sp.until) : '';
   let pick = { sort: sp.sort, f: sp.f, lang: sp.lang, max: sp.max };
   let restored = false; // the filters on screen came from the last visit, not from this link: the page says so
-  if (!sp.sf && !sp.sort && !sp.f && !sp.lang && !sp.max && !sp.new && !spot && !nearby) {
+  if (!sp.sf && !sp.sort && !sp.f && !sp.lang && !sp.max && !until && !sp.new && !spot && !nearby) {
     let raw = ''; try { raw = decodeURIComponent((await cookies()).get('nf_sf')?.value ?? ''); } catch { /* a broken cookie is no choice */ }
     const saved = new URLSearchParams(raw);
     // All three day choices expire with this search. A day from another visit would hide pros
@@ -229,14 +235,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // My pros: hidden ones are left out, and blocked ones. Pros this client hid who fit the search: an empty list then says so.
   const hiddenN = pros.filter((p) => saves.get(p.id) === 'hidden').length;
   pros = pros.filter((p) => saves.get(p.id) !== 'hidden');
-  const today = pacificParts(new Date()); const day = pacificToday();
-  const dayOff = (iso: string) => { const p = pacificParts(new Date(iso)); return Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(today.y, today.m - 1, today.d)) / 864e5); };
+  const day = pacificToday(), dayOn = filters.find(f => DAY_FILTERS.includes(f));
   const has = (f: string) => filters.includes(f);
-  // "Weekend" is the coming Saturday and Sunday (on a Sunday, today only), never part of the weekend after it.
-  const wkDays = today.weekday === 0 ? [0] : [6 - today.weekday, 7 - today.weekday];
-  const weekend = (iso: string) => wkDays.includes(dayOff(iso));
-  // The free time a card shows, and "Soonest" sorts by: the first one on the chosen day, else the first one.
-  const pickSlot = (slots: string[]) => (has('today') ? slots.find((x) => dayOff(x) === 0) : has('tomorrow') ? slots.find((x) => dayOff(x) === 1) : has('weekend') ? slots.find(weekend) : slots[0]) ?? null;
+  const choose = slotPicker(new Date());
+  const pickSlot = (slots: string[]) => choose(slots, dayOn, until);
   const asCand = (p: (typeof pros)[number], id?: string) => candidate(p, { pt: loc.pt, svc: id, fav: saves.get(p.id) === 'saved', pick: pickSlot });
   const scoresOf = async (list: { company?: { id: string } | null }[]) => companyScores([...new Set(list.flatMap((p) => (p.company ? [p.company.id] : [])))]);
   // Those found by their own trade or job have the same choices, order and numbers as the rest, with the price of that job, and
@@ -253,8 +255,11 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const stars = (c: Cand) => { const k = keyOf(c.p); const s = isCompany(k) ? scores.get(c.p.company!.id) : c.p; return s ? shownStars(s) : null; };
   const under = (r: Cand, cap: number) => r.price != null && Math.max(r.price, r.p.minJob ?? 0) <= cap;
   // One test per choice, so the page can also say how many each choice is hiding (the other choices stay on).
-  const tests: Record<string, (r: Cand) => boolean> = {
-    today: (r) => r.slots.some((x) => dayOff(x) === 0), tomorrow: (r) => r.slots.some((x) => dayOff(x) === 1), weekend: (r) => r.slots.some(weekend),
+  // Time and day must match the same start, including when previewing alternative filter counts.
+  const onDay = (d: string) => (r: Cand, skip?: string) => !!choose(r.slots, d, skip === 'until' ? '' : until);
+  const tests: Record<string, (r: Cand, skip?: string) => boolean> = {
+    today: onDay('today'), tomorrow: onDay('tomorrow'), weekend: onDay('weekend'),
+    until: (r) => !!choose(r.slots, undefined, until),
     urgent: (r) => r.p.urgent, lic: (r) => r.p.verified.license, id: (r) => r.p.verified.id, ins: (r) => r.p.verified.insured,
     // A technician is in a company also while clients cannot see that company yet (it is being checked).
     solo: (r) => !r.p.company && !r.p.inCompany, co: (r) => Boolean(r.p.company || r.p.inCompany),
@@ -266,12 +271,12 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   };
   // "Works in my area" needs a place: without one it would hide everybody, so it waits for a city or ZIP.
   const areaWaits = has('area') && !place;
-  let active = [...filters.filter((f) => !(f === 'area' && areaWaits)), ...(pick.lang ? ['lang'] : []), ...(max ? ['max'] : [])];
-  const pass = (r: Cand, skip?: string) => active.every((k) => k === skip || tests[k](r));
+  let active = [...filters.filter((f) => !(f === 'area' && areaWaits)), ...(pick.lang ? ['lang'] : []), ...(max ? ['max'] : []), ...(until ? ['until'] : [])];
+  const pass = (r: Cand, skip?: string) => active.every((k) => k === skip || tests[k](r, skip));
   // The switch over the list: everybody, companies, independent pros, each with how many the other choices leave. With
   // nobody of the chosen kind the page says so and shows the others, not an empty list.
   const kindOn = filters.find((f) => KIND_FILTERS.includes(f)); const anyKind = before.filter((r) => pass(r, kindOn));
-  const kinds = { all: countLines(anyKind), co: countLines(anyKind.filter(tests.co)), solo: countLines(anyKind.filter(tests.solo)) };
+  const kinds = { all: countLines(anyKind), co: countLines(anyKind.filter(r => tests.co(r))), solo: countLines(anyKind.filter(r => tests.solo(r))) };
   const noKind = kindOn && !kinds[kindOn as 'co' | 'solo'] && kinds.all > 0 ? kindOn : null;
   if (noKind) active = active.filter((k) => k !== noKind);
   // Every number on the page counts lines of the list: a company is one line, however many of its technicians fit.
@@ -303,31 +308,40 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const head = headOf(sp, sc, loc.city && !loc.far ? loc.city : null, lang);
   // Ways out of an empty list: each choice the client could drop, with those it would bring back.
   const drops = total ? [] : active.map((k) => ({ k, n: without(k) })).filter((x) => x.n > 0);
-  const dropLink = (k: string) => (k === 'lang' ? link({ ...cur, lang: null, sf: '1' }) : k === 'max' ? link({ ...cur, max: null, sf: '1' })
+  const dropLink = (k: string) => (k === 'until' ? link({ ...cur, until: null, sf: '1' }) : k === 'lang' ? link({ ...cur, lang: null, sf: '1' }) : k === 'max' ? link({ ...cur, max: null, sf: '1' })
     : link({ ...cur, f: filters.filter((f) => f !== k).join(',') || null, today: null, sf: '1' }));
-  const dropName = (k: string) => (k === 'lang' ? tr(pick.lang!) : k === 'max' ? tr('Price up to') + ` $${max!.toLocaleString('en-US')}` : tr(FILTER_LABEL[k] ?? k));
+  const dropName = (k: string) => (k === 'until' ? deadlineLabel(until, lang) : k === 'lang' ? tr(pick.lang!) : k === 'max' ? tr('Price up to') + ` $${max!.toLocaleString('en-US')}` : tr(FILTER_LABEL[k] ?? k));
   // How many lines each choice would leave (the other choices stay on): shown on the filter chips, and a choice that
   // would leave nobody is greyed out instead of leading to an empty page.
   const counts: Record<string, number> = {};
   // A day chip replaces the day that is on (one day at a time), so its number leaves that day out.
-  const dayOn = filters.find((f) => DAY_FILTERS.includes(f));
   // A pro whose booked times could not be read may be free on any day: no day is promised or ruled out for them.
   const calUnknown = (r: Cand) => Boolean(r.p.busyUnknown) && takesVisits(r.p) && !r.p.isDemo;
   // With such a pro among the candidates, a day chip's number, and every number while a day is on, could be a false 0
   // that greys a chip out: those numbers are not shown (the chips stay usable).
   const dayDoubt = before.some(calUnknown);
-  for (const k of Object.keys(tests)) if (k !== 'lang' && k !== 'max' && !KIND_FILTERS.includes(k) && !active.includes(k) && !(k === 'area' && !place) && !(dayDoubt && (dayOn || DAY_FILTERS.includes(k)))) counts[k] = countLines(before.filter((r) => pass(r, DAY_FILTERS.includes(k) ? dayOn : undefined) && tests[k](r)));
-  const langCounts: Record<string, number> = dayDoubt && dayOn ? {} : Object.fromEntries(langs.map((l) => [l, countLines(before.filter((r) => pass(r, 'lang') && r.p.languages.includes(l)))]));
-  const priceCounts: Record<string, number> = svc && !(dayDoubt && dayOn) ? Object.fromEntries(PRICE_CAPS.map((m) => [m, countLines(before.filter((r) => pass(r, 'max') && under(r, Number(m))))])) : {};
+  const timeDoubt = dayDoubt && !!(dayOn || until);
+  const timeCounts: Record<string, number> = svc && !dayDoubt
+    ? Object.fromEntries(START_LIMITS.map(h => [h, countLines(before.filter(r => pass(r, 'until') && choose(r.slots, dayOn, h)))])) : {};
+  for (const k of Object.keys(tests)) if (k !== 'lang' && k !== 'max' && k !== 'until' && !KIND_FILTERS.includes(k) && !active.includes(k) && !(k === 'area' && !place) && !(timeDoubt || (dayDoubt && DAY_FILTERS.includes(k)))) counts[k] = countLines(before.filter((r) => pass(r, DAY_FILTERS.includes(k) ? dayOn : undefined) && tests[k](r)));
+  const langCounts: Record<string, number> = timeDoubt ? {} : Object.fromEntries(langs.map((l) => [l, countLines(before.filter((r) => pass(r, 'lang') && r.p.languages.includes(l)))]));
+  const priceCounts: Record<string, number> = svc && !timeDoubt ? Object.fromEntries(PRICE_CAPS.map((m) => [m, countLines(before.filter((r) => pass(r, 'max') && under(r, Number(m))))])) : {};
   // Each of the four orders says what it puts first, before the tap: the rating, the distance, the day, the price.
   const says: Record<string, string> = {}; const unit = priceUnit(svc);
+  const leaders: Partial<Record<Sort, Line>> = {};
   for (const k of SORTS) {
     if (k === 'price' && !svc && !onlyOwn) { if (before.some((c) => c.price != null)) says.price = tr('pick a job'); continue; }
-    const top = asOnPage(k).find((l) => !l.demo); if (!top) continue; const s = shownStars(top);
+    const top = asOnPage(k).find((l) => !l.demo && l.open && l.comes); if (!top) continue;
+    leaders[k] = top;
+    const s = shownStars(top);
     const v = k === 'best' ? (s != null ? `★ ${s.toFixed(1)}` : '') : k === 'near' ? (!place || top.d == null ? '' : top.d < 1 ? tr('<1 mi') : nForm(top.d, lang, FORMS.miles))
-      : k === 'soon' ? (top.shown ? slotLabel(top.shown, tr)[0] : '') : top.price != null ? [usd(top.price), unit && tr(unit)].filter(Boolean).join(' ') : '';
+      : k === 'soon' ? (top.shown ? slotLabel(top.shown, tr).join(' ') : '') : top.price != null ? [usd(top.price), unit && tr(unit)].filter(Boolean).join(' ') : '';
     if (v) says[k] = v;
   }
+  // The two actual list leaders, not an estimate or an unrelated job. A new order can never change the pair.
+  const difference = guideEnabled && place && !loc.far && svc && !spot?.p?.e && !has('urgent')
+    && ![leaders.price, leaders.soon].some(line => line?.team.some(isOwn))
+    ? offerDifference(svc, leaders.price, leaders.soon, lang) : undefined;
   // Nobody free today: pros on urgent call right now, with the other choices kept.
   const urgentNow = !total && has('today') ? countLines(before.filter((r) => r.p.urgent && pass(r, 'today'))) : 0;
   // …and those who are online now: no free time in their calendar today, but they said that they can come soon. (`onlineHere`: one of
@@ -343,10 +357,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     return `/search?${p}`;
   };
   // Another job or trade: the place in the house picture and the price cap belonged to the old one.
-  const toJob = (patch: Record<string, string | null>) => link({ h: null, nearby: null, names: null, max: null, ...patch });
+  const toJob = (patch: Record<string, string | null>) => link({ h: null, nearby: null, names: null, max: null, until: null, ...patch });
   // The choices on screen, also those brought back from the last visit (they are not in the address): a link that
   // changes one choice keeps the others ("sf=1" then stops the page bringing the old ones back).
-  const cur = { sort: sort === 'best' ? null : sort, f: filters.join(',') || null, lang: pick.lang ?? null, max: max ? String(max) : null };
+  const cur = { sort: sort === 'best' ? null : sort, f: filters.join(',') || null, lang: pick.lang ?? null, max: max ? String(max) : null, until: until || null };
   // Which empty-list message shows: the day that empties the list, else the area, else the general one.
   const emptyDay = !total && dayOn != null && without(dayOn) > 0;
   const emptyArea = !total && !emptyDay && has('area') && !areaWaits && without('area') > 0;
@@ -354,7 +368,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const dayUnknown = emptyDay && before.some((r) => pass(r, dayOn) && calUnknown(r));
   // Nobody on the chosen day: the same pros with their first free time of the week, the soonest first, stand under the
   // message (after "Urgent" in the evening the page is never empty). `soonest`: the one the message itself offers.
-  const anyDay = (c: Cand): Cand => ({ ...c, shown: c.slots[0] ?? null });
+  const anyDay = (c: Cand): Cand => ({ ...c, shown: choose(c.slots, undefined, until) });
   const later = emptyDay ? asOnPage('soon', before.filter((r) => pass(r, dayOn)).map(anyDay)).sort(inOrder('soon', day)) : [];
   // Those with a free time first, also one farther away (the message then says so); after them the ones to ask for a time.
   const timed = later.filter((l) => l.shown && l.open && !l.demo).slice(0, 5), untimed = later.filter((l) => !timed.includes(l)).slice(0, 5 - timed.length), soonest = timed[0] ?? null;
@@ -368,7 +382,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // job and nobody of these comes to the client: those farther away then, the nearest first (`far`).
   const ready = both.filter((l) => l.open && l.comes && !l.demo).length;
   let others: Line[] = [], far: Line[] = [], reaches = false, barred = false;
-  if (svc && !nearby && !sp.online && (!listed || (!active.length && ready < 3))) {
+  if (svc && !nearby && !sp.online && !until && (!listed || (!active.length && ready < 3))) {
     const taken = new Set(before.map((c) => lineKey(c.p)));
     const near = await Promise.all((svc.handymanOk && svc.trade !== 'handyman' ? [svc.trade, 'handyman' as const] : [svc.trade]).map((t) => listPros({ trade: t })));
     const rest = near.flat().filter((p) => !p.isDemo && p.accepting && saves.get(p.id) !== 'hidden' && !taken.has(lineKey(p)) && !p.services.some((x) => x.id === svc.id) && !p.servicesOff?.includes(svc.id) && canTakeJob(p, svc, jobPrice(p, svc.id)));
@@ -391,8 +405,8 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     return [...m].sort((a, b) => a[1].d - b[1].d).slice(0, 4).map(([city, x]) => tr('{pros} in {city}, {miles}', { pros: nForm(x.n, lang, FORMS.pros), city, miles: x.d < 1 ? tr('<1 mi') : nForm(x.d, lang, FORMS.miles) }));
   };
   const card = (l: Line, job?: string, extra?: React.ReactNode, first: string[] = []) => (l.co
-    ? <CompanyCard loc={area} co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={job} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={l.d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} saved={l.fav} reasons={[...first, ...why(l)]} />
-    : <ProCard pro={l.team[0].p} serviceId={job} own={ownOf(l)[0]?.job} saved={l.fav} reasons={[...first, ...why(l)]} next={l.shown} showNext loc={area} extra={extra} />);
+    ? <CompanyCard houseKey={job === svc?.id ? houseKey : undefined} loc={area} co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={job} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={l.d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} saved={l.fav} reasons={[...first, ...why(l)]} />
+    : <ProCard pro={l.team[0].p} houseKey={job === svc?.id ? houseKey : undefined} serviceId={job} own={ownOf(l)[0]?.job} saved={l.fav} reasons={[...first, ...why(l)]} next={l.shown} showNext loc={area} extra={extra} />);
   // Twenty cards at a time: a long list stays quick on a phone.
   // With custom jobs mixed in, a sorted list can exceed the 200 catalog entries. Never offer a link to the same slice.
   const show = Math.min(Math.max(lines.length, ownLines.length), Math.max(20, Math.floor(Number(sp.n)) || 20)); const shown = lines.slice(0, show);
@@ -416,7 +430,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // request there. It goes on with what this page knows: the trade, the job, the words and the place.
   const askLaw = svc ?? (sp.q ? askJob(sp.q, !scope || scope === 'other' ? 'handyman' : scope) : null), askWords = sp.q || (svc ? svcName(svc, lang) : '');
   const askable = scope === 'other' || (sp.q && !matches.length && !svc) ? 0 : new Set(lines.filter((l) => l.team.some((c) => canAsk(c.p, askLaw) && c.p.id !== me?.id)).map((l) => lineKey(l.team[0].p))).size;
-  const askTo = new URLSearchParams({ ...(scope ? { trade: scope } : {}), ...(svc ? { svc: svc.id } : {}), ...(askWords ? { q: askWords } : {}), ...(area ? { loc: area } : {}) });
+  const askTo = new URLSearchParams({ ...(houseKey ? { h: houseKey } : {}), ...(scope ? { trade: scope } : {}), ...(svc ? { svc: svc.id } : {}), ...(askWords ? { q: askWords } : {}), ...(area ? { loc: area } : {}) });
   const withAsk = (rows: React.ReactNode[]) => {
     if (askable < 2) return rows; let n = 0; const third = rows.findIndex((x) => isValidElement(x) && x.type === 'div' && ++n === 3), at = third < 0 ? rows.length : third + 1;
     return [...rows.slice(0, at), <div key="ask-many" className="card ask-many"><span className="sm">{tr('Hard to choose? Describe the job once: only the pros you tick get it, each in a chat of their own.')}</span>
@@ -471,7 +485,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       {onlyOwn && <p className="mu sm">{tr('Not what you need?')} <Link href={`/search?trade=all&new=1${area ? `&loc=${encodeURIComponent(area)}` : ''}`}>{tr('See all pros')} →</Link></p>}
     </section>);
   // The way to ask the one who is free first: at that very time, or the office of a company (it answers for a day, not an hour).
-  const askAt = (l: Line) => `/book?${new URLSearchParams({ ...(l.co ? { company: l.co.slug } : { pro: l.team[0].p.slug }), ...(ownOf(l)[0]?.job ? (l.co ? {} : { own: ownOf(l)[0].job!.name }) : svc ? { svc: svc.id } : {}), ...(l.co ? { day: askDay(l.shown!) ?? '' } : { t: l.shown! }), ...(area ? { loc: area } : {}) })}`;
+  const askAt = (l: Line) => `/book?${new URLSearchParams({ ...(houseKey && !ownOf(l)[0]?.job ? { h: houseKey } : {}), ...(l.co ? { company: l.co.slug } : { pro: l.team[0].p.slug }), ...(ownOf(l)[0]?.job ? (l.co ? {} : { own: ownOf(l)[0].job!.name }) : svc ? { svc: svc.id } : {}), ...(l.co ? { day: askDay(l.shown!) ?? '' } : { t: l.shown! }), ...(area ? { loc: area } : {}) })}`;
   const inText = (s: string) => (lang === 'en' ? s : s.charAt(0).toLocaleLowerCase(lang) + s.slice(1));
   const dayNone: Record<string, [string, string]> = what
     ? { today: ['{what}: no openings today.', '{what}: no openings today with these filters.'], tomorrow: ['{what}: no openings tomorrow.', '{what}: no openings tomorrow with these filters.'], weekend: ['{what}: no openings this weekend.', '{what}: no openings this weekend with these filters.'] }
@@ -544,7 +558,8 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       {!onlyNames && <>
         {onlyOwn && sp.online && <div className="chips trade-row"><Link className="chip is-on" href={link({ online: null })}>● {tr('Online now')}<span className="sr-only"> ({tr('turned on')})</span></Link></div>}
         {nearby && <p className="sm res-foot"><span>{tr('Near you')}</span> <Link href={link({ nearby: null, n: null, new: '1' })}>{tr('See all pros for this job')} →</Link></p>}
-        <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={max ? String(max) : ''} hasPrice={Boolean(svc) && (Boolean(max) || before.some((c) => c.price != null))} few={svc ? total < 2 : lines.length < 2 && ownLines.length < 2} restored={restored} counts={counts} langCounts={langCounts} priceCounts={priceCounts}
+        {svc && houseKey && <GuideReview svc={svc.id} houseKey={houseKey} lang={lang} />}
+        <SearchControls job={!!svc} empty={total === 0} difference={difference} until={until} timeCounts={timeCounts} dayDoubt={dayDoubt} sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={max ? String(max) : ''} hasPrice={Boolean(svc) && (Boolean(max) || before.some((c) => c.price != null))} few={svc ? total < 2 : lines.length < 2 && ownLines.length < 2} restored={restored} counts={counts} langCounts={langCounts} priceCounts={priceCounts}
           kinds={kinds} says={says} place={place} loc={loc.text} noPrice={!both.some((l) => l.price != null)} rule={rule} online={Boolean(svc || onlyOwn) && !sp.online} />
         {filters.includes('today') && total > 0 && <p className="mu xs">{tr('Showing pros with open hours today by their schedule. The pro confirms the exact time.')}</p>}
         {areaWaits && <p className="mu xs">📍 {tr('Add your city or ZIP above to use “Works in my area”.')}</p>}
@@ -553,7 +568,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         {/* A heading over the list for screen readers (the names below are its sub-headings), unless another one says it. */}
         {lines.length > 0 && !(sp.q && !matches.length && !svc) && (svc || !ownPart) && <h2 className="sr-only">{tr('Pros for this search')}</h2>}
         {noKind && <p className="note sm" role="status">{tr(noKind === 'co' ? 'No companies for this yet. Independent pros are below.' : 'No independent pros for this yet. Companies are below.')}</p>}
-        {mineBelow.length > 0 && <p className="sm mine-line">♥ {tr('Your pros here:')} {mineBelow.map((l, i) => <span key={l.key}>{i > 0 && ', '}<Link href={l.co ? `/company/${l.co.slug}${svc ? `?svc=${svc.id}${where}` : areaQuery}` : `/pro/${l.team[0].p.slug}${svc ? `?svc=${svc.id}${where}` : areaQuery}`}>{l.co?.name ?? l.team[0].p.name}</Link></span>)}</p>}
+        {mineBelow.length > 0 && <p className="sm mine-line">♥ {tr('Your pros here:')} {mineBelow.map((l, i) => <span key={l.key}>{i > 0 && ', '}<Link href={l.co ? `/company/${l.co.slug}${svc ? `?svc=${svc.id}${where}${houseQuery}` : areaQuery}` : `/pro/${l.team[0].p.slug}${svc ? `?svc=${svc.id}${where}${houseQuery}` : areaQuery}`}>{l.co?.name ?? l.team[0].p.name}</Link></span>)}</p>}
         {/* Found by the client's words: the best answer, first. The list of the trade follows under its own name. */}
         {!svc && ownPart}
         {!svc && ownPart && lines.length > 0 && <h2 className="allpros">{scope ? tr(TRADE_PROS[scope]) : tr('All pros on NovaFides')}</h2>}
@@ -573,7 +588,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
               : !dayUnknown && <p>{tr('No open time this week: ask for a time')}.</p>}
             {/* Other filters on too: the same one-tap ways out as the plain empty list. */}
             {active.length > 1 && <>{!dayUnknown && drops.some((d) => d.k !== dayOn) && <span className="chips">{drops.filter((d) => d.k !== dayOn).map((d) => <Link key={d.k} className="chip" href={dropLink(d.k)}>✕ {dropName(d.k)} · {nForm(d.n, lang, FORMS.found)}</Link>)}</span>}
-              <span><Link href={link({ sort: cur.sort, f: null, lang: null, max: null, today: null, sf: '1' })}>{tr('Clear filters')}</Link></span></>}
+              <span><Link href={link({ sort: cur.sort, f: null, lang: null, max: null, until: null, today: null, sf: '1' })}>{tr('Clear filters')}</Link></span></>}
             {scope === 'plumbing' && <span className="xs">{tr('Water spreading? Close the main water valve now; it stops the damage while you wait for a pro.')}</span>}</div>}
           {timed.length > 0 && <><h2 className="res-part">{tr('The next free times')}</h2>{rowsOf(timed, 'soon')}</>}
           {untimed.length > 0 && <><h2 className="res-part">{tr('You can ask these pros for a time')}</h2>{rowsOf(untimed, 'soon')}</>}
@@ -591,13 +606,13 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
               : barred ? tr('Nobody here may take “{job}” yet: in California it needs a contractor license.', { job: what! }) : tr('Nobody offers “{what}” here yet.', { what: what! })}</b>
             {alertBox(true)}
             {(far.length > 0 || reaches) && <div className="chips">{townsOf(far).map((x) => <a key={x} className="chip" href="#res-ask">{x}</a>)}
-              {reaches && <Link className="btn ghost sm" href={`/ask?${new URLSearchParams({ trade: svc!.trade, q: what! })}`}>{tr('Describe your job')}</Link>}</div>}
+              {reaches && <Link className="btn ghost sm" href={`/ask?${new URLSearchParams({ trade: svc!.trade, q: what!, ...(houseKey ? { svc: svc!.id, h: houseKey } : {}), ...(area ? { loc: area } : {}) })}`}>{tr('Describe your job')}</Link>}</div>}
             {!others.length && !far.length && !reaches && <p>{tr('You can also ask in Questions: it is public and free, and pros answer when they see it.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(scope ? { trade: scope } : {}), ...(sp.q || svc ? { q: (sp.q || what!).slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>}</div>}
           {!total && !emptyDay && !emptyArea && !nobody && <div className="card empty">{hiddenN > 0 && !before.length ? <p>{tr('No pros to show: you hid or blocked the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></p>
             : sp.online && !before.length ? <p>{what ? tr('{what}: no pros are online right now.', { what }) : tr('No pros are online right now.')} <Link href={link({ online: null })}>{tr('All pros')} →</Link></p>
             : <><b>{tr('No pros match these filters.')}</b>
               {drops.length > 0 && <span className="chips">{drops.map((d) => <Link key={d.k} className="chip" href={dropLink(d.k)}>✕ {dropName(d.k)} · {nForm(d.n, lang, FORMS.lines)}</Link>)}</span>}
-              <span><Link href={link({ sort: cur.sort, f: null, lang: null, max: null, today: null, sf: '1' })}>{tr('Clear filters')}</Link></span></>}</div>}
+              <span><Link href={link({ sort: cur.sort, f: null, lang: null, max: null, until: null, today: null, sf: '1' })}>{tr('Clear filters')}</Link></span></>}</div>}
         </div>
         {svc && ownPart}
         {/* Others of the trade who do not list the job: the client can ask, the page does not claim they do it. */}
@@ -605,13 +620,13 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           <h2 id="res-ask-h">{tr(far.length ? (far.some((l) => l.d == null) ? 'Farther away, or no area listed: ask if they come to you' : 'Farther away: ask if they come to you') : total ? 'You can ask these pros too' : 'You can ask these pros')}</h2>
           <p className="mu sm">{tr('They do not list this job, but they may take it: ask.')}</p>
           <div className="list">{(others.length ? others : far.slice(0, 5)).map((l) => <div key={l.key} className="pc-wrap" data-kind={l.kind}>{card(l)}
-            <Link className="btn ghost sm wrapbtn ask-one" href={l.co ? `/company/${l.co.slug}?svc=${svc.id}${where}` : `/book?${new URLSearchParams({ pro: l.team[0].p.slug, svc: svc.id, estimate: '1', ...(area ? { loc: area } : {}) })}`}>{tr('Ask about this job')} →</Link></div>)}</div>
+            <Link className="btn ghost sm wrapbtn ask-one" href={l.co ? `/company/${l.co.slug}?svc=${svc.id}${where}${houseQuery}` : `/book?${new URLSearchParams({ pro: l.team[0].p.slug, svc: svc.id, ...(houseKey ? { h: houseKey } : {}), estimate: '1', ...(area ? { loc: area } : {}) })}`}>{tr('Ask about this job')} →</Link></div>)}</div>
         </section>}
         {svc && <p className="res-foot sm"><Link href={everyone}>{tr(TRADE_PROS[svc.trade])} →</Link></p>}
         <p className="mu xs" style={{ marginTop: 14 }}>🤝 {tr('Your request is never sold or passed to anyone you did not choose. Pros do not pay us for your contact.')}</p>
         {!nobody && !emptyArea && !onlyOwn && alertBox()}
       </>}
-      <CompareBar label={tr('Compare')} svc={svc?.id} loc={area} />
+      <CompareBar label={tr('Compare')} houseKey={houseKey} svc={svc?.id} loc={area} />
     </div></section>
   );
 }

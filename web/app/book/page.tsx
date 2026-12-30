@@ -1,3 +1,4 @@
+import StepHint from '@/components/guide/StepHint';
 /* eslint-disable @next/next/no-img-element */
 import { otherRole } from '@/lib/mode';
 import RolePrompt from '@/components/RolePrompt';
@@ -6,7 +7,9 @@ import Ic3d from '@/components/Ic3d';
 import { notFound, redirect } from 'next/navigation';
 import { randomUUID } from 'crypto';
 import Figure from '@/components/Figure';
-import PhotoPicker from '@/components/PhotoPicker';
+import GuidePhotos from '@/components/guide/GuidePhotos';
+import GuideDraft from '@/components/guide/GuideDraft';
+import { guideKey } from '@/lib/guide-context';
 import { atLeast, mayTake, ownOffered, priceFor, proPrice } from '@/components/ProCard';
 import { minBars, minWhy } from '@/lib/pro-price';
 import { CITIES } from '@/lib/areas';
@@ -64,6 +67,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   if (!sp.pro && !sp.company) {
     const svc = serviceById(sp.svc ?? ''), loc = placeForLink(sp.loc);
     const q = new URLSearchParams({ ...(svc ? { svc: svc.id } : {}), ...(loc ? { loc } : {}) });
+    const key = sp.h && guideKey(svc?.id, sp.h);
+    if (key) q.set('h', key);
     redirect(q.size ? `/search?${q}` : '/search');
   }
   const pro = sp.pro ? await getPro(sp.pro) : null;
@@ -88,6 +93,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const own = ownAsked ? ownJobs.find((c) => String(c.id) === ownAsked) ?? ownJobs.find((c) => c.name.trim().toLowerCase() === ownAsked.trim().toLowerCase()) : undefined;
   const svcId = ownAsked ? undefined : sp.svc ?? refMine?.service_id ?? undefined;
   const asked = svcId ? serviceById(svcId) : undefined;
+  const houseKey = asked && sp.h && !sp.from && !sp.after && !sp.ref ? guideKey(asked.id, sp.h) : undefined;
+  const room: Record<string, string> = houseKey ? { h: houseKey } : {};
   // A job the pro turned off in their list is not offered from an old link or an old photo of it (the database refuses it too).
   const offNow = Boolean(pro && asked && pro.servicesOff?.includes(asked.id));
   const wanted = offNow ? undefined : asked;
@@ -192,8 +199,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // Keep only a resolved city or ZIP and catalog job, never an address or another client's order.
   const area = loc.city ? loc.zip ?? loc.city : '';
   const place: Record<string, string> = area ? { loc: area } : {};
-  const profile = new URLSearchParams({ ...(asked ? { svc: asked.id } : {}), ...place });
-  const findAnother = (id?: string) => `/search?${new URLSearchParams({ ...(id ? { svc: id } : { trade }), ...place })}`;
+  const profile = new URLSearchParams({ ...(asked ? { svc: asked.id } : {}), ...room, ...place });
+  const findAnother = (id?: string) => `/search?${new URLSearchParams({ ...(id ? { svc: id } : { trade }), ...(id === asked?.id ? room : {}), ...place })}`;
   const cityNames = [...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)];
   // The steps below have keys although they are not a list: on a long page (a company with all jobs of its trade) they reach
   // the browser in pieces, and React then takes them for a list without keys and warns.
@@ -216,7 +223,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <div className="tbtn">
           {askDays.map(([v, l]) => <label key={v}><input type="radio" name="day" value={v} data-base={sp.day ?? ''} defaultChecked={v === sp.day} />{tr(l)}</label>)}
         </div>)}
-      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(own ? { own: String(own.id) } : svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...place, ...(follows ? { after: follows } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
+      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...room, ...(own ? { own: String(own.id) } : svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...place, ...(follows ? { after: follows } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
     </div>);
   const whereStep = mode === 'estimate' ? cityStep(2) : (
     <div key="where" className="card step">
@@ -252,7 +259,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <b>{minLic ? `⚠ ${tr(minWhy(pro!), { name: first, sum: usd(pro!.minJob!) })}` : `⏸ ${tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}`}</b>
         <div className="chips">
           <Link className="btn sm wrapbtn" href={findAnother(lookFor?.id)}>{tr('Find another pro for this job')} →</Link>
-          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(own ? { own: String(own.id) } : lookFor ? { svc: lookFor.id } : {}), ...place, ...(sp.ref ? { ref: sp.ref } : {}), ...(follows ? { after: follows } : {}) })}`}>{tr(paused ? 'Ask for an estimate: they answer when they are back' : 'Ask for estimate')}</Link>
+          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...room, ...(own ? { own: String(own.id) } : lookFor ? { svc: lookFor.id } : {}), ...place, ...(sp.ref ? { ref: sp.ref } : {}), ...(follows ? { after: follows } : {}) })}`}>{tr(paused ? 'Ask for an estimate: they answer when they are back' : 'Ask for estimate')}</Link>
         </div>
         <CarrySaid from={bookKey({ pro: pro!.slug }, false, follows)} to={bookKey({ pro: pro!.slug }, true)} />
       </div>}
@@ -271,6 +278,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
 
       {already.length > 0 && <div className="note" role="note" style={{ marginBottom: 16 }}>📌 {tr('You already have an open order with {name}:', { name: first })}
         <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{already.map((b) => <li key={b.id}><Link href={`/orders/${b.id}`}>{jobName(b, lang, tr('Estimate visit'))}</Link>{b.starts_at ? ` · ${inlineSlot(b.starts_at, tr, lang)}` : b.status === 'assigning' && b.day_pref ? ` · ${prefLabel(b.day_pref, b.created_at, tr)}` : ''} · <span className="mu">{tr(orderPhrase(b, 'client').text)}</span></li>)}</ul></div>}
+      {!noForm && !demo && !risk && !blocked && !offNow && !already.length &&
+        <StepHint lang={lang} step={estimate ? 'estimate' : !pro ? 'office' : slots.length ? 'visit' : 'noTimes'} />}
       {!noForm && estimate && <CarryDraft key={`carry ${here}`} from={bookKey({ pro: pro!.slug }, false, /^[0-9a-f-]{36}$/i.test(sp.after ?? '') ? sp.after : '')} to={bookKey({ pro: pro!.slug }, true, follows)} link={chosen ?? ''} jobs={options.map((o) => o.id)} />}
       {/* (`key`: another address is another form. The browser's Back from "an estimate instead" showed the time and the address of before in the summary, over empty fields.) */}
       {!noForm && <BookForm key={here} off={Boolean(demo)} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
@@ -293,11 +302,12 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           {pro?.minJob ? <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
           {/* "The price above is for one": not said of a number that is only the pro's smallest job. */}
           <SvcQuestions initial={svc?.id} given={before.qa} priced={priced.filter((id) => price(id) !== pro?.minJob && !onPhoto(id))} />
+          {houseKey && svc && <GuideDraft svc={svc.id} houseKey={houseKey} field="notes" limit={2000} />}
           <AskText pro={notePro} className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} {...(before.words ? { defaultValue: before.words, 'data-prefill': '1' } : {})} />
           {(before.words || before.photos.length > 0) && <span className="mu xs">{tr('What you wrote in that request is filled in. Change what is different now.')}</span>}
           {/* "I smell gas" typed here: what to do first comes up at once, before a visit is asked for. */}
           <DangerWatch names="notes" shown={risk} />
-          <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} given={before.photos} tabKey={picsKey(bookKey({ pro: pro?.slug, company: company?.slug }, estimate, follows))} />
+          <GuidePhotos name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} given={before.photos} tabKey={picsKey(bookKey({ pro: pro?.slug, company: company?.slug }, estimate, follows))} />
           <span className="mu xs">{tr('Best: the whole place, the problem up close, and the label with the brand. No faces or house numbers, please.')}</span>
         </div>
 

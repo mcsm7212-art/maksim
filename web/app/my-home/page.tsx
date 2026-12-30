@@ -12,6 +12,9 @@ import ShareLink from '@/components/ShareLink';
 import StartHere from '@/components/StartHere';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { serviceById } from '@/lib/catalog';
+import { groupName } from '@/lib/i18n-base';
+import HistoryFilter from './HistoryFilter';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { clientBill } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
@@ -21,7 +24,7 @@ import { notesOff } from '@/lib/notes-off';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { addMonths, dateLabel, dayWords, pacificDayPlus, pacificToday } from '@/lib/time';
+import { addMonths, dateLabel, dayWords, pacificDayPlus, pacificParts, pacificToday } from '@/lib/time';
 import { addReminder, deleteReminder, doneReminder } from './actions';
 import { ourShots } from '@/lib/photos';
 import { textLang } from '@/lib/text-lang';
@@ -94,8 +97,7 @@ export default async function MyHome() {
       </div>
 
       <h2 className="h3">{tr('Finished jobs')} <span className="mu sm">{(jobs ?? []).length}</span></h2>
-      <div className="list">
-        {(jobs ?? []).map((j: any) => {
+      <HistoryFilter lang={lang} items={(jobs ?? []).map((j: any) => {
           const p = j.pro; const ps = (parts ?? []).filter((x: any) => x.booking_id === j.id); const ph = ourShots((photos ?? []) as any[]).filter((x: any) => x.booking_id === j.id);
           const bills = (invs ?? []).filter((x: any) => x.booking_id === j.id);
           const title = titleOf(j); const again = bookAgainHref(j);
@@ -109,7 +111,9 @@ export default async function MyHome() {
           const who = p?.display_name ?? j.company?.name ?? '';
           // the agreed price, or the pro's own price (said so); a price nobody named is not shown: what was paid is in the bills
           const price = namedPrice(j), unit = ownUnit(j), kind = priceKind(j); const priceLine = price == null ? '' : ` · ${priceFrom(j) && !unit ? `${tr('from')} ` : ''}${usdShort(price)}${unit ? ` ${tr(unit)}` : ''}${kind === 'own' || kind === 'shown' ? ` (${tr(ownPriceWords('client', Boolean(j.company_id), kind))})` : ''}`;
-          return (
+          const svc = serviceById(j.service_id ?? '');
+          return { id: j.id, category: svc ? groupName(svc, lang) : null,
+            year: j.done_at ? pacificParts(new Date(j.done_at)).y : null, card: (
             <article key={j.id} className="card homejob" style={{ ['--acc' as string]: p?.accent ?? '#B57A50' }}>
               <div className="homejob-head">
                 {p ? <Link href={`/${p.slug}`} className="post-ava" aria-hidden tabIndex={-1}><Figure name={p.display_name} accent={p.accent ?? '#B57A50'} photo={p.photo_url} /></Link> : <span />}
@@ -144,10 +148,9 @@ export default async function MyHome() {
                   {mine.length > 0 && <p className="okmsg xs" role="status" style={{ margin: 0 }}><a href="#reminders">⏰ {tr('Reminders')}: {mine.map((r: any) => dayWords(r.due, lang)).join(' · ')} ↑</a></p>}
                 </details>}
               </div>
-            </article>);
-        })}
-        {!(jobs ?? []).length && <StartHere tr={tr} what="Your finished jobs will appear here by themselves: who did the work, what was installed, the warranty and the bills." />}
-      </div>
+            </article>) };
+        })} />
+      {!(jobs ?? []).length && <StartHere tr={tr} what="Your finished jobs will appear here by themselves: who did the work, what was installed, the warranty and the bills." />}
 
       {(past ?? []).length > 0 && <>
         <h2 className="h3" style={{ marginTop: 22 }}>{tr('Jobs before NovaFides')} <span className="mu sm">{(past ?? []).length}</span></h2>

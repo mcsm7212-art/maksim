@@ -30,6 +30,8 @@ export type HouseOpts = {
   address: (h: string | null, g: string | null, how: 'push' | 'swap' | 'back' | 'exit') => void;
   /** The list of pros for a problem (a real link: a new tab works too), and going there. */
   href: (room: string, thing: Thing, p: Problem) => string;
+  chooseIssue?: (target: HTMLElement | null) => void;
+  clarify?: (value: {key: string; svc: string; target: HTMLElement} | null) => void;
   go: (url: string) => void;
   words: (room: string, thing: Thing, text: string) => void;
   /** The room on the screen, for the buttons and the list under the picture; busy = that room is on its way. */
@@ -48,6 +50,9 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   const wide = () => innerWidth > 900;
 
   const preview = createPreview(o.lang, o.getLoc, () => dismiss(), o.go);
+  const target = document.createElement('div');
+  preview.card.querySelector('.hs-results')!.before(target);
+  const ask = (z: Thing, p: Problem) => o.clarify?.({ key: [room,z.id,p.id].join('.'), svc: p.s, target });
   const more = bindMore(stu.closest('.house')?.querySelector('.hs-out'), o.lang, o.getLoc, o.go, gone.signal);
   let pointing = 0;
   const problemView = () => v === 'thing' || v === 'detail';
@@ -287,10 +292,17 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     return '';
   }
   function draw(focus = true) {
+    o.clarify?.(null);
     window.clearTimeout(pointing); preview.close(); more?.close();
     const h = paneHtml(), full = v !== 'home'; pane.innerHTML = h; pane.hidden = !h; pane.scrollTop = 0;
     pane.classList.toggle('hs-choices', problemView());
     if (problemView()) pane.append(preview.card);
+    if (o.chooseIssue) {
+      const options = problemView() && pane.querySelector('.hs-options');
+      const slot = options ? document.createElement('div') : null;
+      if (options && slot) options.prepend(slot);
+      o.chooseIssue(slot);
+    }
     side = wide() && full ? PANE : 0; stu.style.setProperty('--side', `${side}px`);
     drawPins(); frame(full); want(); scene();
     if (full) { stu.setAttribute('role', 'dialog'); stu.setAttribute('aria-modal', 'true'); stu.setAttribute('aria-label', v === 'guide' ? guide!.t : thing!.n); } else ['role', 'aria-modal', 'aria-label'].forEach((a) => stu.removeAttribute(a));
@@ -354,6 +366,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   // Keep the problem list and its scroll offset mounted while the photo changes.
   let restoring = false;
   function clearProblem() {
+    o.clarify?.(null);
     window.clearTimeout(pointing);
     const i = thing?.p.findIndex((p) => p === (prob ?? hp)) ?? -1, wasDetail = v === 'detail';
     hp = prob = null; v = 'thing'; preview.close(); fx(null); drawPins(); scene();
@@ -377,7 +390,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     if (v === 'detail') {
       // Only deliberate keyboard focus can change a selection after the initial click.
       if (p === prob) return;
-      prob = p; o.address(`${room}.${z.id}.${p.id}`, null, 'swap');
+      prob = p; ask(z,p); o.address(`${room}.${z.id}.${p.id}`, null, 'swap');
       drawPins(); zoom(probBox(z, p), z, true);
     } else hp = p;
     markProblem(); scene(); fx(p.fx ?? null, z, p);
@@ -389,7 +402,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     window.clearTimeout(pointing); turnNo++;
     if (!fromHistory && prob !== p) o.address(`${room}.${z.id}.${p.id}`, null, v === 'detail' ? 'swap' : 'push');
     const zoomed = prob === p; hp = null; prob = p; v = 'detail';
-    preview.show(p, o.href(room, z, p)); drawPins(); scene();
+    preview.show(p, o.href(room, z, p)); ask(z,p); drawPins(); scene();
     if (!zoomed) { zoom(probBox(z, p), z, true); fx(p.fx ?? null, z, p); }
     const row = pane.querySelector<HTMLElement>(`[data-p="${i}"]`); if (row) reveal(row);
   }
@@ -490,6 +503,13 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   let dr: { x: number; y: number; c: Cam; m: boolean } | null = null, wait = 0;
   const sync = () => { const r = stg.getBoundingClientRect(); geo.l = r.left; geo.t = r.top; };
   const hover = (z: Thing | null) => { clearTimeout(wait); if (z === hz) return; wait = window.setTimeout(() => { hz = z; scene(); }, z ? 130 : 200); };
+  const announce = (label = '') => {
+    if (o.clarify) stg.dispatchEvent(new window.CustomEvent('nf-room-target', { detail: label }));
+  };
+  stg.addEventListener('focusin', (event) => {
+    if (v === 'home') announce((event.target as HTMLElement).closest<HTMLElement>('[data-thing],[data-h]')?.textContent ?? '');
+  }, sig);
+  stg.addEventListener('focusout', () => announce(), sig);
   stg.addEventListener('pointerdown', (e) => { if ((e.target as Element).closest('button,a') || e.button > 0) return; sync(); dr = { x: e.clientX, y: e.clientY, c: { ...cam }, m: false }; stg.setPointerCapture(e.pointerId); }, sig);
   stg.addEventListener('pointermove', (e) => {
     if (dr) {
@@ -498,10 +518,10 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     }
     if (e.pointerType !== 'mouse' || v !== 'home') return; sync();
     const b = (e.target as Element).closest<HTMLElement>('.hs-sp'), s = b ? list.find((x) => x.b === b) ?? null : (e.target as Element).closest('button,a') ? null : at(e);
-    if (s !== hov) { hov?.b.classList.remove('hov'); hov = s; s?.b.classList.add('hov'); stg.classList.toggle('hot', Boolean(s)); if (s) hint.classList.add('no'); paint(0); }
+    if (s !== hov) { announce(s?.z?.n); hov?.b.classList.remove('hov'); hov = s; s?.b.classList.add('hov'); stg.classList.toggle('hot', Boolean(s)); if (s) hint.classList.add('no'); paint(0); }
     hover(s?.z && !BIG.test(s.z.id) ? s.z : null);
   }, sig);
-  stg.addEventListener('pointerleave', () => { hov?.b.classList.remove('hov'); hov = null; if (v === 'home') hover(null); }, sig);
+  stg.addEventListener('pointerleave', () => { announce(); hov?.b.classList.remove('hov'); hov = null; if (v === 'home') hover(null); }, sig);
   const up = (e: PointerEvent) => {
     if (!dr) return; const moved = dr.m; dr = null; stg.classList.remove('drag'); world.style.willChange = 'auto'; if (moved) { tiles(cam); return; } if (e.type !== 'pointerup') return;
     if (v === 'detail') { goBack(); return; }

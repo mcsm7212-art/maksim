@@ -1,3 +1,4 @@
+import StepHint from '@/components/guide/StepHint';
 import { otherRole } from '@/lib/mode';
 import RolePrompt from '@/components/RolePrompt';
 import Link from 'next/link';
@@ -5,6 +6,7 @@ import { licenseNeeded, priceUnit, serviceById, tradeLabel, TRADES, type Trade, 
 import { companyScores, getPro, listPros, withBusy } from '@/lib/data';
 import { callName } from '@/lib/display-name';
 import AskForm from './AskForm';
+import { guideKey } from '@/lib/guide-context';
 import DangerNote from '@/components/DangerNote';
 import GasAlert from '@/components/GasAlert';
 import { placeSay } from '@/lib/place-say';
@@ -40,7 +42,7 @@ const LOOK = ['small-repairs-hourly', 'plumbing-diagnostic-visit', 'electrical-d
 export const generateMetadata = titled('Describe your job');
 /** `svc`: the job chosen before (those who do it come first), `pros`: ticked already, from the comparison ("ann,ben"), `loc`: the
  *  place of the page that leads here. */
-type SP = Promise<Partial<Record<'trade' | 'q' | 'photo' | 'alert' | 'svc' | 'pros' | 'loc', string | string[]>>>;
+type SP = Promise<Partial<Record<'trade' | 'q' | 'photo' | 'alert' | 'svc' | 'pros' | 'loc' | 'h', string | string[]>>>;
 export default async function Ask({ searchParams }: { searchParams: SP }) {
   if (await otherRole('client')) return <RolePrompt kind="client" back="/ask" />;
   const all = await searchParams, sp = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])) as Record<string, string | undefined>;
@@ -52,10 +54,11 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
   const none = !svc && Boolean(q) && nobodyFor(q);
   const guessed = !given && sp.trade !== 'all' && q && !none ? (searchRanked(q, null, 1)[0]?.s.trade as Trade | undefined) ?? null : null;
   const trade: Trade | 'all' = given ?? guessed ?? 'all', unsure = trade === 'all';
+  const houseKey = sp.h && svc?.trade === trade ? guideKey(svc.id, sp.h) : undefined;
   const choose = unsure && sp.trade !== 'all' && !q && sp.photo !== '1' && !sp.pros;
   // Another trade: the job and the ticks belonged to this one.
   const keep = (t: Trade | 'all') => `/ask?${new URLSearchParams({ trade: t, ...(sp.photo === '1' ? { photo: '1' } : {}), ...(q ? { q: q.slice(0, 300) } : {}), ...(sp.loc ? { loc: sp.loc.slice(0, 40) } : {}),
-    ...(t === trade ? { ...(svc ? { svc: svc.id } : {}), ...(sp.pros ? { pros: sp.pros.slice(0, 260) } : {}) } : {}) })}`;
+    ...(t === trade ? { ...(svc ? { svc: svc.id } : {}), ...(houseKey ? { h: houseKey } : {}), ...(sp.pros ? { pros: sp.pros.slice(0, 260) } : {}) } : {}) })}`;
   const [loc, meNow, saves] = await Promise.all([getLoc(sp.loc || null), isLive() ? getMe() : null, listSaves()]);
   const sb = meNow ? await supabaseServer() : null;
   // A chosen job lists only those who may take it, by the same check as the search list, and whose work it is (a licensed electrician puts in no water heater): whom
@@ -115,6 +118,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
       {!nobody && <p className="mu" style={{ maxWidth: '60ch' }}>{tr(said && !choose ? 'Write what you see or hear, or what it smells of, and add a photo. Then choose up to 3 pros: they tell you what it is. Only they get it.' : 'Describe the job once and choose up to 3 pros by name. Only they get it. To write to one pro, use the button on their page.')}</p>}
       {(choose || nobody) && danger && <div style={{ marginBottom: 16 }}>{danger === 'gas' ? <GasAlert t={tr} /> : <DangerNote t={tr} kind={danger} />}</div>}
       {none && <p className="note" role="note" style={{ marginBottom: 16 }}><b>{tr('No pros for this here yet.')}</b> {tr('NovaFides is for plumbing, electrical, handyman and building jobs.')}</p>}
+      {!danger && !none && !stop && <StepHint lang={lang} step={choose ? 'trade' : 'ask'} />}
       {said && <b id="ask-kind" style={{ display: 'block', marginBottom: 8 }}>{tr('What kind of job is it?')}</b>}
       <div className="chips" style={{ marginBottom: 16 }} role="group" aria-labelledby={said ? 'ask-kind' : undefined}>{[...TRADE_KEYS, 'all' as const].map((t) => <Link key={t} className="chip" aria-current={(!choose && t === trade && (t !== 'all' || said)) ? 'true' : undefined} href={keep(t)}>{nameT(t)}</Link>)}</div>
       {stop && <div className="card formcard ask-none" style={barred ? { marginBottom: 20 } : undefined}>
@@ -142,7 +146,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
         {!(barred && said) && <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: it is public and free, and pros answer when they see it.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(aim ? { trade: aim } : {}), ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>}
         {barred && <p style={{ margin: 0 }}>{tr('Is it a smaller job, under $1,000 and without a permit? Describe it below and choose who gets it.')}</p>}
       </div>}
-      {!choose && !nobody && <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} danger={danger} jobDanger={JOB_DANGER[svc?.id ?? '']} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
+      {!choose && !nobody && <AskForm key={trade} houseKey={houseKey} serviceId={svc?.id} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} danger={danger} jobDanger={JOB_DANGER[svc?.id ?? '']} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
         cities={[...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)]} city={loc.city ?? ''} zip={loc.zip ?? ''} place={await placeSay(loc.city ?? '', loc.zip ?? '')} lines={lines}
         why={[unsure && tr(anyone ? 'All pros here: any of them can tell you what it is and who can do it.' : 'Handymen and pros who come to look first: they can tell you what it is and who can do it.'), job && !barred && tr(guess ? 'Looks like “{job}”. In California it needs a contractor license: the pros who may take it come first.' : 'In California “{job}” needs a contractor license: only pros who may take it are listed.', { job: svcName(job, lang) }),
           loc.city && loc.pt && !list.some((l) => l.comes) && tr('None of these pros usually works in {city}. You can still ask: they answer if they can come.', { city: loc.city })].filter((x) => typeof x === 'string')} />}

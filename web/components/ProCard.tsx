@@ -59,12 +59,13 @@ export function lowestOffer(pro: Pro, lang: Lang = 'en'): Offer | null {
 /** `loc`: the place of this search for that form, when it stands in the address of the list (a typed one is remembered). */
 /** `extra`: a small control of the list on the card (Compare), above the card's own link. */
 /** `own`: the pro was found by this job of their own: the card and its next step are about it, not about their lowest price. */
-export default async function ProCard({ pro, serviceId, own: ownJob, saved, reasons, next, showNext, loc, extra }: { pro: Pro; serviceId?: string | null; own?: OwnJob | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; loc?: string | null; extra?: React.ReactNode }) {
+export default async function ProCard({ pro, serviceId, houseKey, own: ownJob, saved, reasons, next, showNext, loc, extra }: { pro: Pro; serviceId?: string | null; houseKey?: string; own?: OwnJob | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; loc?: string | null; extra?: React.ReactNode }) {
   const lang = await getLang(); const tr = makeT(lang);
   // Without a job searched the card names the job of the lowest price: "from $90 · Faucet replacement".
   const low = serviceId ? null : ownJob ? ofOwn(pro, ownJob) : lowestOffer(pro, lang), own = serviceId ? proPrice(pro, serviceId) : low?.set ?? null, price = serviceId ? atLeast(pro, own, serviceId) : low?.price ?? null;
   const unit = serviceId ? priceUnit(serviceById(serviceId)) : low?.per, per = unit ? ` ${tr(unit)}` : '';
   const q = new URLSearchParams(); if (serviceId) q.set('svc', serviceId);
+  if (serviceId && houseKey) q.set('h', houseKey);
   const city = placeForLink(loc); if (city) q.set('loc', city);
   // At most four marks, the ones a client decides by first: what the pro may legally take, whether NovaFides checked
   // the profile, the reviews; then the client's own mark. The pro's text (English only) and photos are on the profile.
@@ -80,6 +81,7 @@ export default async function ProCard({ pro, serviceId, own: ownJob, saved, reas
   // one the form is opened to ask for a time. A paused pro and a demo have their own label instead.
   const when = next ? tr('Free {when}', { when: dayClock(next, tr) }) : tr('Ask for a time');
   const go = new URLSearchParams({ pro: pro.slug, ...(serviceId ? { svc: serviceId } : ownJob ? { own: ownJob.name } : {}), ...(next ? { t: next } : {}), ...(city ? { loc: city } : {}) });
+  if (serviceId && houseKey) go.set('h', houseKey);
   const step = showNext && !pro.isDemo && takesVisits(pro)
     ? <Link className="pc-go" href={`/book?${go}`} prefetch={false} aria-label={`${when} · ${pro.name}`} title={next ? undefined : tr(pro.busyUnknown ? 'Open times could not be checked: ask the pro' : 'No open time this week: ask for a time')}>📅 {when} <span aria-hidden>›</span></Link> : null;
   return (

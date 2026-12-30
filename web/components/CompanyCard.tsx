@@ -13,14 +13,15 @@ import type { Company } from '@/lib/types';
  * nearest, the first free or the cheapest), and the lowest price a technician set. The technicians are on its page.
  */
 const LEAD = { near: 'Nearest technician: {what}', soon: 'First free technician: {what}', price: 'Technician with the lowest price: {what}' };
-export default async function CompanyCard({ co, loc, techs, rating, reviewCount, counted, serviceId, price, priceJob, minJob, lead, d, next, busyUnknown, open = true, online, urgent, saved, reasons }: {
-  co: Company; loc?: string | null; /** technicians who fit the search */ techs: number; rating: number | null; reviewCount: number; counted?: number; serviceId?: string | null; /** the lowest price a technician set */ price: number | null; /** without a job searched: the job of that price, an id of the site's list or the technician's own words */ priceJob?: string | null; /** the smallest job of that one */ minJob?: number | null;
+export default async function CompanyCard({ co, loc, houseKey, techs, rating, reviewCount, counted, serviceId, price, priceJob, minJob, lead, d, next, busyUnknown, open = true, online, urgent, saved, reasons }: {
+  co: Company; houseKey?: string; loc?: string | null; /** technicians who fit the search */ techs: number; rating: number | null; reviewCount: number; counted?: number; serviceId?: string | null; /** the lowest price a technician set */ price: number | null; /** without a job searched: the job of that price, an id of the site's list or the technician's own words */ priceJob?: string | null; /** the smallest job of that one */ minJob?: number | null;
   /** which technician the distance and the time belong to; null: the only one */ lead?: 'near' | 'soon' | 'price' | null; /** miles to them */ d?: number | null;
   next?: string | null; busyUnknown?: boolean; /** somebody takes jobs now */ open?: boolean; online?: boolean; urgent?: boolean; saved?: boolean; reasons?: string[];
 }) {
   const lang = await getLang(); const tr = makeT(lang); const svc = serviceId ? serviceById(serviceId) : undefined;
   const city = placeForLink(loc);
   const q = new URLSearchParams({ ...(svc ? { svc: svc.id } : {}), ...(city ? { loc: city } : {}) });
+  if (svc && houseKey) q.set('h', houseKey);
   const job = svc ?? (priceJob ? serviceById(priceJob) : undefined), unit = priceUnit(job), per = unit ? ` ${tr(unit)}` : '';
   // As on a pro's card (atLeast): not less than that technician's smallest job, except a price per hour or per piece.
   const sum = price == null ? 0 : perPiece(job) ? price : Math.max(price, minJob ?? 0);

@@ -1,5 +1,9 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
+import { createPortal } from 'react-dom';
+import { guideEnabled } from '@/lib/guide-context';
+import { GuideReview, ItemPrompt } from '@/components/guide/GuideReview';
+import { RoomCompanion } from '@/components/guide/RoomCompanion';
 import Link from 'next/link';
 import { CITY_WORDS, fold } from '@/lib/areas';
 import { useRouter } from 'next/navigation';
@@ -43,6 +47,8 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
     const look = () => { const b = dots.current?.querySelector('b'); if (b?.offsetHeight) setBig(b.offsetHeight > 31); };
     look(); window.addEventListener('resize', look); void document.fonts?.ready.then(look); return () => window.removeEventListener('resize', look);
   }, [room.id]);
+  const [itemSlot, setItemSlot] = useState<HTMLElement | null>(null);
+  const [question, setQuestion] = useState<{ key: string; svc: string; target: HTMLElement } | null>(null);
   const picked = open ? first.z.find((z) => z.id === open) : undefined;
 
   /** The address of the picture, on the page the visitor is on. */
@@ -98,6 +104,8 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
           if (how === 'back' || how === 'exit') api.current?.show(h, g);
         },
         href: listHref,
+        chooseIssue: guideEnabled ? setItemSlot : undefined,
+        clarify: guideEnabled ? setQuestion : undefined,
         go: (url) => router.push(url),
         words: (r, z, q) => {
           const loc = getLoc();
@@ -132,7 +140,10 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
 
   return (
     <section className={`house${big ? ' big' : ''}`} id="house" aria-labelledby="house-h">
-      <div className="pad"><div className="in house-top"><h2 id="house-h">{text.title}</h2></div></div>
+      <div className="pad"><div className={guideEnabled ? 'in house-top nf-room-title' : 'in house-top'}>
+        <h2 id="house-h">{text.title}</h2>
+        {guideEnabled && <RoomCompanion lang={lang} rooms={rooms} place={linkPlace} select={tap} stage={live ? box.current?.querySelector<HTMLElement>('.hs-st') ?? null : null} />}
+      </div></div>
       <div className="hs-hold"><div ref={box} className="hs-stu">
         <div className="hs-st" tabIndex={0} role="group" aria-label={text.picture}>
           <div className="hs-w" aria-hidden="true">
@@ -156,6 +167,8 @@ export default function House({ lang, place = '', first, open, rooms, labels, gu
           <button type="button" className="hs-prev" hidden aria-label={text.prev}>‹</button><button type="button" className="hs-next" hidden aria-label={text.next}>›</button>
         </div>
         <div className="hs-pane" hidden />
+        {itemSlot && !question && createPortal(<ItemPrompt lang={lang}/>, itemSlot)}
+        {question && createPortal(<GuideReview lang={lang} houseKey={question.key} svc={question.svc} inRoom />, question.target)}
       </div></div>
       <div className="pad hs-under"><div className="in">
         {/* Until the script is here (a slow phone, or none at all) a thing opens as a page: its rows in words, each a link to the list. */}
