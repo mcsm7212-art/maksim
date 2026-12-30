@@ -3,17 +3,18 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { LANG_NAME as NAME, LANGS } from '@/lib/i18n-base';
 import { useLang } from './I18n';
+import { useHoverIntent } from './useHoverIntent';
 
-/** Language button in the header (phones too): the current language, a tap opens the three choices. No flags. */
+/** Show the current language in the header. Hover with a mouse or tap to choose a language. */
 export default function LangSwitch() {
   const lang = useLang(); const path = usePathname(); const sp = useSearchParams(); const ref = useRef<HTMLDetailsElement>(null);
+  useHoverIntent(ref);
   const query = sp.toString();
   const back = encodeURIComponent(`${path}${query ? `?${query}` : ''}`);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false; };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && ref.current?.open) { ref.current.open = false; ref.current.querySelector('summary')?.focus(); } };
-    document.addEventListener('click', close); document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', esc); };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
   }, []);
   return (
     <details className="langs" ref={ref}>
